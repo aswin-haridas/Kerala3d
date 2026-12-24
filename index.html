@@ -10,6 +10,11 @@
   <body>
     <canvas id="scene" aria-label="Interactive 3D recreation of Ambattukavu, Kochi"></canvas>
 
+    <svg class="map-marker" id="map-marker" viewBox="-20 -20 40 40" role="img" aria-label="Your location" hidden>
+      <circle r="18" />
+      <path d="M0 -12 L9 10 L0 5 L-9 10 Z" />
+    </svg>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <footer class="hud hud-bottom">

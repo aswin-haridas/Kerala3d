@@ -19,11 +19,17 @@ test('steering left turns left going forward and swings the other way in reverse
   assert.ok(run(createCar(), { throttle: -1, steer: 1 }, 1).heading < -0.2);
 });
 
-test('top speeds stay sensible', () => {
-  const forward = run(createCar(), { throttle: 1 }, 30).speed;
+test('the car levels out at 120 km/h and crawls in reverse', () => {
+  const forward = run(createCar(), { throttle: 1 }, 60).speed * 3.6;
   const reverse = run(createCar(), { throttle: -1 }, 30).speed;
-  assert.ok(forward > 18 && forward < 23, `${forward}`);
+  assert.ok(Math.abs(forward - 120) < 0.5, `${forward}`);
   assert.ok(reverse < -5 && reverse > -8, `${reverse}`);
+});
+
+test('a thin wall still stops the car at top speed', () => {
+  const wall = [{ x: 0, z: 1200, hw: 10, hd: 0.15 }];
+  const car = run(createCar(), { throttle: 1 }, 60, wall);
+  assert.ok(car.z + 2.17 <= 1199.9 && car.z > 1190, `${car.z}`);
 });
 
 test('braking stops much sooner than coasting, and coasting settles at zero', () => {

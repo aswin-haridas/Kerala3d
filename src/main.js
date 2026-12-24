@@ -1000,6 +1000,28 @@ mapImage.src = '/textures/minimap.jpg';
 const MINIMAP_METERS = 190;
 const MINIMAP_EDGE_INSET = 16;
 
+const mapMarker = document.getElementById('map-marker');
+const { clamp } = THREE.MathUtils;
+const MAP_MARKER_INSET = 28;
+const markerPoint = new THREE.Vector3();
+
+function toScreen(x, z) {
+  markerPoint.set(x, 0, z).project(camera);
+  return [((markerPoint.x + 1) / 2) * window.innerWidth, ((1 - markerPoint.y) / 2) * window.innerHeight];
+}
+
+function placeMapMarker() {
+  mapMarker.toggleAttribute('hidden', !state.mapView);
+  if (!state.mapView) return;
+  camera.updateMatrixWorld();
+  const heading = state.mode === 'auto' ? car.heading : state.yaw + Math.PI;
+  const [x, y] = toScreen(state.x, state.z);
+  const [aheadX, aheadY] = toScreen(state.x + Math.sin(heading) * 10, state.z + Math.cos(heading) * 10);
+  const left = clamp(x, MAP_MARKER_INSET, window.innerWidth - MAP_MARKER_INSET);
+  const top = clamp(y, MAP_MARKER_INSET, window.innerHeight - MAP_MARKER_INSET);
+  mapMarker.style.transform = `translate(${left}px, ${top}px) rotate(${Math.atan2(aheadX - x, y - aheadY)}rad)`;
+}
+
 function drawMinimapDot(x, y, radius, color) {
   mmCtx.beginPath();
   mmCtx.arc(x, y, radius, 0, Math.PI * 2);
@@ -1032,7 +1054,6 @@ function drawMinimap() {
   const size = minimapCanvas.width;
   const scale = size / MINIMAP_METERS;
   const half = MINIMAP_METERS / 2;
-  const { clamp } = THREE.MathUtils;
   const centerX = clamp(state.x, BOUNDS.x0 + half, BOUNDS.x1 - half);
   const centerZ = clamp(state.z, BOUNDS.z0 + half, BOUNDS.z1 - half);
   const toMapX = (x) => (x - centerX + half) * scale;
@@ -1247,6 +1268,7 @@ function animate() {
     }
   });
 
+  placeMapMarker();
   if (t - lastMinimapTime >= 0.06) {
     drawMinimap();
     showNeighbourhood();

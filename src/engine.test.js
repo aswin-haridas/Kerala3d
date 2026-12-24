@@ -17,7 +17,7 @@ function drive(car, engine, throttle, seconds, seen = []) {
 test('a full run climbs through the gears without hunting or over-revving', () => {
   const seen = drive(createCar(), createEngine(), 1, 25);
   const shifts = seen.slice(1).map((now, i) => now.gear - seen[i].gear).filter(Boolean);
-  assert.deepEqual(shifts, [1, 1, 1]);
+  assert.deepEqual(shifts, [1, 1, 1, 1]);
   assert.ok(Math.max(...seen.map(({ rpm }) => rpm)) <= 7000);
 });
 
@@ -46,7 +46,7 @@ const popsIn = (seen) => seen.filter(({ pop }) => pop > 0).length;
 test('exhaust bangs once per upshift, crackles on lift-off, then goes quiet', () => {
   const car = createCar();
   const engine = createEngine();
-  assert.equal(popsIn(drive(car, engine, 1, 20)), 3);
+  assert.equal(popsIn(drive(car, engine, 1, 20)), 4);
   assert.ok(popsIn(drive(car, engine, 0, 1)) >= 1);
   assert.equal(popsIn(drive(car, engine, 0, 5)), 0);
 });

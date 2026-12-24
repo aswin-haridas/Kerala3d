@@ -130,6 +130,30 @@ body {
   text-overflow: ellipsis;
 }
 
+.map-marker {
+  position: fixed;
+  left: -20px;
+  top: -20px;
+  width: 40px;
+  height: 40px;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+  z-index: 5;
+}
+
+.map-marker[hidden] {
+  display: none;
+}
+
+.map-marker circle {
+  fill: #ffffff;
+}
+
+.map-marker path {
+  fill: #d32020;
+}
+
 .toast {
   position: fixed;
   top: 52px;
