@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { geo, HIGHWAY, landmark, METRO_LINE } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
+import { pierFeet } from '../piers.js';
 import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../polyline.js';
 import { addMerged, addSpread, beam, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
@@ -100,6 +101,11 @@ function branchPath() {
   });
 }
 
+const MEDIAN_ROOM = 1;
+const COLUMN_ROOM = 1.3;
+const SHARED_VIADUCT_REACH = 3;
+const isClearOfTraffic = (x, z) => closestOnLine(x, z, HIGHWAY.centre).distance < MEDIAN_ROOM || roadClearance(x, z) > COLUMN_ROOM;
+
 function buildBranch(scene, { colliders, culler, materials }) {
   const path = branchPath();
   const raised = path.filter(([, , y]) => y > 0.7);
@@ -109,18 +115,27 @@ function buildBranch(scene, { colliders, culler, materials }) {
   addMerged(scene, [-2, 2].flatMap((offset) => railProfile(offset, 0)).map((profile) => sweep(path, profile)), materials.rail);
 
   const columns = createBatch(new THREE.CylinderGeometry(1, 1, 1, 18), materials.concrete, { castShadow: true });
+  const crossbeams = createBatch(boxGeometry, materials.concrete, { castShadow: true });
   const abutment = createBatch(boxGeometry, materials.concrete, { castShadow: true });
-  frames(resample(raised, 22)).slice(1).forEach(({ x, z, y, yaw }) => {
+  frames(resample(raised, 22)).slice(1).forEach((frame) => {
+    const { x, z, y, yaw } = frame;
+    if (closestOnLine(x, z, METRO_LINE).distance < SHARED_VIADUCT_REACH) return;
     const crossesLane = roadClearance(x, z) < 11 && y > 1.8;
     if (y < 3.4 && !crossesLane) {
       abutment.add(x, (y - 0.5) / 2, z, 8.2, Math.max(0.2, y - 0.5), 22, yaw);
       colliders.add({ x, z, hw: 4.3, hd: 11, r: yaw });
       return;
     }
-    columns.add(x, (y - 1.6) / 2, z, 0.85, y - 1.6, 0.85);
-    colliders.add({ x, z, hw: 0.9, hd: 0.9 });
+    const feet = pierFeet(frame, isClearOfTraffic);
+    feet.forEach((foot) => {
+      columns.add(foot.x, (y - 1.6) / 2, foot.z, 0.85, y - 1.6, 0.85);
+      colliders.add({ x: foot.x, z: foot.z, hw: 0.9, hd: 0.9 });
+    });
+    if (feet.length < 2) return;
+    const [a, b] = feet;
+    crossbeams.add((a.x + b.x) / 2, y - 2.3, (a.z + b.z) / 2, a.reach + b.reach + 2, 1.4, 1.9, yaw);
   });
-  [columns, abutment].forEach((batch) => batch.build(scene, culler));
+  [columns, crossbeams, abutment].forEach((batch) => batch.build(scene, culler));
 }
 
 function vaultGeometry(width, rise, length) {

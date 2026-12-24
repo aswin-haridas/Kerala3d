@@ -72,6 +72,23 @@ test('a crash never bounces the car back and stalls the engine until restarted',
   assert.ok(run(car, { throttle: -1 }, 1, wall).z < stuckAt - 1);
 });
 
+test('impact is reported once per hit and grows with speed', () => {
+  const hitsFrom = (distance) => {
+    const wall = [{ x: 0, z: distance, hw: 10, hd: 0.2 }];
+    const car = createCar();
+    const hits = [];
+    for (let i = 0; i < 300; i++) {
+      run(car, { throttle: 1 }, 1 / 60, wall);
+      if (car.impact > 1.5) hits.push(car.impact);
+    }
+    return hits;
+  };
+  const [slow, fast] = [hitsFrom(4), hitsFrom(25)];
+  assert.equal(slow.length, 1);
+  assert.equal(fast.length, 1);
+  assert.ok(fast[0] > slow[0] * 2, `${slow} ${fast}`);
+});
+
 test('a parking nudge stops the car but keeps the engine running', () => {
   const wall = [{ x: 0, z: 3, hw: 10, hd: 0.2 }];
   const car = run(createCar(), { throttle: 1 }, 1, wall);

@@ -37,7 +37,7 @@ export function createCar() {
     x: 0, z: 0, heading: 0,
     vx: 0, vz: 0, yawRate: 0,
     steer: 0, speed: 0, slip: 0, accel: 0,
-    braking: false, engineOn: true,
+    braking: false, engineOn: true, impact: 0,
   };
 }
 
@@ -48,6 +48,7 @@ export function placeCar(car, x, z, heading) {
 export function updateCar(car, input, colliders, dt) {
   if (dt <= 0) return;
   const speedBefore = car.speed;
+  car.impact = 0;
   const steps = Math.ceil(dt / MAX_STEP);
   for (let i = 0; i < steps; i++) stepCar(car, input, colliders, dt / steps);
   car.accel = (car.speed - speedBefore) / dt;
@@ -175,6 +176,7 @@ function collide(car, box) {
   const closing = (car.vx - boxVx) * nx + (car.vz - boxVz) * nz + car.yawRate * lever;
   if (closing >= 0) return;
 
+  car.impact = Math.max(car.impact, -closing);
   if (-closing > STALL_IMPACT) car.engineOn = false;
 
   const impulse = -closing / (1 + lever * lever * SPIN_PER_IMPULSE);

@@ -14,7 +14,7 @@ const UPSHIFT_BANG = 1;
 const STOP_RATE = 5;
 const START_FLARE_RPM = 2300;
 const SILENT_BELOW_RPM = 500;
-export const STARTER_SECONDS = 0.95;
+export const STARTER_SECONDS = 0.62;
 
 export function createEngine() {
   return { gear: 0, rpm: IDLE_RPM, load: 0, shifting: 0, crackle: 0 };
@@ -78,6 +78,9 @@ const GLIDE = 0.03;
 const POP_LEVEL = 0.5;
 const POP_SECONDS = 0.16;
 const STARTER_LEVEL = 0.3;
+const CRASH_LEVEL = 0.75;
+const CRASH_SECONDS = 1.1;
+const GLASS_FROM_STRENGTH = 0.45;
 
 function firingLoop(ctx) {
   const firing = Math.round((ctx.sampleRate * 60) / (RECORDED_RPM * 2));
@@ -118,25 +121,37 @@ function popShot(ctx) {
   return buffer;
 }
 
-function starterShot(ctx) {
-  const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * STARTER_SECONDS), ctx.sampleRate);
+function noiseBurst(t, start, decay) {
+  return t < start ? 0 : (Math.random() * 2 - 1) * Math.exp(-(t - start) * decay);
+}
+
+function shotBuffer(ctx, seconds, sampleAt) {
+  const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate);
   const samples = buffer.getChannelData(0);
-  let motor = 0;
-  let turnover = 0;
   for (let i = 0; i < samples.length; i++) {
-    const t = i / ctx.sampleRate;
-    const compression = 0.5 + 0.5 * Math.sin(turnover);
-    const spinUp = 1 - Math.exp(-t * 18);
-    motor += (Math.PI * 2 * spinUp * (190 - compression * 45)) / ctx.sampleRate;
-    turnover += (Math.PI * 2 * (8 + t * 3)) / ctx.sampleRate;
-    const whine = Math.sin(motor) * 0.5 + Math.sin(motor * 2) * 0.3 + Math.sin(motor * 5) * 0.2;
-    const grind = (Math.random() * 2 - 1) * 0.22;
-    const chug = Math.sin(turnover * 5) * compression * 0.5;
-    const solenoid = (Math.random() * 2 - 1) * Math.exp(-t * 160) * 1.2;
-    const release = Math.min(1, (STARTER_SECONDS - t) / 0.06);
-    samples[i] = Math.tanh(((whine + grind) * (0.45 + compression * 0.55) + chug) * spinUp + solenoid) * release;
+    samples[i] = Math.tanh(sampleAt(i / ctx.sampleRate)) * (1 - i / samples.length);
   }
   return buffer;
+}
+
+function crunchShot(ctx) {
+  const folds = Array.from({ length: 9 }, (_, i) => ({ start: i * 0.022 + Math.random() * 0.02, level: 0.9 * 0.8 ** i }));
+  const panels = [[183, 9], [311, 12], [467, 15], [742, 19], [1130, 26]];
+  return shotBuffer(ctx, CRASH_SECONDS, (t) => {
+    const thud = Math.sin(Math.PI * 2 * (48 * t + 1.6 * (1 - Math.exp(-t * 30)))) * Math.exp(-t * 11) * 1.4;
+    const crumple = folds.reduce((sum, { start, level }) => sum + noiseBurst(t, start, 48) * level, 0);
+    const ring = panels.reduce((sum, [pitch, decay]) => sum + Math.sin(Math.PI * 2 * pitch * t) * Math.exp(-t * decay), 0) * 0.16;
+    return thud + crumple + ring;
+  });
+}
+
+function glassShot(ctx) {
+  const shards = Array.from({ length: 26 }, () => ({
+    start: 0.05 + Math.random() ** 1.6 * 0.65, pitch: 2600 + Math.random() * 4800, level: 0.08 + Math.random() * 0.2,
+  }));
+  return shotBuffer(ctx, CRASH_SECONDS, (t) => shards.reduce((sum, { start, pitch, level }) => (
+    t < start ? sum : sum + Math.sin(Math.PI * 2 * pitch * (t - start)) * Math.exp(-(t - start) * 42) * level
+  ), noiseBurst(t, 0.03, 26) * 0.25));
 }
 
 function playLoop(ctx, buffer) {
@@ -164,11 +179,13 @@ function softClip(ctx) {
 
 const chain = (...nodes) => nodes.reduce((from, to) => from.connect(to));
 
-export function createEngineSound(ctx) {
+export function createEngineSound(ctx, starterRecording) {
   const firing = playLoop(ctx, firingLoop(ctx));
   const breath = playLoop(ctx, noiseLoop(ctx));
   const shot = popShot(ctx);
-  const starter = starterShot(ctx);
+  const starter = starterRecording.then((bytes) => ctx.decodeAudioData(bytes));
+  const crunch = crunchShot(ctx);
+  const glass = glassShot(ctx);
   const drive = ctx.createGain();
   const muffler = filter(ctx, 'lowpass', 700, 0.8);
   const intake = filter(ctx, 'bandpass', 900, 1.1);
@@ -180,23 +197,31 @@ export function createEngineSound(ctx) {
   chain(firing, drive, softClip(ctx), filter(ctx, 'peaking', 170, 1.2, 5), filter(ctx, 'peaking', 1150, 1.4, 6), muffler, master, ctx.destination);
   chain(breath, intake, intakeLevel, master);
 
+  const playOnce = (buffer, { volume, brightness, rate = 1 }) => {
+    const source = ctx.createBufferSource();
+    const level = ctx.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    level.gain.value = volume;
+    chain(source, filter(ctx, 'lowpass', brightness, 0.7), level, ctx.destination);
+    source.start();
+  };
+
   return {
     crank() {
-      const source = ctx.createBufferSource();
-      const level = ctx.createGain();
-      source.buffer = starter;
-      level.gain.value = STARTER_LEVEL;
-      chain(source, filter(ctx, 'lowpass', 2600, 0.7), level, ctx.destination);
-      source.start();
+      starter.then((recording) => playOnce(recording, { volume: STARTER_LEVEL, brightness: 12000 }));
+    },
+    crash(strength) {
+      const rate = 1.25 - strength * 0.35 + Math.random() * 0.12;
+      playOnce(crunch, { volume: (0.2 + strength * 0.8) * CRASH_LEVEL, brightness: 500 + strength * 5500, rate });
+      if (strength > GLASS_FROM_STRENGTH) playOnce(glass, { volume: strength * CRASH_LEVEL * 0.6, brightness: 12000, rate });
     },
     pop(strength) {
-      const source = ctx.createBufferSource();
-      const level = ctx.createGain();
-      source.buffer = shot;
-      source.playbackRate.value = 1.5 - strength * 0.6 + Math.random() * 0.25;
-      level.gain.value = strength * POP_LEVEL;
-      chain(source, filter(ctx, 'lowpass', 1600 + strength * 3200, 0.7), level, ctx.destination);
-      source.start();
+      playOnce(shot, {
+        volume: strength * POP_LEVEL,
+        brightness: 1600 + strength * 3200,
+        rate: 1.5 - strength * 0.6 + Math.random() * 0.25,
+      });
     },
     update({ rpm, load }, audible) {
       const glide = (param, value) => param.setTargetAtTime(value, ctx.currentTime, GLIDE);

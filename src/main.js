@@ -603,15 +603,20 @@ function getAudioCtx() {
 }
 
 const engine = createEngine();
+const starterRecording = fetch('/sounds/bmw-start.mp3').then((response) => response.arrayBuffer());
 let engineSound = null;
 let starterTime = 0;
+let crashQuietTime = 0;
+const AUDIBLE_IMPACT = 1.2;
+const LOUDEST_IMPACT = 14;
+const CRASH_GAP_SECONDS = 0.3;
 let muted = false;
 
 function startEngineSound() {
   if (state.mode !== 'auto') return;
   const ctx = getAudioCtx();
   if (ctx.state === 'suspended') ctx.resume();
-  engineSound ??= createEngineSound(ctx);
+  engineSound ??= createEngineSound(ctx, starterRecording);
 }
 
 function startIgnition() {
@@ -638,6 +643,13 @@ function runStarter(dt) {
   if (starterTime > 0) return;
   car.engineOn = true;
   fireUp(engine);
+}
+
+function hearCrash(dt) {
+  crashQuietTime = Math.max(0, crashQuietTime - dt);
+  if (car.impact < AUDIBLE_IMPACT || crashQuietTime > 0) return;
+  crashQuietTime = CRASH_GAP_SECONDS;
+  if (!muted && !document.hidden) engineSound?.crash(Math.min(1, car.impact / LOUDEST_IMPACT));
 }
 
 function toggleDriving() {
@@ -1119,6 +1131,7 @@ function animate() {
       };
       const wasRunning = car.engineOn;
       updateCar(car, input, [...colliders.near(car.x, car.z), ...movingObstacles], dt);
+      hearCrash(dt);
       if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
       state.x = car.x;
       state.z = car.z;
