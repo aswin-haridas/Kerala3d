@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ambattukavu 3D — Kochi Street View Explorer</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj" crossorigin />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Interactive 3D recreation of Ambattukavu, Kochi"></canvas>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <footer class="hud hud-bottom">
+      <div class="toolbar">
+        <button id="btn-mode" type="button" class="pill" title="Switch between Street View Walk and BMW M3 E30 Drive (V)">
+          Walk Mode
+        </button>
+        <button id="btn-view" type="button" class="pill" aria-pressed="false" title="Switch between chase camera and driver's view (C)" hidden>
+          Chase View
+        </button>
+        <button id="btn-sound" type="button" class="pill" aria-pressed="true" title="Turn the engine sound on or off (N)" hidden>
+          Sound On
+        </button>
+        <button id="btn-map" type="button" class="pill" title="Toggle Top-Down Map Overview (M)">
+          Map
+        </button>
+        <button id="btn-time" type="button" class="pill" title="Cycle lighting (L)">
+          Morning
+        </button>
+        <a
+          class="pill pill-link"
+          href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=10.0813,76.3415&amp;heading=270"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open real Ambattukavu location on Google Maps Street View"
+        >↗</a>
+      </div>
+    </footer>
+
+    <aside class="minimap-wrap" aria-label="Ambattukavu radar minimap">
+      <canvas id="minimap" width="400" height="400"></canvas>
+      <div class="minimap-next" id="next-target">Next: ABC Daycare</div>
+    </aside>
+
+    <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+
+    <div class="overlay hidden" id="win-overlay" role="dialog" aria-modal="true" aria-labelledby="win-title">
+      <div class="overlay-card">
+        <p class="eyebrow">KOCHI METRO EXPLORER</p>
+        <h2 id="win-title">Ambattukavu Explored!</h2>
+        <p class="overlay-sub">
+          You visited all 14 landmarks from Ambattukavu to Kalamassery.
+        </p>
+        <div class="overlay-actions">
+          <button id="btn-replay" type="button" class="btn-primary">Play Again</button>
+          <button id="btn-freeroam" type="button" class="btn-ghost">Keep Exploring</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

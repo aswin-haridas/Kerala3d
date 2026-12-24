@@ -1,0 +1,135 @@
+import * as THREE from 'three';
+import { BOUNDS, geo } from '../mapData.js';
+import { addMerged, createRandom, polygonGeometry, strip, sweep } from '../shapes.js';
+import { GROUND_RELIEF, shadeByWorld, SOIL } from './materials.js';
+
+const GRASS_TILE = 90;
+const GRASS_COUNT = 34000;
+
+function loadLandcover() {
+  const texture = new THREE.TextureLoader().load('/textures/landcover.jpg');
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+const [WORLD_W, WORLD_D] = [BOUNDS.x1 - BOUNDS.x0, BOUNDS.z1 - BOUNDS.z0];
+
+const COVER_LOOKUP = `
+  uniform sampler2D uCover;
+  vec3 coverAt(vec2 spot) {
+    return texture2D(uCover, vec2((spot.x - ${BOUNDS.x0.toFixed(1)}) / ${WORLD_W.toFixed(1)}, (${BOUNDS.z1.toFixed(1)} - spot.y) / ${WORLD_D.toFixed(1)})).rgb;
+  }
+`;
+
+const GROUND_COLOR = `
+  vec2 spot = vWorld.xz;
+  vec2 wobble = vec2(worldNoise(spot * 0.45), worldNoise(spot * 0.45 + 31.0)) - 0.5;
+  vec3 cover = coverAt(spot + wobble * 4.0);
+  float brightest = max(cover.r, max(cover.g, cover.b));
+  float green = smoothstep(1.12, 1.35, cover.g / max(cover.r, 0.001));
+  float grey = (1.0 - green) * (1.0 - smoothstep(0.12, 0.3, (brightest - cover.b) / max(brightest, 0.001)));
+  cover = mix(cover * vec3(1.2, 1.1, 0.9), soilAt(spot), grey);
+  diffuseColor.rgb = cover * clumpsAt(spot) * (0.82 + worldNoise(spot * 52.0) * 0.36);
+`;
+
+function buildSurface(scene, cover) {
+  const material = shadeByWorld(
+    new THREE.MeshStandardMaterial({ roughness: 1 }),
+    GROUND_COLOR,
+    { uniforms: { uCover: { value: cover } }, declarations: SOIL + COVER_LOOKUP, relief: GROUND_RELIEF, photo: 'laterite', bump: 0.8 },
+  );
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_D).rotateX(-Math.PI / 2), material);
+  surface.position.set((BOUNDS.x0 + BOUNDS.x1) / 2, 0, (BOUNDS.z0 + BOUNDS.z1) / 2);
+  surface.receiveShadow = true;
+  scene.add(surface);
+
+  const beyond = new THREE.Mesh(
+    new THREE.CircleGeometry(7000, 48).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x4a5a30, roughness: 1 }),
+  );
+  beyond.position.set(surface.position.x, -0.6, surface.position.z);
+  scene.add(beyond);
+}
+
+function buildWater(scene) {
+  const material = new THREE.MeshStandardMaterial({ color: 0x4d5f48, roughness: 0.08, metalness: 0.25, envMapIntensity: 1.4 });
+  const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.06, 20));
+  const streams = geo.streams.map((points) => sweep(points, strip(6, 0.05), { planar: 20 }));
+  addMerged(scene, [...bodies, ...streams], material);
+}
+
+function bladeTuft() {
+  const positions = [];
+  const heights = [];
+  const random = createRandom(77);
+  for (let blade = 0; blade < 7; blade++) {
+    const angle = random() * Math.PI * 2;
+    const x = (random() - 0.5) * 0.5;
+    const z = (random() - 0.5) * 0.5;
+    const height = 0.55 + random() * 0.45;
+    const lean = 0.12 + random() * 0.2;
+    const dx = Math.cos(angle) * 0.035;
+    const dz = Math.sin(angle) * 0.035;
+    positions.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x - dz * lean * 28, height, z + dx * lean * 28);
+    heights.push(0, 0, 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geometry.setAttribute('tip', new THREE.Float32BufferAttribute(heights, 1));
+  return geometry;
+}
+
+const GRASS_PLACEMENT = `
+  vec4 root = instanceMatrix[3];
+  vec2 wrapped = mod(root.xz - uCentre, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)} + uCentre;
+  vec3 cover = coverAt(wrapped);
+  float green = smoothstep(1.15, 1.45, cover.g / max(cover.r, 0.001));
+  green *= 1.0 - smoothstep(0.85, 1.1, cover.b / max(cover.r, 0.001));
+  float lush = smoothstep(0.16, 0.24, cover.g);
+  float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, distance(wrapped, uCentre));
+  float size = green * fade * mix(0.42, 0.85, lush) * (0.6 + 0.8 * fract(root.x * 7.31));
+  transformed = mat3(instanceMatrix) * position * vec3(1.0 + lush, 1.0, 1.0 + lush) * size;
+  float sway = sin(uTime * 1.7 + wrapped.x * 0.35 + wrapped.y * 0.22) * 0.1 * tip * size;
+  transformed.xz += wrapped + vec2(sway, sway * 0.6);
+  vGrass = cover * mix(0.6, 1.5, tip) * mix(vec3(1.05, 1.1, 0.6), vec3(1.2, 1.1, 0.5), fract(root.z * 3.7));
+`;
+
+function buildGrass(scene, cover, animatables) {
+  const uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uCover: { value: cover } };
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\n${COVER_LOOKUP}`)
+      .replace('#include <begin_vertex>', `vec3 transformed = position;\n${GRASS_PLACEMENT}`)
+      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
+      .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed, 1.0);')
+      .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;')
+      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
+  };
+  const grass = new THREE.InstancedMesh(bladeTuft(), material, GRASS_COUNT);
+  const random = createRandom(4207);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < GRASS_COUNT; i++) {
+    dummy.position.set(random() * GRASS_TILE, 0, random() * GRASS_TILE);
+    dummy.rotation.y = random() * Math.PI * 2;
+    dummy.updateMatrix();
+    grass.setMatrixAt(i, dummy.matrix);
+  }
+  grass.frustumCulled = false;
+  grass.receiveShadow = true;
+  scene.add(grass);
+  animatables.grass = { mesh: grass, uniforms };
+}
+
+export function buildGround(scene, { animatables }) {
+  const cover = loadLandcover();
+  buildSurface(scene, cover);
+  buildWater(scene);
+  buildGrass(scene, cover, animatables);
+}

@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createColliders } from './grid.js';
+import { createCar, placeCar, updateCar } from './car.js';
+
+const idle = { throttle: 0, steer: 0, handbrake: false };
+
+function run(car, input, seconds, colliders = [], fps = 60) {
+  for (let i = 0; i < Math.round(seconds * fps); i++) updateCar(car, { ...idle, ...input }, colliders, 1 / fps);
+  return car;
+}
+
+test('a parked car does not rotate when steered', () => {
+  assert.equal(run(createCar(), { steer: 1 }, 1).heading, 0);
+});
+
+test('steering left turns left going forward and swings the other way in reverse', () => {
+  assert.ok(run(createCar(), { throttle: 1, steer: 1 }, 1).heading > 0.2);
+  assert.ok(run(createCar(), { throttle: -1, steer: 1 }, 1).heading < -0.2);
+});
+
+test('top speeds stay sensible', () => {
+  const forward = run(createCar(), { throttle: 1 }, 30).speed;
+  const reverse = run(createCar(), { throttle: -1 }, 30).speed;
+  assert.ok(forward > 18 && forward < 23, `${forward}`);
+  assert.ok(reverse < -5 && reverse > -8, `${reverse}`);
+});
+
+test('braking stops much sooner than coasting, and coasting settles at zero', () => {
+  const braked = run(run(createCar(), { throttle: 1 }, 3), { throttle: -1 }, 0.8);
+  const coasted = run(run(createCar(), { throttle: 1 }, 3), {}, 0.8);
+  assert.ok(braked.speed < coasted.speed / 2);
+  assert.equal(run(coasted, {}, 20).speed, 0);
+});
+
+test('only the handbrake makes the car slide', () => {
+  const peakSlip = (handbrake) => {
+    const car = run(createCar(), { throttle: 1 }, 2.5);
+    let peak = 0;
+    for (let i = 0; i < 40; i++) {
+      run(car, { steer: 1, handbrake }, 1 / 60);
+      peak = Math.max(peak, Math.abs(car.slip));
+    }
+    return peak;
+  };
+  assert.ok(peakSlip(false) < 0.5, `${peakSlip(false)}`);
+  assert.ok(peakSlip(true) > 3, `${peakSlip(true)}`);
+});
+
+test('a head-on hit stops the nose at the wall and reversing gets free', () => {
+  const wall = [{ x: 0, z: 20, hw: 10, hd: 0.2 }];
+  const car = run(createCar(), { throttle: 1 }, 6, wall);
+  assert.ok(car.z + 2.17 <= 19.81 && car.z > 16, `${car.z}`);
+  assert.ok(Math.abs(car.heading) < 0.01);
+  assert.ok(run(car, { throttle: -1 }, 2, wall).z < 14);
+});
+
+test('a glancing hit deflects the car along the wall', () => {
+  const wall = [{ x: 4, z: 50, hw: 0.2, hd: 100 }];
+  const car = createCar();
+  placeCar(car, 0, 0, 0.3);
+  run(car, { throttle: 1 }, 3, wall);
+  assert.ok(car.heading < 0.15, `${car.heading}`);
+  assert.ok(car.speed > 8 && car.x < 3.2, `${car.speed} ${car.x}`);
+});
+
+test('handling is the same at different frame rates', () => {
+  const slow = run(createCar(), { throttle: 1, steer: 1 }, 2, [], 30);
+  const fast = run(createCar(), { throttle: 1, steer: 1 }, 2, [], 120);
+  assert.ok(Math.hypot(slow.x - fast.x, slow.z - fast.z) < 0.1);
+});
+
+test('a wall turned 45 degrees blocks on its real face, not its bounding box', () => {
+  const wall = [{ x: 0, z: 20, hw: 10, hd: 0.2, r: Math.PI / 4 }];
+  const passing = createCar();
+  placeCar(passing, -10, 0, 0);
+  assert.ok(run(passing, { throttle: 1 }, 1.8, wall).z > 8);
+  assert.equal(passing.x, -10);
+  const hitting = run(createCar(), { throttle: 1 }, 6, wall);
+  assert.ok(hitting.x + hitting.z < 20, `${hitting.x} ${hitting.z}`);
+});
+
+test('nearby colliders are found and block a walker', () => {
+  const colliders = createColliders();
+  colliders.add({ x: 30, z: 30, hw: 5, hd: 0.2, r: Math.PI / 4 });
+  assert.ok(colliders.blocks(33, 27, 0.4));
+  assert.ok(!colliders.blocks(33, 33, 0.4));
+  assert.equal(colliders.near(90, 90).length, 0);
+});

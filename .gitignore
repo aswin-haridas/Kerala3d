@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.DS_Store
+.claude/
+.impeccable/
+backup-before-rebuild/
+
+references/map.png
+references/road-mask.png
+references/satellite-base.jpg
+public/textures/streetview/
+scripts/extract_from_satellite.py
+
+public/models/

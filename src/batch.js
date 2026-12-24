@@ -1,0 +1,72 @@
+import * as THREE from 'three';
+
+const CHUNK = 130;
+const dummy = new THREE.Object3D();
+const tint = new THREE.Color();
+
+export function createDistanceCuller() {
+  const items = [];
+  return {
+    add(mesh, x, z, near, far) {
+      items.push({ mesh, x, z, near, far });
+    },
+    update(x, z, showAll) {
+      items.forEach((item) => {
+        const distance = Math.hypot(item.x - x, item.z - z);
+        item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far;
+      });
+    },
+  };
+}
+
+export function createBatch(geometry, material, { castShadow = false, far = 1200 } = {}) {
+  const chunks = new Map();
+  return {
+    add(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
+      const cx = Math.floor(x / CHUNK);
+      const cz = Math.floor(z / CHUNK);
+      const key = `${cx},${cz}`;
+      if (!chunks.has(key)) chunks.set(key, { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK, items: [] });
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(tilt, yaw, 0, 'YXZ');
+      dummy.scale.set(w, h, d);
+      dummy.updateMatrix();
+      chunks.get(key).items.push({ matrix: dummy.matrix.clone(), color });
+    },
+    build(scene, culler) {
+      [...this.steps(scene, culler)];
+    },
+    * steps(scene, culler) {
+      for (const { x, z, items } of chunks.values()) {
+        const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+        items.forEach(({ matrix, color }, i) => {
+          mesh.setMatrixAt(i, matrix);
+          mesh.setColorAt(i, tint.set(color));
+        });
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        mesh.computeBoundingSphere();
+        culler.add(mesh, x, z, 0, far);
+        yield;
+      }
+    },
+  };
+}
+
+export function localFrame(x, z, yaw) {
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  return (across, along) => [x + across * cos + along * sin, z - across * sin + along * cos];
+}
+
+export function release(group, signMats) {
+  group.traverse((child) => {
+    if (child.isInstancedMesh) child.dispose();
+    else child.geometry?.dispose();
+    if (!signMats.has(child.material) || child.material.userData.shared) return;
+    signMats.delete(child.material);
+    child.material.map.dispose();
+    child.material.dispose();
+  });
+}

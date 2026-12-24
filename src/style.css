@@ -1,0 +1,255 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --metro-teal: #00a896;
+  --metro-cyan: #00d4c8;
+  --kerala-gold: #f4b942;
+  --surface: rgba(10, 16, 20, 0.42);
+  --border: rgba(255, 255, 255, 0.1);
+  --text: rgba(245, 248, 249, 0.92);
+  --muted: rgba(243, 247, 248, 0.62);
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d161c;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+#scene {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: grab;
+  touch-action: none;
+}
+
+#scene:active {
+  cursor: grabbing;
+}
+
+.hud {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.hud-bottom {
+  bottom: 12px;
+  align-items: center;
+}
+
+.toolbar {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.pill {
+  appearance: none;
+  background: var(--surface);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 11px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pill:hover,
+.pill:focus-visible {
+  border-color: var(--metro-cyan);
+  background: rgba(0, 168, 150, 0.25);
+  outline: none;
+}
+
+.pill.active {
+  background: var(--metro-teal);
+  border-color: var(--metro-cyan);
+  color: #051414;
+}
+
+.pill-link {
+  color: var(--muted);
+  padding: 5px 9px;
+}
+
+.minimap-wrap {
+  position: fixed;
+  right: 14px;
+  bottom: 48px;
+  background: var(--surface);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  z-index: 10;
+}
+
+#minimap {
+  display: block;
+  width: 140px;
+  height: 140px;
+  border-radius: 8px;
+  background: #0f1b22;
+  cursor: pointer;
+}
+
+.minimap-next {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  background: rgba(10, 16, 20, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 212, 200, 0.35);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 20;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(7, 13, 18, 0.58);
+  backdrop-filter: blur(6px);
+  z-index: 30;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay-card {
+  background: rgba(14, 24, 32, 0.94);
+  border: 1px solid rgba(0, 212, 200, 0.4);
+  border-radius: 20px;
+  padding: 28px 32px;
+  text-align: center;
+  max-width: 380px;
+  width: calc(100% - 32px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--metro-cyan);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.overlay-card h2 {
+  font-size: 24px;
+  margin-bottom: 8px;
+}
+
+.overlay-sub {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 22px;
+}
+
+.overlay-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.btn-primary,
+.btn-ghost {
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--metro-cyan);
+  color: #041515;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+@media (max-width: 720px) {
+  .minimap-wrap {
+    bottom: 64px;
+    right: 12px;
+    padding: 6px;
+  }
+  #minimap {
+    width: 112px;
+    height: 112px;
+  }
+}
+
+.map-credit {
+  position: fixed;
+  right: 14px;
+  bottom: 4px;
+  z-index: 10;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  text-decoration: none;
+}
+
+.map-credit:hover,
+.map-credit:focus-visible {
+  text-decoration: underline;
+}

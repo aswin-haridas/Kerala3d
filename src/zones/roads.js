@@ -1,0 +1,305 @@
+import * as THREE from 'three';
+import { geo, HIGHWAY } from '../mapData.js';
+import { createBatch, localFrame } from '../batch.js';
+import { createGrid, overlapsBox } from '../grid.js';
+import { tileKey } from '../tiles.js';
+import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, smooth } from '../polyline.js';
+import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../shapes.js';
+import { createTexture } from './materials.js';
+
+const LANE_STEP = 3;
+
+function runsWhere(points, keep) {
+  const runs = [[]];
+  points.forEach((p) => {
+    if (keep(p)) runs.at(-1).push(p);
+    else if (runs.at(-1).length) runs.push([]);
+  });
+  return runs.filter((run) => run.length > 1);
+}
+
+const largeFootprints = createGrid(30);
+[...geo.sheds.filter((shed) => !shed.open), ...geo.largeFootprints].forEach(({ x, z, w, d, r }) => (
+  largeFootprints.add({ x, z, hw: w / 2, hd: d / 2, r }, x, z, Math.hypot(w, d) / 2 + 2)
+));
+
+const isOpenGround = ([x, z]) => !largeFootprints.near(x, z).some((box) => overlapsBox(x, z, 1.4, box));
+
+export const LANES = geo.roads.flatMap((road) => (
+  runsWhere(smooth(resample(road.points, LANE_STEP), 3), isOpenGround).map((points) => ({ ...road, points }))
+)).filter((lane) => lineLength(lane.points) > 6);
+
+const segments = createGrid(30);
+const indexLine = (points, halfWidth, owner) => points.slice(1).forEach((b, i) => {
+  const a = points[i];
+  segments.add({ a, b, halfWidth, owner }, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 24);
+});
+LANES.forEach((lane) => indexLine(lane.points, lane.width / 2, lane));
+indexLine(HIGHWAY.centre, HIGHWAY.halfWidth, HIGHWAY);
+
+export function roadClearance(x, z, ignored) {
+  return segments.near(x, z)
+    .filter(({ owner }) => owner !== ignored)
+    .reduce((least, { a, b, halfWidth }) => Math.min(least, closestOnSegment(x, z, a, b).distance - halfWidth), Infinity);
+}
+
+const HIGHEST_STEP = 0.7;
+export function groundHeight(x, z, from) {
+  return segments.near(x, z).reduce((height, { a, b, halfWidth }) => {
+    if (!a[2] && !b[2]) return height;
+    const { distance, y } = closestOnSegment(x, z, a, b);
+    return distance < halfWidth + 0.5 && y > height && y < from + HIGHEST_STEP ? y : height;
+  }, 0);
+}
+
+const HIGHWAY_SURFACE = 0.08;
+const LANE_SURFACE = 0.06;
+export function surfaceHeight(x, z) {
+  return segments.near(x, z)
+    .filter(({ a, b, halfWidth }) => closestOnSegment(x, z, a, b).distance < halfWidth)
+    .reduce((height, { owner }) => Math.max(height, owner === HIGHWAY ? HIGHWAY_SURFACE : LANE_SURFACE), 0);
+}
+
+const RAISED = 0.35;
+const DECK_THICKNESS = 0.9;
+const RAIL_CLEARANCE = 6;
+const nearRailway = ([x, z], reach) => geo.railTracks.some((track) => closestOnLine(x, z, track).distance < reach);
+
+function ribbon(edge, bottomOf) {
+  const positions = [];
+  const indices = [];
+  edge.forEach((p, i) => {
+    positions.push(p[0], p[2], p[1], p[0], bottomOf(p), p[1]);
+    if (i > 0) indices.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((positions.length / 3) * 2).fill(0), 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function buildFlyovers(scene, { materials, colliders }) {
+  const solid = materials.concrete.clone();
+  solid.side = THREE.DoubleSide;
+  const raised = [{ points: HIGHWAY.centre, halfWidth: HIGHWAY.halfWidth + 0.6, owner: HIGHWAY }, ...LANES.map((lane) => ({ points: lane.points, halfWidth: lane.width / 2 + 0.3, owner: lane }))]
+    .flatMap(({ points, ...road }) => runsWhere(points, (p) => p[2] > RAISED).map((run) => ({ run, ...road })));
+  const pieces = raised.flatMap(({ run, halfWidth, owner }) => {
+    const spans = (p) => p[2] > DECK_THICKNESS && nearRailway(p, halfWidth + RAIL_CLEARANCE);
+    const deck = sweep(run, [[halfWidth, -DECK_THICKNESS], [-halfWidth, -DECK_THICKNESS]]);
+    const sides = [-1, 1].flatMap((side) => {
+      const edge = offsetLine(run, side * halfWidth);
+      const free = (p) => roadClearance(p[0], p[1], owner) > 0.4;
+      const barriers = runsWhere(edge, free);
+      barriers.forEach((barrier) => frames(barrier).slice(1).forEach(({ x, z, yaw }, i) => {
+        const before = barrier[i];
+        colliders.add({ x: (x + before[0]) / 2, z: (z + before[1]) / 2, hw: 0.15, hd: Math.hypot(x - before[0], z - before[1]) / 2, r: yaw });
+      }));
+      return [
+        ribbon(edge, (p) => (spans(p) ? p[2] - DECK_THICKNESS : 0)),
+        ...barriers.map((barrier) => sweep(barrier, beam(0.24, -0.1, 0.95))),
+      ];
+    });
+    return [deck, ...sides];
+  });
+  addSpread(scene, pieces, solid, { castShadow: true });
+}
+
+function buildLanes(scene, materials) {
+  const surfaces = (pavers) => LANES
+    .filter((lane) => lane.pavers === pavers)
+    .map((lane) => sweep(lane.points, strip(lane.width, 0.06), { planar: 4 }));
+  addSpread(scene, surfaces(false), materials.asphalt);
+  addSpread(scene, surfaces(true), materials.paver);
+  const shoulders = LANES.flatMap((lane) => (
+    runsWhere(lane.points, (p) => !p[2] || roadClearance(p[0], p[1], lane) > 0.5).map((run) => sweep(run, strip(lane.width + 0.9, 0.035), { planar: 4 }))
+  ));
+  addSpread(scene, shoulders, materials.dirt);
+
+  const verges = LANES.flatMap((lane) => (
+    runsWhere(lane.points, ([x, z]) => roadClearance(x, z, lane) > 0.3)
+      .map((run) => sweep(run, strip(lane.width + 0.5, 0.068)))
+  ));
+  addSpread(scene, verges, materials.verge);
+
+  const lines = LANES.filter((lane) => lane.width > 5 && !lane.pavers).flatMap((lane) => [-1, 1].flatMap((side) => {
+    const edge = offsetLine(lane.points, side * (lane.width / 2 - 0.22));
+    return runsWhere(edge, ([x, z]) => roadClearance(x, z, lane) > 0.3).map((run) => sweep(run, strip(0.1, 0.075)));
+  }));
+  addSpread(scene, lines, materials.marking);
+}
+
+const kerbTexture = () => createTexture(64, 128, (ctx) => {
+  ctx.fillStyle = '#23231f';
+  ctx.fillRect(0, 0, 64, 128);
+  ctx.fillStyle = '#d9b43a';
+  ctx.fillRect(0, 0, 64, 64);
+});
+
+function dashes(points, length, gap) {
+  const fine = resample(points, 1);
+  const result = [];
+  for (let i = 0; i + length < fine.length; i += length + gap) result.push(fine.slice(i, i + length + 1));
+  return result;
+}
+
+function buildHighway(scene, materials) {
+  const { centre, carriagewayWidth, carriagewayOffset, medianWidth, halfWidth } = HIGHWAY;
+  addSpread(scene, sweepInPieces(centre, strip(halfWidth * 2 + 2.4, 0.045), { planar: 4 }), materials.dirt);
+  addSpread(scene, [-1, 1].flatMap((side) => sweepInPieces(centre, strip(carriagewayWidth, 0.08, side * carriagewayOffset), { planar: 4 })), materials.asphalt);
+
+  const edgeLines = [-1, 1].flatMap((side) => [-1, 1].flatMap((edge) => (
+    sweepInPieces(centre, strip(0.14, 0.095, side * carriagewayOffset + edge * (carriagewayWidth / 2 - 0.45)))
+  )));
+  const laneLines = [-1, 1].flatMap((side) => dashes(offsetLine(centre, side * carriagewayOffset), 3, 6))
+    .map((dash) => sweep(dash, strip(0.14, 0.095)));
+  addSpread(scene, [...edgeLines, ...laneLines], materials.marking);
+
+  const half = medianWidth / 2;
+  const kerbMaterial = new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.85 });
+  const kerbs = [
+    [[-half, 0.05], [-half, 0.38], [-half + 0.25, 0.38]],
+    [[half - 0.25, 0.38], [half, 0.38], [half, 0.05]],
+  ];
+  addSpread(scene, kerbs.flatMap((profile) => sweepInPieces(centre, profile, { vScale: 2 })), kerbMaterial);
+  addSpread(scene, sweepInPieces(centre, [[-half + 0.25, 0.36], [0, 0.52], [half - 0.25, 0.36]], { planar: 4 }), materials.dirt);
+}
+
+function addMedianColliders(colliders) {
+  resample(HIGHWAY.centre, 14).slice(1).forEach((b, i, ends) => {
+    const a = i === 0 ? HIGHWAY.centre[0] : ends[i - 1];
+    colliders.add({
+      x: (a[0] + b[0]) / 2,
+      z: (a[1] + b[1]) / 2,
+      hw: HIGHWAY.medianWidth / 2,
+      hd: Math.hypot(b[0] - a[0], b[1] - a[1]) / 2,
+      r: Math.atan2(b[0] - a[0], b[1] - a[1]),
+    });
+  });
+}
+
+function buildStreetLamps(scene, culler, materials, colliders) {
+  const steel = createBatch(new THREE.CylinderGeometry(0.5, 0.75, 1, 8), materials.metal, { castShadow: true, far: 420 });
+  const arms = createBatch(new THREE.BoxGeometry(1, 1, 1), materials.metal, { far: 420 });
+  const heads = createBatch(new THREE.BoxGeometry(1, 1, 1), materials.lampGlow, { far: 420 });
+  frames(resample(HIGHWAY.centre, 32)).forEach(({ x, z, y, rx, rz, yaw }, i) => [-1, 1].forEach((side) => {
+    if (i % 2 === (side + 1) / 2) return;
+    const px = x + rx * side * (HIGHWAY.halfWidth + 1.1);
+    const pz = z + rz * side * (HIGHWAY.halfWidth + 1.1);
+    steel.add(px, y + 4.6, pz, 0.2, 9.2, 0.2, 0, 0x3f7a58);
+    [-1, 1].forEach((reach) => {
+      const at = localFrame(px, pz, yaw);
+      arms.add(...withHeight(at(reach * 0.9, 0), y + 9.15), 1.8, 0.08, 0.08, yaw, 0x3f7a58);
+      heads.add(...withHeight(at(reach * 1.75, 0), y + 9.1), 0.6, 0.1, 0.24, yaw);
+    });
+    colliders.add({ x: px, z: pz, hw: 0.14, hd: 0.14 });
+  }));
+  [steel, arms, heads].forEach((batch) => batch.build(scene, culler));
+}
+
+const withHeight = ([x, z], y) => [x, y, z];
+
+const LANE_POLES = LANES.filter((lane) => lane.width >= 3.8 && lane.width < 7 && lineLength(lane.points) > 60).map((lane) => {
+  const side = hash(lane.points[0][0], lane.points[0][1]) > 0.5 ? 1 : -1;
+  return frames(resample(lane.points, 28)).map(({ x, z, y, rx, rz, yaw }) => ({
+    x: x + rx * side * (lane.width / 2 + 0.55), z: z + rz * side * (lane.width / 2 + 0.55), y, yaw, side,
+  })).filter(({ x, z, y }) => y < RAISED && roadClearance(x, z, lane) > 0.4);
+});
+
+const sortIntoTiles = (entries) => entries.reduce((byTile, entry) => {
+  const key = tileKey(entry.x, entry.z);
+  return byTile.set(key, [...(byTile.get(key) ?? []), entry]);
+}, new Map());
+
+const POLES_BY_TILE = sortIntoTiles(LANE_POLES.flatMap((poles) => poles.map((pole, i) => ({ ...pole, i, next: poles[i + 1] }))));
+
+const LANES_BY_TILE = sortIntoTiles(LANES.flatMap((lane) => {
+  const pieces = [];
+  lane.points.forEach((p, i) => {
+    const key = tileKey(p[0], p[1]);
+    if (pieces.at(-1)?.key !== key) pieces.push({ key, x: p[0], z: p[1], lane, points: i > 0 ? [lane.points[i - 1]] : [] });
+    pieces.at(-1).points.push(p);
+  });
+  return pieces.filter(({ points }) => points.length > 1);
+}));
+export const lanesInTile = (key) => LANES_BY_TILE.get(key) ?? [];
+
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const wireMaterial = new THREE.LineBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.75 });
+
+export function buildPowerLines(scene, { culler, materials, colliders }, key) {
+  const posts = createBatch(unitBox, materials.concrete, { castShadow: true, far: 380 });
+  const fittings = createBatch(unitBox, materials.paint, { far: 220 });
+  const lamps = createBatch(unitBox, materials.lampGlow, { far: 260 });
+  const wires = [];
+  (POLES_BY_TILE.get(key) ?? []).forEach(({ x, z, yaw, side, i, next }) => {
+    posts.add(x, 4.1, z, 0.2, 8.2, 0.26, yaw, 0xcfcac0);
+    fittings.add(x, 1.5, z, 0.22, 0.35, 0.28, yaw, 0xd2642c);
+    fittings.add(x, 1.85, z, 0.22, 0.35, 0.28, yaw, 0xeeeae2);
+    fittings.add(x, 7.75, z, 1.5, 0.08, 0.08, yaw, 0x55585a);
+    fittings.add(x, 7.0, z, 0.9, 0.08, 0.08, yaw, 0x55585a);
+    if (i % 2 === 0) {
+      const at = localFrame(x, z, yaw);
+      fittings.add(...withHeight(at(-side * 0.7, 0), 6.1), 1.4, 0.05, 0.05, yaw, 0x8a8d90);
+      lamps.add(...withHeight(at(-side * 1.4, 0), 6.05), 0.5, 0.08, 0.2, yaw);
+    }
+    colliders.add({ x, z, hw: 0.14, hd: 0.16, r: yaw });
+    if (next && Math.hypot(next.x - x, next.z - z) < 45) wires.push(...spanWires({ x, z, yaw }, next));
+  });
+  [posts, fittings, lamps].forEach((batch) => batch.build(scene, culler));
+  if (wires.length === 0) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
+  scene.add(new THREE.LineSegments(geometry, wireMaterial));
+}
+
+const WIRES = [[-0.7, 7.85, 0.5], [-0.25, 7.85, 0.55], [0.25, 7.85, 0.5], [0.7, 7.85, 0.55], [-0.4, 7.05, 0.8], [0.4, 7.05, 0.7], [0, 6.3, 0.95], [0.1, 6.0, 1.15]];
+
+function spanWires(from, to) {
+  return WIRES.flatMap(([across, height, sag]) => {
+    const [ax, az] = localFrame(from.x, from.z, from.yaw)(across, 0);
+    const [bx, bz] = localFrame(to.x, to.z, to.yaw)(across, 0);
+    const point = (t) => [ax + (bx - ax) * t, height - Math.sin(t * Math.PI) * sag, az + (bz - az) * t];
+    return Array.from({ length: 8 }, (_, i) => [...point(i / 8), ...point((i + 1) / 8)]).flat();
+  });
+}
+
+const WATERWAYS = [...geo.streams, ...geo.water].map((points, i) => {
+  const [xs, zs] = [0, 1].map((axis) => points.map((p) => p[axis]));
+  return { points, isLake: i >= geo.streams.length, x0: Math.min(...xs) - 3, x1: Math.max(...xs) + 3, z0: Math.min(...zs) - 3, z1: Math.max(...zs) + 3 };
+});
+const crossesWater = (x, z, yaw) => WATERWAYS.some(({ points, isLake, x0, x1, z0, z1 }) => {
+  if (x < x0 || x > x1 || z < z0 || z > z1) return false;
+  if (isLake && insidePolygon(x, z, points)) return true;
+  const bank = closestOnLine(x, z, points);
+  return bank.distance < 3 && Math.abs(Math.sin(bank.yaw - yaw)) > 0.6;
+});
+
+export function buildCulverts(scene, { culler, materials, colliders }, key) {
+  const parapets = createBatch(unitBox, materials.concrete, { castShadow: true });
+  lanesInTile(key).filter(({ lane }) => lane.width >= 3.8).forEach(({ lane, points }) => {
+    let lastPlaced = -Infinity;
+    frames(points).forEach(({ x, z, y, rx, rz, yaw, along }) => {
+      if (y > RAISED || along - lastPlaced < 12 || !crossesWater(x, z, yaw)) return;
+      lastPlaced = along;
+      [-1, 1].forEach((side) => {
+        const px = x + rx * side * (lane.width / 2 + 0.4);
+        const pz = z + rz * side * (lane.width / 2 + 0.4);
+        if (roadClearance(px, pz, lane) < 0.3) return;
+        parapets.add(px, 0.45, pz, 0.28, 0.9, 11, yaw, 0xd8d4c8);
+        colliders.add({ x: px, z: pz, hw: 0.14, hd: 5.5, r: yaw });
+      });
+    });
+  });
+  parapets.build(scene, culler);
+}
+
+export function buildRoads(scene, context) {
+  const { colliders, culler, materials } = context;
+  buildLanes(scene, materials);
+  buildHighway(scene, materials);
+  buildFlyovers(scene, context);
+  addMedianColliders(colliders);
+  buildStreetLamps(scene, culler, materials, colliders);
+}

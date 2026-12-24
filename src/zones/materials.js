@@ -1,0 +1,256 @@
+import * as THREE from 'three';
+import { createRandom } from '../shapes.js';
+
+const NOISE = `
+  float worldHash(vec2 p) {
+    vec3 q = fract(vec3(mod(p, 1024.0).xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float worldNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(worldHash(i), worldHash(i + vec2(1.0, 0.0)), f.x),
+      mix(worldHash(i + vec2(0.0, 1.0)), worldHash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+`;
+
+const RELIEF_NORMAL = `
+  vec3 reliefNormal(vec3 base, vec3 spot, float height) {
+    vec3 across = dFdx(spot);
+    vec3 upward = dFdy(spot);
+    vec3 first = cross(upward, base);
+    vec3 second = cross(base, across);
+    float area = dot(across, first);
+    vec3 slope = sign(area) * (dFdx(height) * first + dFdy(height) * second);
+    return normalize(abs(area) * base - slope);
+  }
+`;
+
+const PHOTO_LOOKUP = `
+  uniform sampler2D uPhoto;
+  uniform sampler2D uPhotoNormal;
+  uniform vec3 uPhotoMean;
+  vec2 photoSpot;
+  float photoBlend;
+  vec3 photoAt(vec2 spot) {
+    photoSpot = spot;
+    photoBlend = smoothstep(0.42, 0.58, worldNoise(spot * 0.55 + 17.0));
+    vec3 near = texture2D(uPhoto, spot).rgb;
+    vec3 shifted = texture2D(uPhoto, spot.yx * 0.73 + 0.37).rgb;
+    return mix(near, shifted, photoBlend) / uPhotoMean;
+  }
+  vec3 photoNormal(vec3 base, vec3 position, float strength) {
+    vec3 bump = texture2D(uPhotoNormal, photoSpot).xyz * 2.0 - 1.0;
+    bump.xy *= strength * (1.0 - photoBlend * 0.75);
+    vec3 across = dFdx(position);
+    vec3 upward = dFdy(position);
+    vec2 stepX = dFdx(photoSpot);
+    vec2 stepY = dFdy(photoSpot);
+    vec3 first = cross(upward, base);
+    vec3 second = cross(base, across);
+    vec3 tangent = first * stepX.x + second * stepY.x;
+    vec3 bitangent = first * stepX.y + second * stepY.y;
+    float size = max(dot(tangent, tangent), dot(bitangent, bitangent));
+    float scale = size == 0.0 ? 0.0 : inversesqrt(size);
+    return normalize(tangent * scale * bump.x + bitangent * scale * bump.y + base * bump.z);
+  }
+`;
+
+const PHOTO_MEANS = {
+  asphalt: [0.243, 0.227, 0.215],
+  plaster: [0.408, 0.367, 0.352],
+  stained: [0.633, 0.498, 0.357],
+  rooftile: [0.258, 0.191, 0.134],
+  laterite: [0.133, 0.050, 0.028],
+};
+
+const loader = new THREE.TextureLoader();
+const loaded = new Map();
+
+function loadPhoto(file, colorSpace) {
+  if (!loaded.has(file)) {
+    const texture = loader.load(`/textures/surfaces/${file}.jpg`);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = colorSpace;
+    texture.anisotropy = 8;
+    loaded.set(file, texture);
+  }
+  return loaded.get(file);
+}
+
+const photoColor = (name) => loadPhoto(`${name}-color`, THREE.SRGBColorSpace);
+const photoBumps = (name) => loadPhoto(`${name}-normal`, THREE.NoColorSpace);
+
+export const photoUniforms = (name) => ({
+  uPhoto: { value: photoColor(name) },
+  uPhotoNormal: { value: photoBumps(name) },
+  uPhotoMean: { value: new THREE.Vector3(...PHOTO_MEANS[name]) },
+});
+
+const FLAT = 'float relief = 0.0;';
+
+export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1 } = {}) {
+  const allUniforms = photo ? { ...uniforms, ...photoUniforms(photo) } : uniforms;
+  const photoRelief = photo ? `normal = photoNormal(normal, -vViewPosition, ${bump.toFixed(2)});` : '';
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, allUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;\nvarying vec3 vFacing;\nvarying vec2 vSpan;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 worldSpot = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          worldSpot = instanceMatrix * worldSpot;
+          vFacing = mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal;
+        #else
+          vFacing = mat3(modelMatrix) * objectNormal;
+        #endif
+        vSpan = uv;
+        vWorld = (modelMatrix * worldSpot).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vFacing;\nvarying vec2 vSpan;\n${NOISE}\n${RELIEF_NORMAL}\n${photo ? PHOTO_LOOKUP : ''}\n${declarations}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${colorCode}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${relief}
+        float reliefFade = 1.0 - smoothstep(14.0, 50.0, length(vViewPosition));
+        normal = reliefNormal(normal, -vViewPosition, relief * reliefFade);
+        ${photoRelief}`);
+  };
+  material.customProgramCacheKey = () => colorCode + relief + photoRelief;
+  return material;
+}
+
+export const SOIL = `
+  vec3 soilAt(vec2 spot) {
+    vec3 soil = mix(vec3(0.30, 0.175, 0.095), vec3(0.22, 0.155, 0.09), worldNoise(spot * 0.25));
+    return mix(soil, vec3(0.13, 0.165, 0.045), smoothstep(0.42, 0.72, worldNoise(spot * 0.6 + 9.0)) * 0.55) * photoAt(spot / 2.0);
+  }
+  float clumpsAt(vec2 spot) {
+    return 0.62 + worldNoise(spot * 1.7) * 0.36 + worldNoise(spot * 7.0) * 0.24 + worldNoise(spot * 23.0) * 0.2;
+  }
+`;
+
+export const GROUND_RELIEF = `
+  float relief = worldNoise(vWorld.xz * 5.0) * 0.03 + worldNoise(vWorld.xz * 19.0) * 0.012 + worldNoise(vWorld.xz * 52.0) * 0.005;
+`;
+
+const weathering = (amount, soilHeight, metres) => `
+  vec3 facing = abs(normalize(vFacing));
+  float across = facing.x > facing.z ? vWorld.z : vWorld.x;
+  vec2 skin = facing.y > 0.7 ? vWorld.xz : vec2(across, vWorld.y);
+  float streaks = worldNoise(vec2(across * 2.2, vWorld.y * 0.28));
+  float blotches = worldNoise(vec2(across * 0.6, vWorld.y * 0.9 + 7.0));
+  float grain = worldNoise(skin * 14.0);
+  float peel = smoothstep(0.70, 0.74, worldNoise(skin * 1.1 + 40.0) * 0.8 + worldNoise(skin * 6.0) * 0.2) * ${amount.toFixed(2)};
+  float hairline = smoothstep(0.018, 0.0, abs(worldNoise(skin * 0.9 + grain * 0.08) - 0.5)) * smoothstep(0.62, 0.7, blotches);
+  float damp = smoothstep(${soilHeight.toFixed(1)}, 0.0, vWorld.y + blotches * 0.5);
+  float grime = clamp(smoothstep(0.52, 0.95, streaks * 0.6 + blotches * 0.5) + damp * 0.7, 0.0, 1.0) * ${amount.toFixed(2)};
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.36, 0.37, 0.30), grime);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.26), peel * 0.2);
+  diffuseColor.rgb *= photoAt(skin / ${metres.toFixed(1)}) * (1.0 - hairline * 0.15);
+`;
+
+const ROUGHCAST = `
+  float relief = worldNoise(skin * 2.2) * 0.006 - peel * 0.004 - hairline * 0.003;
+`;
+
+export const weatheredPaint = (color, amount = 0.3) => shadeByWorld(
+  new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { relief: ROUGHCAST, photo: 'plaster' },
+);
+
+export function createTexture(width, height, draw) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext('2d'), createRandom(width * 7 + height));
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+const paverTexture = () => createTexture(256, 256, (ctx, random) => {
+  ctx.fillStyle = '#6d665f';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let row = 0; row < 16; row++) {
+    for (let column = -1; column < 8; column++) {
+      const tone = 138 + random() * 34;
+      ctx.fillStyle = `rgb(${tone},${tone - 9},${tone - 18})`;
+      ctx.fillRect(column * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14);
+    }
+  }
+});
+
+const sheetTexture = () => createTexture(256, 64, (ctx) => {
+  for (let i = 0; i < 16; i++) {
+    const x = i * 16;
+    const shade = ctx.createLinearGradient(x, 0, x + 16, 0);
+    shade.addColorStop(0, '#b9bcbe');
+    shade.addColorStop(0.45, '#ffffff');
+    shade.addColorStop(1, '#8f9498');
+    ctx.fillStyle = shade;
+    ctx.fillRect(x, 0, 16, 64);
+  }
+});
+
+export function createMaterials() {
+  const weatheredPlaster = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.92 }), weathering(0.55, 0.9, 2), { relief: ROUGHCAST, photo: 'plaster' });
+  const oldWall = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.96 }), weathering(0.6, 1.1, 3), { relief: ROUGHCAST, photo: 'stained' });
+  const concrete = shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.94 }), weathering(0.6, 0.6, 2.6), { relief: ROUGHCAST, photo: 'plaster', bump: 1.4 });
+  const worn = `
+    float patches = worldNoise(vWorld.xz * 0.35);
+    float fine = worldNoise(vWorld.xz * 2.3);
+    float crack = smoothstep(0.035, 0.0, abs(worldNoise(vWorld.xz * 0.8 + fine * 0.5) - 0.5)) * step(0.55, patches);
+    diffuseColor.rgb *= 0.86 + patches * 0.26 + fine * 0.06;
+    float repair = smoothstep(0.66, 0.69, worldNoise(vWorld.xz * vec2(0.16, 0.21) + 60.0) + fine * 0.05);
+    diffuseColor.rgb *= vec3(1.04, 1.0, 0.95) * mix(1.0, 0.68, repair);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.095, 0.085), crack * 0.8 * (1.0 - repair));
+    diffuseColor.rgb *= photoAt(vWorld.xz / 4.0);
+  `;
+  const aggregate = `
+    float relief = patches * 0.01 - crack * (1.0 - repair) * 0.006 + repair * 0.006;
+    roughnessFactor = mix(0.93, 0.74, repair * 0.6 + smoothstep(0.55, 0.9, fine) * 0.3);
+  `;
+  const verge = `
+    float edge = abs(vSpan.x - 0.5) * 2.0;
+    float drift = worldNoise(vWorld.xz * 1.6) * 0.6 + worldNoise(vWorld.xz * 7.0) * 0.4;
+    float dust = smoothstep(0.62, 1.0, edge + (drift - 0.5) * 0.42);
+    float tracks = (1.0 - smoothstep(0.0, 0.17, abs(edge - 0.42))) * 0.16;
+    diffuseColor = vec4(mix(vec3(0.05), soilAt(vWorld.xz) * (0.8 + drift * 0.6), step(0.02, dust)), max(dust * 0.92, tracks));
+  `;
+  const faded = 'diffuseColor.rgb *= mix(0.32, 1.0, smoothstep(0.3, 0.52, worldNoise(vWorld.xz * 3.1) * 0.55 + worldNoise(vWorld.xz * 17.0) * 0.45));';
+  const layered = (step) => ({ polygonOffset: true, polygonOffsetFactor: -step, polygonOffsetUnits: -step * 4 });
+  const [sheet, pavers] = [sheetTexture(), paverTexture()];
+  const materials = {
+    plaster: weatheredPlaster,
+    oldWall,
+    concrete,
+    glass: new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, envMapIntensity: 2.2 }),
+    paint: new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 }),
+    metal: new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.55 }),
+    tile: new THREE.MeshStandardMaterial({ map: photoColor('rooftile'), normalMap: photoBumps('rooftile'), color: new THREE.Color(2.3, 3, 4), roughness: 0.86, side: THREE.DoubleSide }),
+    sheet: new THREE.MeshStandardMaterial({ map: sheet, bumpMap: sheet, bumpScale: 2, roughness: 0.5, metalness: 0.25, side: THREE.DoubleSide }),
+    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
+    paver: shadeByWorld(new THREE.MeshStandardMaterial({ map: pavers, bumpMap: pavers, bumpScale: 2, roughness: 0.92, ...layered(2) }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
+    dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite' }),
+    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite' }),
+    gravel: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x8b8279, roughness: 1, ...layered(1) }), `
+      diffuseColor.rgb *= 0.4 + worldNoise(vWorld.xz * 26.0) * 0.6 + worldNoise(vWorld.xz * 11.0) * 0.3 + worldNoise(vWorld.xz * 0.4) * 0.2;`),
+    lampGlow: new THREE.MeshBasicMaterial({ color: 0xe5e7eb }),
+    rail: new THREE.MeshStandardMaterial({ color: 0x7a6455, roughness: 0.5, metalness: 0.6 }),
+    marking: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: 0.8, ...layered(4) }), faded),
+  };
+  materials.roofs = Object.fromEntries(['tile', 'sheet'].map((kind) => {
+    const roof = materials[kind].clone();
+    roof.vertexColors = true;
+    return [kind, roof];
+  }));
+  return materials;
+}
