@@ -21,8 +21,7 @@ pnpm dev
 
 ## Not in this repository
 
-- **The BMW M3 E30 model.** Its licence is unconfirmed, so it is left out and an auto rickshaw takes its place. To use the car, put `m3-e30.obj` and its `textures` folder in `public/models/bmw-e30/`.
-- **The auto rickshaw model used in traffic.** Its source is unconfirmed too, so simpler built-in rickshaws drive instead. It belongs at `public/models/tuktuk/indian-auto-rickshaw.glb`.
+- **The auto rickshaw model used in traffic.** Its source is unconfirmed, so simpler built-in rickshaws drive instead. It belongs at `public/models/tuktuk/indian-auto-rickshaw.glb`.
 - **The map images used to trace the original area.** `scripts/build-geo.mjs` needs `references/map.png` and `references/road-mask.png` to regenerate the map. The generated map is included, so the game runs without them.
 
 ## What is real
@@ -33,3 +32,4 @@ Roads, railway, metro line, river and many building footprints come from OpenStr
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json` and `public/tiles/`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
+- [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.
