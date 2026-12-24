@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { geo, HIGHWAY, landmark, METRO_LINE } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
+import { branchPath } from '../branch.js';
 import { pierFeet } from '../piers.js';
 import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../polyline.js';
 import { addMerged, addSpread, beam, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
@@ -89,25 +90,16 @@ function buildViaduct(scene, materials) {
   addSpread(scene, rails.flatMap((profile) => sweepInPieces(METRO_LINE, profile)), materials.rail);
 }
 
-function branchPath() {
-  const raw = smooth(resample(geo.metroBranch, 10), 2);
-  const start = closestOnLine(...raw[0], HIGHWAY.centre);
-  const total = raw.length - 1;
-  return raw.map(([x, z], i) => {
-    const pull = Math.max(0, 1 - i / 12);
-    const t = Math.min(1, i / (total * 0.62));
-    const height = RAIL_TOP * (1 - t * t * (3 - 2 * t)) + 0.35 * t;
-    return [x + (start.x - raw[0][0]) * pull, z + (start.z - raw[0][1]) * pull, height];
-  });
-}
-
 const MEDIAN_ROOM = 1;
 const COLUMN_ROOM = 1.3;
 const SHARED_VIADUCT_REACH = 3;
-const isClearOfTraffic = (x, z) => closestOnLine(x, z, HIGHWAY.centre).distance < MEDIAN_ROOM || roadClearance(x, z) > COLUMN_ROOM;
+const TRACK_ROOM = 3.4;
+const isOffTracks = (x, z) => geo.railTracks.every((track) => closestOnLine(x, z, track).distance > TRACK_ROOM);
+const isOffRoads = (x, z) => closestOnLine(x, z, HIGHWAY.centre).distance < MEDIAN_ROOM || roadClearance(x, z) > COLUMN_ROOM;
+const isClearOfTraffic = (x, z) => isOffRoads(x, z) && isOffTracks(x, z);
 
 function buildBranch(scene, { colliders, culler, materials }) {
-  const path = branchPath();
+  const path = branchPath(geo.metroBranch, HIGHWAY.centre);
   const raised = path.filter(([, , y]) => y > 0.7);
   addMerged(scene, [
     sweep(raised, [[-2.6, -1.9], [-4.4, -0.5], [-4.4, 0.75], [-4.2, 0.75], [-4.2, -0.35], [4.2, -0.35], [4.2, 0.75], [4.4, 0.75], [4.4, -0.5], [2.6, -1.9], [-2.6, -1.9]]),
