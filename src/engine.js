@@ -11,6 +11,10 @@ const CRACKLE_RPM = 3600;
 const CRACKLE_SECONDS = 0.9;
 const POPS_PER_SECOND = 16;
 const UPSHIFT_BANG = 1;
+const STOP_RATE = 5;
+const START_FLARE_RPM = 2300;
+const SILENT_BELOW_RPM = 500;
+export const STARTER_SECONDS = 0.95;
 
 export function createEngine() {
   return { gear: 0, rpm: IDLE_RPM, load: 0, shifting: 0, crackle: 0 };
@@ -36,7 +40,20 @@ function exhaustPop(engine, pushing, upshifted, dt, random) {
   return random() < POPS_PER_SECOND * fade * dt ? 0.3 + random() * 0.6 : 0;
 }
 
-export function updateEngine(engine, { speed, throttle }, dt, random = Math.random) {
+export function fireUp(engine) {
+  Object.assign(engine, createEngine(), { rpm: START_FLARE_RPM, load: 0.6 });
+}
+
+function windDown(engine, dt) {
+  const fade = Math.exp(-STOP_RATE * dt);
+  Object.assign(engine, { gear: 0, shifting: 0, crackle: 0, rpm: engine.rpm * fade, load: engine.load * fade });
+}
+
+export function updateEngine(engine, { speed, throttle, running = true }, dt, random = Math.random) {
+  if (!running) {
+    windDown(engine, dt);
+    return 0;
+  }
   const pace = Math.abs(speed);
   engine.shifting = Math.max(0, engine.shifting - dt);
   const gearBefore = engine.gear;
@@ -60,6 +77,7 @@ const MASTER_LEVEL = 0.32;
 const GLIDE = 0.03;
 const POP_LEVEL = 0.5;
 const POP_SECONDS = 0.16;
+const STARTER_LEVEL = 0.3;
 
 function firingLoop(ctx) {
   const firing = Math.round((ctx.sampleRate * 60) / (RECORDED_RPM * 2));
@@ -100,6 +118,27 @@ function popShot(ctx) {
   return buffer;
 }
 
+function starterShot(ctx) {
+  const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * STARTER_SECONDS), ctx.sampleRate);
+  const samples = buffer.getChannelData(0);
+  let motor = 0;
+  let turnover = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / ctx.sampleRate;
+    const compression = 0.5 + 0.5 * Math.sin(turnover);
+    const spinUp = 1 - Math.exp(-t * 18);
+    motor += (Math.PI * 2 * spinUp * (190 - compression * 45)) / ctx.sampleRate;
+    turnover += (Math.PI * 2 * (8 + t * 3)) / ctx.sampleRate;
+    const whine = Math.sin(motor) * 0.5 + Math.sin(motor * 2) * 0.3 + Math.sin(motor * 5) * 0.2;
+    const grind = (Math.random() * 2 - 1) * 0.22;
+    const chug = Math.sin(turnover * 5) * compression * 0.5;
+    const solenoid = (Math.random() * 2 - 1) * Math.exp(-t * 160) * 1.2;
+    const release = Math.min(1, (STARTER_SECONDS - t) / 0.06);
+    samples[i] = Math.tanh(((whine + grind) * (0.45 + compression * 0.55) + chug) * spinUp + solenoid) * release;
+  }
+  return buffer;
+}
+
 function playLoop(ctx, buffer) {
   const source = ctx.createBufferSource();
   source.buffer = buffer;
@@ -129,6 +168,7 @@ export function createEngineSound(ctx) {
   const firing = playLoop(ctx, firingLoop(ctx));
   const breath = playLoop(ctx, noiseLoop(ctx));
   const shot = popShot(ctx);
+  const starter = starterShot(ctx);
   const drive = ctx.createGain();
   const muffler = filter(ctx, 'lowpass', 700, 0.8);
   const intake = filter(ctx, 'bandpass', 900, 1.1);
@@ -141,6 +181,14 @@ export function createEngineSound(ctx) {
   chain(breath, intake, intakeLevel, master);
 
   return {
+    crank() {
+      const source = ctx.createBufferSource();
+      const level = ctx.createGain();
+      source.buffer = starter;
+      level.gain.value = STARTER_LEVEL;
+      chain(source, filter(ctx, 'lowpass', 2600, 0.7), level, ctx.destination);
+      source.start();
+    },
     pop(strength) {
       const source = ctx.createBufferSource();
       const level = ctx.createGain();
@@ -158,7 +206,7 @@ export function createEngineSound(ctx) {
       glide(muffler.frequency, 420 + revs * 1500 + load * (700 + revs * 2600));
       glide(intake.frequency, 500 + revs * 1900);
       glide(intakeLevel.gain, 0.015 + load * revs * 0.22);
-      glide(master.gain, audible ? MASTER_LEVEL * (0.3 + revs * 0.3 + load * 0.4) : 0);
+      glide(master.gain, audible ? Math.min(1, rpm / SILENT_BELOW_RPM) * MASTER_LEVEL * (0.3 + revs * 0.3 + load * 0.4) : 0);
     },
   };
 }

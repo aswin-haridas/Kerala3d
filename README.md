@@ -13,6 +13,7 @@ pnpm dev
 |---|---|
 | W / S, A / D | Drive, steer |
 | Space | Handbrake |
+| E | Start or stop the engine |
 | C | Chase or driver's view |
 | V | Walk or drive |
 | M | Map |

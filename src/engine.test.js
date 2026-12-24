@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCar, updateCar } from './car.js';
-import { createEngine, updateEngine } from './engine.js';
+import { createEngine, fireUp, updateEngine } from './engine.js';
 
 const DT = 1 / 60;
 
@@ -29,6 +29,16 @@ test('stopping returns to idle in first gear', () => {
   assert.equal(engine.gear, 0);
   assert.ok(Math.abs(engine.rpm - 950) < 5, `${engine.rpm}`);
   assert.ok(engine.load < 0.01);
+});
+
+test('a stalled engine winds down silently and flares when it fires up', () => {
+  const engine = createEngine();
+  for (let i = 0; i < 120; i++) assert.equal(updateEngine(engine, { speed: 0, throttle: 1, running: false }, DT), 0);
+  assert.ok(engine.rpm < 5, `${engine.rpm}`);
+  fireUp(engine);
+  assert.ok(engine.rpm > 2000);
+  for (let i = 0; i < 180; i++) updateEngine(engine, { speed: 0, throttle: 0 }, DT);
+  assert.ok(Math.abs(engine.rpm - 950) < 5, `${engine.rpm}`);
 });
 
 const popsIn = (seen) => seen.filter(({ pop }) => pop > 0).length;

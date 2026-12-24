@@ -14,7 +14,7 @@ import {
   neighbourhoodAt,
 } from './mapData.js';
 import { carReachAcross, createCar, placeCar, updateCar } from './car.js';
-import { createEngine, createEngineSound, updateEngine } from './engine.js';
+import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
 import { createPipeline } from './render.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, surfaceHeight } from './zones/roads.js';
@@ -219,7 +219,7 @@ function applyTime(idx) {
     hl.visible = hl.intensity > 0;
   });
   if (bmwHeadMat) {
-    bmwHeadMat.emissiveIntensity = t.headlightIntensity > 0 ? 2.4 : 0.65;
+    bmwHeadMat.emissiveIntensity = glowOf(t);
   }
   timeBtn.textContent = t.name;
 }
@@ -295,9 +295,7 @@ function createBmwMaterials() {
   const plateBump = texLoader.load(base + 'license_bump.png');
   const logoTex = texLoader.load(base + 'bmw-51553.png');
   logoTex.colorSpace = THREE.SRGBColorSpace;
-  const lightsTex = texLoader.load(base + 'lights.png');
-  lightsTex.colorSpace = THREE.SRGBColorSpace;
-  const lightNormal = texLoader.load(base + 'light_normal.png');
+  const lensNormal = texLoader.load(base + 'lights.png');
 
   return {
     paint: new THREE.MeshPhysicalMaterial({
@@ -321,14 +319,17 @@ function createBmwMaterials() {
       opacity: 0.72,
     }),
     interior: new THREE.MeshStandardMaterial({ color: 0x1e1b18, roughness: 0.88 }),
-    headlight: new THREE.MeshStandardMaterial({
-      map: lightsTex,
-      normalMap: lightNormal,
-      color: 0xfff8dc,
-      emissive: 0xfff2b2,
-      emissiveIntensity: 0.55,
-      roughness: 0.12,
+    headlight: new THREE.MeshStandardMaterial({ color: 0xf4f1e6, emissive: 0xffedb8, roughness: 0.25 }),
+    lens: new THREE.MeshPhysicalMaterial({
+      color: 0xe8eef0,
+      normalMap: lensNormal,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
     }),
+    indicator: new THREE.MeshStandardMaterial({ color: 0xe8811a, emissive: 0x7a3200, emissiveIntensity: 0.3, roughness: 0.2 }),
     taillight: new THREE.MeshStandardMaterial({
       color: 0xdc2626,
       emissive: 0x991b1b,
@@ -373,6 +374,15 @@ function mountSteeringWheel(interior) {
   interior.parent.add(column);
 }
 
+const HEADLIGHT_GLOW = { off: 0.12, on: 5 };
+const glowOf = ({ headlightIntensity }) => (headlightIntensity > 0 ? HEADLIGHT_GLOW.on : HEADLIGHT_GLOW.off);
+
+const FRONT_LAMP_PARTS = { Material: 'lens', 'Material.012': 'chrome', 'Material.013': 'headlight', 'Material.003': 'headlight' };
+const FOG_LAMP_PARTS = { 'Material.002': 'blackTrim', 'Material.012': 'chrome', 'Material.017': 'headlight', 'Material.022': 'lens' };
+const BUMPER_PARTS = { 'Material.002': 'blackTrim', 'Material.012': 'chrome', 'Material.015': 'indicator', 'Material.017': 'indicator' };
+const GRILLE_PARTS = { 'Material.009': 'chrome' };
+const dressParts = (material, mats, parts, rest) => [material].flat().map(({ name }) => mats[parts[name] ?? rest]);
+
 const isRubber = (material) => material.name.startsWith('rubber');
 
 const TYRE = { halfTread: 0.145, shoulderRadius: 0.467, beadRadius: 0.349, treadMinRadius: 0.46, repeatsAround: 2 };
@@ -411,7 +421,7 @@ const bmwRearWheels = [];
 
 [-0.62, 0.62].forEach((hx) => {
   const hl = new THREE.SpotLight(0xfff1c4, TIMES[timeIdx].headlightIntensity, 46, Math.PI / 5.5, 0.55, 1.5);
-  hl.position.set(hx, 0.68, 2.05);
+  hl.position.set(hx, 0.62, 2.2);
   hl.target.position.set(hx * 0.6, 0.15, 18);
   playerAuto.add(hl);
   playerAuto.add(hl.target);
@@ -431,7 +441,13 @@ bmwContactShadow.visible = false;
 playerAuto.add(bmwContactShadow);
 const backfire = createBackfire(playerAuto);
 
-const objLoader = new OBJLoader();
+class SolidOBJLoader extends OBJLoader {
+  parse(text) {
+    return super.parse(text.replace(/^l .*$/gm, ''));
+  }
+}
+
+const objLoader = new SolidOBJLoader();
 objLoader.load(
   '/models/bmw-e30/m3-e30.obj',
   (obj) => {
@@ -439,7 +455,7 @@ objLoader.load(
     const mats = createBmwMaterials();
     bmwTailMat = mats.taillight;
     bmwHeadMat = mats.headlight;
-    bmwHeadMat.emissiveIntensity = TIMES[timeIdx].headlightIntensity > 0 ? 2.4 : 0.65;
+    bmwHeadMat.emissiveIntensity = glowOf(TIMES[timeIdx]);
     const wheelRig = new THREE.Group();
     let interior = null;
     const wheelParts = { FL: {}, FR: {}, RL: {}, RR: {} };
@@ -465,15 +481,23 @@ objLoader.load(
         bmwWindows.push(child);
       } else if (n.includes('rear_light')) {
         child.material = mats.taillight;
-      } else if (n.includes('front_light') || n.includes('extra_light') || n.includes('license_light')) {
+      } else if (n.includes('front_light')) {
+        child.material = dressParts(child.material, mats, FRONT_LAMP_PARTS, 'chrome');
+      } else if (n.includes('extra_light')) {
+        child.material = dressParts(child.material, mats, FOG_LAMP_PARTS, 'chrome');
+      } else if (n.includes('license_light')) {
         child.material = mats.headlight;
+      } else if (n.includes('front_bumper')) {
+        child.material = dressParts(child.material, mats, BUMPER_PARTS, 'paint');
+      } else if (n.includes('grill')) {
+        child.material = dressParts(child.material, mats, GRILLE_PARTS, 'blackTrim');
       } else if (n.includes('plate')) {
         child.material = mats.plate;
       } else if (n.includes('bmw_logo') || n.includes('m3_logo')) {
         child.material = mats.logo;
       } else if (n.includes('exhaust') || n.includes('lock') || n.includes('tow')) {
         child.material = mats.chrome;
-      } else if (n.includes('grill') || n.includes('wiper') || n.includes('interior') || n.includes('little_things')) {
+      } else if (n.includes('wiper') || n.includes('interior') || n.includes('little_things')) {
         child.material = n.includes('interior') ? mats.interior : mats.blackTrim;
         if (n.includes('interior')) interior = child;
       } else {
@@ -580,6 +604,7 @@ function getAudioCtx() {
 
 const engine = createEngine();
 let engineSound = null;
+let starterTime = 0;
 let muted = false;
 
 function startEngineSound() {
@@ -589,9 +614,48 @@ function startEngineSound() {
   engineSound ??= createEngineSound(ctx);
 }
 
+function startIgnition() {
+  if (state.mode !== 'auto' || state.mapView || car.engineOn || starterTime > 0) return;
+  startEngineSound();
+  starterTime = STARTER_SECONDS;
+  if (!muted) engineSound.crank();
+}
+
+function switchOff() {
+  car.engineOn = false;
+  starterTime = 0;
+}
+
+function toggleIgnition() {
+  if (state.mode !== 'auto' || state.mapView) return;
+  if (car.engineOn) switchOff();
+  else startIgnition();
+}
+
+function runStarter(dt) {
+  if (starterTime <= 0) return;
+  starterTime -= dt;
+  if (starterTime > 0) return;
+  car.engineOn = true;
+  fireUp(engine);
+}
+
+function toggleDriving() {
+  setMode(state.mode === 'walk' ? 'auto' : 'walk');
+  startIgnition();
+}
+
+function carStatus() {
+  const kmh = Math.round(Math.abs(car.speed) * 3.6);
+  if (starterTime > 0) return 'Starting…';
+  if (kmh > 0) return `M3 · ${kmh} km/h`;
+  return car.engineOn ? 'BMW M3 E30' : 'Engine off · E';
+}
+
 function runEngine(throttle, dt) {
   const driving = state.mode === 'auto' && !state.mapView;
-  const pop = driving ? updateEngine(engine, { speed: car.speed, throttle }, dt) : 0;
+  if (driving) runStarter(dt);
+  const pop = driving ? updateEngine(engine, { speed: car.speed, throttle, running: car.engineOn }, dt) : 0;
   const audible = driving && !muted && !document.hidden;
   engineSound?.update(engine, audible);
   if (pop) backfire.fire(pop);
@@ -695,6 +759,7 @@ function setMode(nextMode) {
   if (nextMode === 'auto') {
     playerAuto.visible = true;
     putCar(state.x, state.z, state.yaw + Math.PI);
+    switchOff();
     state.chaseYawOffset = 0;
     modeBtn.textContent = 'BMW M3 E30';
     modeBtn.classList.add('active');
@@ -728,18 +793,21 @@ function resetGame() {
 }
 
 const keys = {};
+const PEDAL_KEYS = new Set(['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown']);
 const DRIVE_SCROLL_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (e) => {
   if (state.mode === 'auto' && DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
-  if (e.code === 'KeyV') setMode(state.mode === 'walk' ? 'auto' : 'walk');
+  if (e.code === 'KeyV') toggleDriving();
   if (e.code === 'KeyM') toggleMapView();
   if (e.code === 'KeyL') {
     timeIdx = (timeIdx + 1) % TIMES.length;
     applyTime(timeIdx);
   }
   startEngineSound();
+  if (e.code === 'KeyE') toggleIgnition();
+  if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyN') toggleSound();
   if (e.code === 'KeyH') playAutoHorn();
@@ -815,7 +883,7 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
-modeBtn.addEventListener('click', () => setMode(state.mode === 'walk' ? 'auto' : 'walk'));
+modeBtn.addEventListener('click', () => toggleDriving());
 viewBtn.addEventListener('click', toggleDriverView);
 soundBtn.addEventListener('click', toggleSound);
 window.addEventListener('pointerup', startEngineSound);
@@ -1049,15 +1117,16 @@ function animate() {
         steer: (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0),
         handbrake: Boolean(keys.Space),
       };
+      const wasRunning = car.engineOn;
       updateCar(car, input, [...colliders.near(car.x, car.z), ...movingObstacles], dt);
+      if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
       state.x = car.x;
       state.z = car.z;
       poseCar(input.handbrake, dt);
       placeCarCamera(dt);
 
       if (bmwReady) {
-        const kmh = Math.round(Math.abs(car.speed) * 3.6);
-        modeBtn.textContent = kmh > 0 ? `M3 · ${kmh} km/h` : 'BMW M3 E30';
+        modeBtn.textContent = carStatus();
       }
     }
   } else {
@@ -1228,8 +1297,7 @@ if (savedPose) {
   putCar(savedPose.x, savedPose.z, savedPose.heading);
   poseCar(false, 0.016);
 }
+switchOff();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
 showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Ambattukavu! Free Roam.');
 animate();
-
-

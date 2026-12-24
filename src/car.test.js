@@ -52,7 +52,31 @@ test('a head-on hit stops the nose at the wall and reversing gets free', () => {
   const car = run(createCar(), { throttle: 1 }, 6, wall);
   assert.ok(car.z + 2.17 <= 19.81 && car.z > 16, `${car.z}`);
   assert.ok(Math.abs(car.heading) < 0.01);
+  car.engineOn = true;
   assert.ok(run(car, { throttle: -1 }, 2, wall).z < 14);
+});
+
+test('a crash never bounces the car back and stalls the engine until restarted', () => {
+  const wall = [{ x: 0, z: 20, hw: 10, hd: 0.2 }];
+  const car = createCar();
+  let slowest = 0;
+  for (let i = 0; i < 360; i++) {
+    run(car, { throttle: 1 }, 1 / 60, wall);
+    slowest = Math.min(slowest, car.speed);
+  }
+  assert.ok(slowest > -0.01, `${slowest}`);
+  assert.equal(car.engineOn, false);
+  const stuckAt = car.z;
+  assert.equal(run(car, { throttle: -1 }, 1, wall).z, stuckAt);
+  car.engineOn = true;
+  assert.ok(run(car, { throttle: -1 }, 1, wall).z < stuckAt - 1);
+});
+
+test('a parking nudge stops the car but keeps the engine running', () => {
+  const wall = [{ x: 0, z: 3, hw: 10, hd: 0.2 }];
+  const car = run(createCar(), { throttle: 1 }, 1, wall);
+  assert.equal(car.engineOn, true);
+  assert.ok(Math.abs(car.speed) < 0.2, `${car.speed}`);
 });
 
 test('a glancing hit deflects the car along the wall', () => {

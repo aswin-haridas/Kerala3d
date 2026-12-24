@@ -22,8 +22,9 @@ const TIRE_GRIP = 11;
 const HANDBRAKE_GRIP = 4;
 const HANDBRAKE_YAW_BOOST = 2.2;
 
-const RESTITUTION = 0.2;
-const SCRAPE_FRICTION = 0.15;
+const SCRAPE_FRICTION = 0.3;
+const STALL_IMPACT = 4;
+const ENGINE_OFF_DECEL = 3;
 const SPIN_PER_IMPULSE = 12 / ((2 * HALF_WIDTH) ** 2 + (2 * HALF_LENGTH) ** 2);
 const CONTACT_TOLERANCE = 0.05;
 const MAX_STEP = 1 / 120;
@@ -36,7 +37,7 @@ export function createCar() {
     x: 0, z: 0, heading: 0,
     vx: 0, vz: 0, yawRate: 0,
     steer: 0, speed: 0, slip: 0, accel: 0,
-    braking: false,
+    braking: false, engineOn: true,
   };
 }
 
@@ -101,10 +102,12 @@ function drive(car, { throttle, handbrake }, dt) {
   let decel = ROLLING_DECEL + DRAG_PER_SPEED * Math.abs(speed);
   if (pedalBraking) decel += BRAKE_DECEL;
   if (handbrake) decel += HANDBRAKE_DECEL;
+  if (!car.engineOn) decel += ENGINE_OFF_DECEL;
 
   let push = 0;
-  if (!car.braking && throttle > 0) push = ENGINE_ACCEL * Math.max(0, 1 - speed / ENGINE_FADE_SPEED);
-  if (!car.braking && throttle < 0) push = -REVERSE_ACCEL * Math.max(0, 1 + speed / REVERSE_FADE_SPEED);
+  const powered = car.engineOn && !car.braking;
+  if (powered && throttle > 0) push = ENGINE_ACCEL * Math.max(0, 1 - speed / ENGINE_FADE_SPEED);
+  if (powered && throttle < 0) push = -REVERSE_ACCEL * Math.max(0, 1 + speed / REVERSE_FADE_SPEED);
 
   return approach(speed + push * dt, 0, decel * dt);
 }
@@ -172,7 +175,9 @@ function collide(car, box) {
   const closing = (car.vx - boxVx) * nx + (car.vz - boxVz) * nz + car.yawRate * lever;
   if (closing >= 0) return;
 
-  const impulse = (-closing * (1 + RESTITUTION)) / (1 + lever * lever * SPIN_PER_IMPULSE);
+  if (-closing > STALL_IMPACT) car.engineOn = false;
+
+  const impulse = -closing / (1 + lever * lever * SPIN_PER_IMPULSE);
   const tangentSpeed = car.vx * -nz + car.vz * nx;
   const scrape = clamp(-tangentSpeed, impulse * SCRAPE_FRICTION);
   car.vx += nx * impulse - nz * scrape;
