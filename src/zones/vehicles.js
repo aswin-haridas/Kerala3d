@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { flatten } from '../shapes.js';
+import { moulded, splitFaces } from './bodywork.js';
 
 export function createAutoMesh(bodyColor = 0xf5be14) {
   const g = new THREE.Group();
@@ -11,7 +13,7 @@ export function createAutoMesh(bodyColor = 0xf5be14) {
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.92 });
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x7cb8cc, roughness: 0.08, clearcoat: 1.0, transparent: true, opacity: 0.72 });
 
-  const tub = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.66, 2.35), blackMat);
+  const tub = new THREE.Mesh(rounded(1.34, 0.66, 2.35, 0.14), blackMat);
   tub.position.set(0, 0.56, -0.1);
   tub.castShadow = true;
   g.add(tub);
@@ -21,7 +23,7 @@ export function createAutoMesh(bodyColor = 0xf5be14) {
   nose.position.set(0, 0.66, 1.02);
   g.add(nose);
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.82, 1.75), paintMat);
+  const cabin = new THREE.Mesh(rounded(1.3, 0.82, 1.75, 0.12), paintMat);
   cabin.position.set(0, 1.24, -0.35);
   cabin.castShadow = true;
   g.add(cabin);
@@ -168,59 +170,76 @@ function addAutoRiders(group) {
   group.add(makePerson(passShirt, -0.22, 0.76, -0.45, false));
 }
 
-function extrudeSide(outline, width) {
-  const shape = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y)));
-  const bevel = { bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.05, bevelSegments: 2 };
-  return new THREE.ExtrudeGeometry(shape, { depth: width - 0.16, ...bevel }).translate(0, 0, -width / 2 + 0.08).rotateY(-Math.PI / 2);
-}
+const standard = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const rounded = (width, height, depth, radius) => new RoundedBoxGeometry(width, height, depth, 2, radius);
+const SIDES = [-1, 1];
+
+const CAR_BODY = moulded([
+  [-1.93, 0.46, 0.8, 0.66], [-1.84, 0.34, 0.94, 0.8], [-1.5, 0.27, 1, 0.85], [-0.6, 0.25, 1, 0.88], [0.4, 0.25, 0.98, 0.88],
+  [1, 0.26, 0.94, 0.87], [1.5, 0.29, 0.84, 0.84], [1.82, 0.35, 0.72, 0.76], [1.94, 0.44, 0.6, 0.62],
+], { squareness: 6 });
+const CAR_CABIN = moulded([
+  [-1.72, 0.8, 0.96, 0.7], [-1.45, 0.8, 1.22, 0.76], [-1.1, 0.8, 1.45, 0.79], [-0.4, 0.8, 1.52, 0.8],
+  [0.2, 0.8, 1.46, 0.79], [0.7, 0.8, 1.2, 0.77], [1.12, 0.8, 0.94, 0.72],
+], { squareness: 5, lean: 0.2 });
+const isCarGlass = (x, y, z) => {
+  const onSlope = (z > 0.27 || z < -1.13) && Math.abs(x) < 0.56 && y > 0.98;
+  const onSide = Math.abs(x) > 0.58 && y > 1.02 && y < 1.37 && z > -1.15 && z < 0.42 && Math.abs(z + 0.32) > 0.05;
+  return onSlope || onSide;
+};
+const [CAR_GLASS, CAR_ROOF] = splitFaces(CAR_CABIN, isCarGlass);
 
 function buildCar(color) {
   const car = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.35 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x17242c, roughness: 0.08, metalness: 0.6 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.7 });
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xf4f1e2, roughness: 0.2 });
-  const tail = new THREE.MeshStandardMaterial({ color: 0xa31818, roughness: 0.3 });
-  part(car, extrudeSide([[-1.86, 0.32], [1.84, 0.32], [1.88, 0.66], [1.72, 0.86], [0.88, 0.98], [-1.74, 1], [-1.9, 0.72]], 1.72), paint, 0, 0, 0);
-  part(car, extrudeSide([[-1.68, 0.98], [1, 0.96], [0.3, 1.42], [-1.28, 1.44]], 1.5), glass, 0, 0, 0);
-  part(car, extrudeSide([[-1.3, 1.42], [0.3, 1.4], [0.16, 1.5], [-1.14, 1.52]], 1.42), paint, 0, 0, 0);
-  [-0.55, 0.35].forEach((z) => part(car, new THREE.BoxGeometry(1.6, 0.46, 0.07), paint, 0, 1.2, z - 0.25));
-  part(car, new THREE.BoxGeometry(1.5, 0.2, 0.08), dark, 0, 0.5, 1.92);
-  [-0.62, 0.62].forEach((x) => {
-    part(car, new THREE.BoxGeometry(0.34, 0.15, 0.1), lamp, x, 0.74, 1.88);
-    part(car, new THREE.BoxGeometry(0.24, 0.24, 0.1), tail, x, 0.82, -1.9);
+  const paint = standard(color, 0.26, 0.35);
+  const glass = standard(0x10191f, 0.06, 0.6);
+  const dark = standard(0x16181a, 0.75);
+  const lamp = standard(0xf4f1e2, 0.12, 0.2);
+  const tail = standard(0xa31818, 0.2);
+  const plate = standard(0xf3f3ee, 0.6);
+  part(car, CAR_BODY, paint, 0, 0, 0);
+  part(car, CAR_ROOF, paint, 0, 0, 0);
+  part(car, CAR_GLASS, glass, 0, 0, 0);
+  part(car, rounded(1.1, 0.13, 0.12, 0.05), dark, 0, 0.62, 1.88);
+  part(car, rounded(1.2, 0.12, 0.12, 0.05), dark, 0, 0.42, 1.84);
+  part(car, rounded(0.46, 0.11, 0.02, 0.008), plate, 0, 0.47, 1.94);
+  part(car, rounded(0.46, 0.11, 0.02, 0.008), plate, 0, 0.62, -1.94);
+  SIDES.forEach((side) => {
+    part(car, rounded(0.34, 0.14, 0.26, 0.06), lamp, side * 0.57, 0.7, 1.75).rotation.y = side * 0.35;
+    part(car, rounded(0.26, 0.2, 0.2, 0.06), tail, side * 0.6, 0.82, -1.8).rotation.y = side * -0.3;
+    part(car, rounded(0.2, 0.13, 0.1, 0.045), paint, side * 0.92, 1.03, 0.55);
+    part(car, rounded(0.03, 0.05, 2.1, 0.012), dark, side * 0.885, 0.36, 0);
+    [0.05, -0.8].forEach((z) => part(car, rounded(0.03, 0.03, 0.16, 0.012), dark, side * 0.87, 0.86, z));
   });
-  addWheels(car, 0.31, [[-0.76, 1.18], [0.76, 1.18], [-0.76, -1.2], [0.76, -1.2]]);
+  addWheels(car, 0.32, [[-0.78, 1.2], [0.78, 1.2], [-0.78, -1.2], [0.78, -1.2]]);
   return car;
 }
 
 function buildBus(color = 0x16a34a) {
-  const g = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.25 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.12 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.92 });
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.45, 2.75, 9.2), bodyMat);
-  body.position.y = 1.75;
-  body.castShadow = true;
-  g.add(body);
-
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.45, 9.25), stripeMat);
-  stripe.position.y = 1.45;
-  g.add(stripe);
-
-  const winBand = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.95, 8.2), glassMat);
-  winBand.position.y = 2.3;
-  g.add(winBand);
-
-  [[-1.22, 2.9], [1.22, 2.9], [-1.22, -2.7], [1.22, -2.7]].forEach(([wx, wz]) => {
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.26, 12), tireMat);
-    tire.rotation.z = Math.PI / 2;
-    tire.position.set(wx, 0.46, wz);
-    g.add(tire);
+  const bus = new THREE.Group();
+  const paint = standard(color, 0.32, 0.2);
+  const stripe = standard(0xf8fafc, 0.35);
+  const glass = standard(0x141d26, 0.08, 0.4);
+  const dark = standard(0x181a1d, 0.8);
+  const lamp = standard(0xf4f1e2, 0.15, 0.2);
+  const tail = standard(0xa31818, 0.25);
+  const board = standard(0xe9b21c, 0.6);
+  part(bus, rounded(2.45, 2.7, 9.2, 0.2), paint, 0, 1.78, 0);
+  part(bus, rounded(2.49, 0.34, 8.9, 0.02), stripe, 0, 1.42, 0);
+  part(bus, rounded(2.1, 1.05, 0.12, 0.05), glass, 0, 2.2, 4.57);
+  part(bus, rounded(1.9, 0.75, 0.12, 0.05), glass, 0, 2.3, -4.57);
+  part(bus, rounded(1.7, 0.26, 0.12, 0.04), board, 0, 2.9, 4.56);
+  part(bus, rounded(2.3, 0.3, 0.2, 0.08), dark, 0, 0.58, 4.58);
+  part(bus, rounded(2.3, 0.3, 0.2, 0.08), dark, 0, 0.58, -4.58);
+  part(bus, rounded(1.5, 0.14, 4.6, 0.06), stripe, 0, 3.17, -0.6);
+  SIDES.forEach((side) => {
+    for (let i = 0; i < 7; i++) part(bus, rounded(0.06, 0.78, 1.02, 0.025), glass, side * 1.215, 2.28, 3.45 - i * 1.17);
+    part(bus, rounded(0.36, 0.26, 0.12, 0.05), lamp, side * 0.86, 0.98, 4.57);
+    part(bus, rounded(0.22, 0.4, 0.1, 0.04), tail, side * 0.96, 1.05, -4.58);
+    part(bus, rounded(0.1, 0.36, 0.2, 0.04), dark, side * 1.36, 2.3, 4.5);
   });
-  return g;
+  addWheels(bus, 0.48, [[-1.1, 2.9], [1.1, 2.9], [-1.1, -2.7], [1.1, -2.7]]);
+  return bus;
 }
 
 function part(group, geometry, material, x, y, z) {
@@ -230,37 +249,88 @@ function part(group, geometry, material, x, y, z) {
   return mesh;
 }
 
-function addWheels(group, radius, places) {
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.92 });
-  const geometry = new THREE.CylinderGeometry(radius, radius, 0.24, 12).rotateZ(Math.PI / 2);
-  places.forEach(([x, z]) => part(group, geometry, rubber, x, radius, z));
+const WHEEL_WIDTH = 0.24;
+const TYRE_PROFILE = [[0.6, -0.42], [0.92, -0.5], [1, -0.36], [1, 0.36], [0.92, 0.5], [0.6, 0.42]];
+
+function addWheels(group, radius, places, { arches = true } = {}) {
+  const rubber = standard(0x181a1d, 0.92);
+  const metal = standard(0xaab0b6, 0.35, 0.7);
+  const shade = standard(0x08090a, 1);
+  const tyre = new THREE.LatheGeometry(TYRE_PROFILE.map(([out, along]) => new THREE.Vector2(out * radius, along * WHEEL_WIDTH)), 28).rotateZ(Math.PI / 2);
+  const hub = new THREE.CylinderGeometry(radius * 0.62, radius * 0.62, WHEEL_WIDTH * 0.9, 20).rotateZ(Math.PI / 2);
+  const cap = new THREE.CylinderGeometry(radius * 0.2, radius * 0.24, WHEEL_WIDTH * 0.98, 12).rotateZ(Math.PI / 2);
+  const arch = new THREE.CylinderGeometry(radius * 1.16, radius * 1.16, WHEEL_WIDTH * 0.84, 28, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
+  places.forEach(([x, z]) => {
+    part(group, tyre, rubber, x, radius, z);
+    part(group, hub, metal, x, radius, z);
+    part(group, cap, shade, x, radius, z);
+    if (arches) part(group, arch, shade, x, radius, z);
+  });
 }
 
 function buildTruck(color) {
   const truck = new THREE.Group();
-  const cab = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.2 });
-  const load = new THREE.MeshStandardMaterial({ color: 0xb8763a, roughness: 0.8 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.12 });
-  part(truck, new THREE.BoxGeometry(2.4, 2.1, 1.9), cab, 0, 1.75, 3.2);
-  part(truck, new THREE.BoxGeometry(2.2, 0.8, 0.1), glass, 0, 2.15, 4.16);
-  part(truck, new THREE.BoxGeometry(2.5, 2.2, 5.9), load, 0, 2.05, -0.9);
-  part(truck, new THREE.BoxGeometry(1.1, 0.35, 7.6), glass, 0, 0.75, 0);
-  addWheels(truck, 0.5, [[-1.1, 3], [1.1, 3], [-1.1, -1.6], [1.1, -1.6], [-1.1, -2.9], [1.1, -2.9]]);
+  const cab = standard(color, 0.35, 0.2);
+  const load = standard(0xb8763a, 0.75);
+  const rib = standard(0x8f5626, 0.8);
+  const glass = standard(0x141d26, 0.08, 0.4);
+  const dark = standard(0x181a1d, 0.8);
+  const lamp = standard(0xf4f1e2, 0.15, 0.2);
+  const tail = standard(0xa31818, 0.25);
+  const board = standard(0xe9b21c, 0.6);
+  part(truck, rounded(2.36, 2.3, 1.95, 0.2), cab, 0, 1.68, 3.2);
+  part(truck, rounded(2.06, 0.82, 0.12, 0.05), glass, 0, 2.12, 4.14);
+  part(truck, rounded(2.1, 0.34, 0.5, 0.1), board, 0, 2.86, 3.7);
+  part(truck, rounded(1.3, 0.42, 0.1, 0.04), dark, 0, 1.3, 4.16);
+  part(truck, rounded(2.4, 0.3, 0.26, 0.09), dark, 0, 0.72, 4.16);
+  part(truck, rounded(2.46, 2.1, 5.9, 0.06), load, 0, 2.1, -0.9);
+  part(truck, rounded(1.1, 0.35, 7.6, 0.05), dark, 0, 0.8, 0);
+  part(truck, rounded(2.3, 0.16, 0.14, 0.05), dark, 0, 0.62, -3.86);
+  SIDES.forEach((side) => {
+    part(truck, rounded(0.06, 0.66, 0.9, 0.025), glass, side * 1.17, 2.14, 3.35);
+    part(truck, rounded(0.32, 0.24, 0.12, 0.05), lamp, side * 0.86, 1.22, 4.15);
+    part(truck, rounded(0.24, 0.18, 0.1, 0.04), tail, side * 0.98, 0.86, -3.86);
+    part(truck, rounded(0.1, 0.4, 0.2, 0.04), dark, side * 1.32, 2.2, 4);
+    for (let i = 0; i < 8; i++) part(truck, rounded(0.08, 2.12, 0.1, 0.03), rib, side * 1.24, 2.1, 1.9 - i * 0.8);
+    [1.15, 2.1, 3.08].forEach((y) => part(truck, rounded(0.08, 0.1, 5.9, 0.03), rib, side * 1.25, y, -0.9));
+  });
+  addWheels(truck, 0.5, [[-1.08, 3], [1.08, 3], [-1.08, -1.6], [1.08, -1.6], [-1.08, -2.8], [1.08, -2.8]]);
   return truck;
+}
+
+function limb(group, material, radius, from, to) {
+  const [start, end] = [from, to].map((point) => new THREE.Vector3(...point));
+  const along = end.clone().sub(start);
+  const mesh = part(group, new THREE.CapsuleGeometry(radius, along.length(), 4, 12), material, ...start.add(end).multiplyScalar(0.5).toArray());
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize());
 }
 
 function buildBike(color) {
   const bike = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.4 });
-  const shirt = new THREE.MeshStandardMaterial({ color: 0x9fb4c9, roughness: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.7 });
-  part(bike, new THREE.BoxGeometry(0.3, 0.38, 1.1), paint, 0, 0.68, 0);
-  part(bike, new THREE.BoxGeometry(0.7, 0.05, 0.05), dark, 0, 1.05, 0.48);
-  part(bike, new THREE.CapsuleGeometry(0.17, 0.45, 4, 8), shirt, 0, 1.2, -0.12);
-  part(bike, new THREE.BoxGeometry(0.42, 0.18, 0.55), dark, 0, 0.88, 0.05);
-  part(bike, new THREE.SphereGeometry(0.15, 10, 8), dark, 0, 1.68, -0.08);
-  addWheels(bike, 0.3, [[0, 0.62], [0, -0.62]]);
-  bike.children.slice(-2).forEach((wheel) => wheel.scale.set(0.45, 1, 1));
+  const paint = standard(color, 0.28, 0.4);
+  const metal = standard(0x9aa0a6, 0.35, 0.7);
+  const shirt = standard(0x9fb4c9, 0.8);
+  const trousers = standard(0x2a3140, 0.85);
+  const skin = standard(0x9b6644, 0.65);
+  const dark = standard(0x1c1f24, 0.5);
+  const lamp = standard(0xf4f1e2, 0.15, 0.2);
+  part(bike, new THREE.SphereGeometry(0.2, 20, 14).scale(0.8, 0.75, 1.5), paint, 0, 0.86, 0.22);
+  part(bike, rounded(0.24, 0.12, 0.7, 0.055), dark, 0, 0.86, -0.32);
+  part(bike, rounded(0.24, 0.3, 0.4, 0.09), metal, 0, 0.5, 0.05);
+  part(bike, new THREE.SphereGeometry(0.1, 16, 12), lamp, 0, 0.95, 0.62);
+  limb(bike, metal, 0.03, [0, 0.3, 0.68], [0, 1.02, 0.5]);
+  limb(bike, dark, 0.02, [-0.34, 1.06, 0.44], [0.34, 1.06, 0.44]);
+  limb(bike, metal, 0.04, [0.15, 0.36, 0.1], [0.15, 0.4, -0.72]);
+  limb(bike, shirt, 0.16, [0, 1.06, -0.2], [0, 1.36, -0.12]);
+  SIDES.forEach((side) => {
+    limb(bike, trousers, 0.075, [side * 0.1, 0.94, -0.2], [side * 0.2, 0.84, 0.18]);
+    limb(bike, trousers, 0.06, [side * 0.2, 0.84, 0.18], [side * 0.18, 0.42, 0.02]);
+    limb(bike, shirt, 0.055, [side * 0.2, 1.38, -0.12], [side * 0.27, 1.16, 0.12]);
+    limb(bike, skin, 0.042, [side * 0.27, 1.16, 0.12], [side * 0.3, 1.07, 0.4]);
+  });
+  part(bike, new THREE.SphereGeometry(0.155, 20, 16), dark, 0, 1.68, -0.08);
+  addWheels(bike, 0.3, [[0, 0.66], [0, -0.62]], { arches: false });
+  bike.children.slice(-6).forEach((wheel) => wheel.scale.set(0.45, 1, 1));
   return bike;
 }
 

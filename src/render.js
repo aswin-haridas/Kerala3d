@@ -101,27 +101,33 @@ const COMPOSITE_FRAGMENT = `
   }
 `;
 
-const RETRO_FRAGMENT = `
+const DETAIL_FRAGMENT = `
   varying vec2 vUv;
   uniform sampler2D tDiffuse;
-  uniform float uRush;
-  const int SMEARS = 8;
-  vec3 rushed() {
-    vec2 outward = vUv - 0.5;
-    vec2 smear = outward * smoothstep(0.18, 0.6, length(outward)) * uRush * 0.14;
-    vec3 total = vec3(0.0);
-    for (int i = 0; i < SMEARS; i++) total += texture2D(tDiffuse, vUv - smear * float(i) / float(SMEARS)).rgb;
-    return total / float(SMEARS);
-  }
+  const int TAPS = 12;
+  float lightAt(vec2 uv) { return dot(texture2D(tDiffuse, uv).rgb, vec3(0.299, 0.587, 0.114)); }
   void main() {
-    vec3 color = clamp(rushed(), 0.0, 1.0);
+    vec2 pixel = 1.0 / vec2(textureSize(tDiffuse, 0));
+    vec3 color = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
     float light = dot(color, vec3(0.299, 0.587, 0.114));
-    color = mix(vec3(light), color, 0.74);
-    color *= mix(vec3(1.2, 1.22, 1.0), vec3(1.14, 1.05, 0.8), smoothstep(0.0, 0.6, light));
-    color = mix(color, smoothstep(0.0, 1.0, color), 0.65);
-    vec2 edge = vUv - 0.5;
-    color *= 1.0 - dot(edge, edge) * 0.75;
-    gl_FragColor = vec4(color, 1.0);
+    vec4 beside = vec4(
+      lightAt(vUv + vec2(pixel.x, 0.0)), lightAt(vUv - vec2(pixel.x, 0.0)),
+      lightAt(vUv + vec2(0.0, pixel.y)), lightAt(vUv - vec2(0.0, pixel.y))
+    );
+    float around = light;
+    float weights = 1.0;
+    for (int i = 0; i < TAPS; i++) {
+      float angle = float(i) * 2.3999632;
+      float reach = 0.035 * sqrt((float(i) + 1.0) / float(TAPS));
+      float there = lightAt(vUv + vec2(cos(angle) * pixel.x / pixel.y, sin(angle)) * reach);
+      float weight = exp(-abs(there - light) * 5.0);
+      around += there * weight;
+      weights += weight;
+    }
+    float midtone = 1.0 - pow(abs(light * 2.0 - 1.0), 3.0);
+    float fine = clamp(light - dot(beside, vec4(0.25)), -0.06, 0.06);
+    float rich = light + fine * 0.5 + (light - around / weights) * 0.7 * midtone;
+    gl_FragColor = vec4(color * clamp(rich / max(light, 0.02), 0.6, 1.5), 1.0);
   }
 `;
 
@@ -159,8 +165,8 @@ export function createPipeline(renderer, scene, camera) {
   }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.08, 0.32, 9);
   const composer = new EffectComposer(renderer);
-  const retro = new ShaderPass(screenMaterial(RETRO_FRAGMENT, { tDiffuse: { value: null }, uRush: { value: 0 } }));
-  [composite, bloom, new OutputPass(), retro].forEach((pass) => composer.addPass(pass));
+  const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, { tDiffuse: { value: null } }));
+  [composite, bloom, new OutputPass(), detail].forEach((pass) => composer.addPass(pass));
 
   const resize = () => {
     renderer.getDrawingBufferSize(size);
@@ -178,7 +184,7 @@ export function createPipeline(renderer, scene, camera) {
   return {
     look,
     bloom,
-    retro,
+    detail,
     resize,
     render() {
       renderer.setRenderTarget(sceneTarget);
