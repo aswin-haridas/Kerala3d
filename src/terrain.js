@@ -5,8 +5,9 @@ const EDGE_FADE = 420;
 const STAMP_STEP = 10;
 const BLUR_REACH = 2;
 const BLUR_ROUNDS = 3;
-const STREAM_DEPTH = 4;
-const LAKE_DEPTH = 1.5;
+const GENTLE_BLUR_ROUNDS = 40;
+const WATERLINE_SHARE = 0.2;
+const LEVEL_BLEND = 300;
 const LAKE_BLEND = 150;
 
 const ease = (from, to, value) => {
@@ -14,10 +15,7 @@ const ease = (from, to, value) => {
   return t * t * (3 - 2 * t);
 };
 
-const broadRise = (x, z) => 5 * Math.sin(x * 0.0034 + z * 0.0011 + 1) + 4 * Math.sin(z * 0.0039 - x * 0.0016 + 2);
-const rollingHills = (x, z) => 4 * (Math.sin(x / 75 + 1.3 * Math.sin(z / 190)) + Math.sin(z / 85 + 1.1 * Math.sin(x / 170)));
-
-function blur(heights, columns, rows) {
+function blur(heights, columns, rows, rounds = BLUR_ROUNDS) {
   const width = BLUR_REACH * 2 + 1;
   const pass = (source, step, count, lines, lineStep) => {
     const result = new Float32Array(source.length);
@@ -31,7 +29,7 @@ function blur(heights, columns, rows) {
     return result;
   };
   let result = heights;
-  for (let round = 0; round < BLUR_ROUNDS; round++) {
+  for (let round = 0; round < rounds; round++) {
     result = pass(pass(result, 1, columns, rows, columns), columns, rows, columns, 1);
   }
   return result;
@@ -46,7 +44,18 @@ function joinNeighbours(polygons, reach) {
   }, []);
 }
 
-export function createTerrain({ bounds, railways, roads, streams, lakes, level, flatSpots }) {
+function surveyReader({ step, columns, rows, heights }, bounds) {
+  return (x, z) => {
+    const across = Math.min(columns - 1.001, (x - bounds.x0) / step);
+    const down = Math.min(rows - 1.001, (z - bounds.z0) / step);
+    const [column, row] = [Math.floor(across), Math.floor(down)];
+    const [u, v] = [across - column, down - row];
+    const edge = (i) => heights[i] * (1 - u) + heights[i + 1] * u;
+    return edge(row * columns + column) * (1 - v) + edge((row + 1) * columns + column) * v;
+  };
+}
+
+export function createTerrain({ bounds, survey, railways, roads, lakes, level, flatSpots }) {
   const columns = Math.round((bounds.x1 - bounds.x0) / CELL) + 1;
   const rows = Math.round((bounds.z1 - bounds.z0) / CELL) + 1;
   const xOf = (column) => bounds.x0 + column * CELL;
@@ -95,15 +104,16 @@ export function createTerrain({ bounds, railways, roads, streams, lakes, level, 
 
   const toRailway = distanceTo(railways, 180);
   const toRoad = distanceTo(roads, 160);
-  const toStream = distanceTo(streams, 110);
-  forNodes(everywhere, (i, x, z) => {
-    const steepness = Math.min(0.15 + 0.85 * ease(30, 180, toRailway[i]), 0.5 + 0.5 * ease(25, 160, toRoad[i]));
-    const valley = STREAM_DEPTH * (1 - ease(5, 110, toStream[i]));
-    heights[i] = broadRise(x, z) + steepness * (rollingHills(x, z) - valley);
+  const surveyedAt = surveyReader(survey, bounds);
+  forNodes(everywhere, (i, x, z) => { heights[i] = surveyedAt(x, z); });
+  const gentle = blur(heights, columns, rows, GENTLE_BLUR_ROUNDS);
+  heights.forEach((height, i) => {
+    const natural = Math.min(ease(30, 180, toRailway[i]), 0.35 + 0.65 * ease(25, 160, toRoad[i]));
+    heights[i] = gentle[i] + (height - gentle[i]) * natural;
   });
   level.forEach((area) => {
-    const distances = distanceToAreas([area], 190);
-    settle(distances, 35, 190, average(heightsWithin(distances, CELL)));
+    const distances = distanceToAreas([area], LEVEL_BLEND);
+    settle(distances, 35, LEVEL_BLEND, average(heightsWithin(distances, CELL)));
   });
   flatSpots.forEach(({ x, z, radius, blend }) => {
     const distances = distanceTo([[[x, z], [x, z]]], radius + blend);
@@ -118,7 +128,7 @@ export function createTerrain({ bounds, railways, roads, streams, lakes, level, 
   joinNeighbours(lakes, LAKE_BLEND).forEach((group) => {
     const distances = distanceToAreas(group, LAKE_BLEND);
     const shore = heightsWithin(distances, CELL);
-    if (shore.length > 0) settle(distances, 30, LAKE_BLEND, average(shore) - LAKE_DEPTH);
+    if (shore.length > 0) settle(distances, 30, LAKE_BLEND, shore.sort()[Math.floor(shore.length * WATERLINE_SHARE)]);
   });
   heights = blur(heights, columns, rows);
 

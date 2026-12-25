@@ -1,3 +1,4 @@
+import survey from './elevation.json' with { type: 'json' };
 import geo from './geo.json' with { type: 'json' };
 import { flyoverHeight } from './elevation.js';
 import { closestOnLine, resample, smooth } from './polyline.js';
@@ -88,12 +89,12 @@ const NODE_UVS = [
 ];
 export const STREETVIEW_NODES = NODE_UVS.map(([u, v]) => snapToRoad(uvToWorld(u, v)));
 
-const levelAround = (id, radius) => ({ ...landmark(id), radius, blend: 160 });
+const levelAround = (id, radius) => ({ ...landmark(id), radius, blend: 260 });
 export const terrain = createTerrain({
   bounds: BOUNDS,
+  survey,
   railways: geo.railTracks,
   roads: [HIGHWAY.centre],
-  streams: geo.streams,
   lakes: geo.water,
   level: [geo.yard],
   flatSpots: [

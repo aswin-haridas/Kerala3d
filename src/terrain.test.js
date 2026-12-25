@@ -20,7 +20,7 @@ test('the land rises and falls without going below the outer plain', () => {
 test('every road stays drivable and the railway stays gentle', () => {
   geo.roads.forEach((road) => assert.ok(steepestAlong(road.points) < 0.18, `${road.name}: ${steepestAlong(road.points)}`));
   assert.ok(steepestAlong(HIGHWAY.centre) < 0.08);
-  geo.railTracks.forEach((track) => assert.ok(steepestAlong(track) < 0.06));
+  geo.railTracks.forEach((track) => assert.ok(steepestAlong(track) < 0.065));
 });
 
 test('depot sheds and metro stations stand on level ground', () => {

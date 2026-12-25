@@ -35,13 +35,16 @@ pnpm dev
 
 ## What is real
 
-Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks, trees, and the hills and valleys are invented.
+Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
+
+Hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/elevation.json`.
 
 ## Licence and credits
 
 The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json` and `public/tiles/`.
+- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [engine start BMW 320](https://freesound.org/s/57939/) on Freesound, CC0.
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.
