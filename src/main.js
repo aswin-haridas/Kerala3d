@@ -19,6 +19,7 @@ import { createPipeline } from './render.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
+import { gunzipText } from './gunzip.js';
 import { createChevronTexture, createCarShadowTexture, createTyrePBR } from './textures.js';
 
 const canvas = document.getElementById('scene');
@@ -27,6 +28,7 @@ const mmCtx = minimapCanvas.getContext('2d');
 
 const nextTargetEl = document.getElementById('next-target');
 const toastEl = document.getElementById('toast');
+const carLoadingEl = document.getElementById('car-loading');
 const modeBtn = document.getElementById('btn-mode');
 const viewBtn = document.getElementById('btn-view');
 const soundBtn = document.getElementById('btn-sound');
@@ -441,15 +443,30 @@ bmwContactShadow.visible = false;
 playerAuto.add(bmwContactShadow);
 const backfire = createBackfire(playerAuto);
 
-class SolidOBJLoader extends OBJLoader {
+class PackedOBJLoader extends OBJLoader {
+  load(url, onLoad, onProgress, onError) {
+    const showCar = async (packed) => {
+      try {
+        onLoad(this.parse(await gunzipText(packed)));
+      } catch (error) {
+        onError(error);
+      }
+    };
+    new THREE.FileLoader(this.manager).setResponseType('arraybuffer').load(url, showCar, onProgress, onError);
+  }
+
   parse(text) {
     return super.parse(text.replace(/^l .*$/gm, ''));
   }
 }
 
-const objLoader = new SolidOBJLoader();
+function showCarProgress({ lengthComputable, loaded, total }) {
+  if (lengthComputable) carLoadingEl.textContent = `Loading the car… ${Math.floor((loaded / total) * 100)}%`;
+}
+
+const objLoader = new PackedOBJLoader();
 objLoader.load(
-  'models/bmw-e30/m3-e30.obj',
+  'models/bmw-e30/m3-e30.obj.gzip',
   (obj) => {
     if (!obj.children.length) throw new Error('The BMW model file is missing');
     const mats = createBmwMaterials();
@@ -561,13 +578,15 @@ objLoader.load(
     playerAuto.updateWorldMatrix(true, true);
     playerAuto.attach(wheelRig);
     bmwReady = true;
+    carLoadingEl.remove();
     applyDriverView();
     modeBtn.textContent = state.mode === 'auto' ? 'BMW M3 E30' : 'Walk Mode';
     if (state.mode === 'auto') showToast('1986 BMW M3 E30 ready — W/S drive, Space handbrake, Drag to orbit!');
   },
-  undefined,
+  showCarProgress,
   (err) => {
     console.warn('BMW E30 load fallback:', err);
+    carLoadingEl.remove();
     chassis.add(createAutoMesh());
   }
 );

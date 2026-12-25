@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ambattukavu 3D — Kochi Street View Explorer</title>
     <link rel="stylesheet" href="/src/style.css" />
-    <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj" crossorigin />
+    <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj.gzip" crossorigin />
   </head>
   <body>
     <canvas id="scene" aria-label="Interactive 3D recreation of Ambattukavu, Kochi"></canvas>
@@ -15,6 +15,7 @@
       <path d="M0 -12 L9 10 L0 5 L-9 10 Z" />
     </svg>
 
+    <div class="toast car-loading show" id="car-loading">Loading the car…</div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <footer class="hud hud-bottom">
