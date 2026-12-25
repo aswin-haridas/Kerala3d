@@ -20,38 +20,20 @@
 
     <footer class="hud hud-bottom">
       <div class="toolbar">
-        <button id="btn-mode" type="button" class="pill" title="Switch between Street View Walk and BMW M3 E30 Drive (V)">
-          Walk Mode
-        </button>
-        <button id="btn-view" type="button" class="pill" aria-pressed="false" title="Switch between chase camera and driver's view (C)" hidden>
+        <button id="btn-engine" type="button" class="pill active" title="Start or stop the engine (E)">Engine off · E</button>
+        <button id="btn-view" type="button" class="pill" aria-pressed="false" title="Switch between chase camera and driver's view (C)">
           Chase View
-        </button>
-        <button id="btn-sound" type="button" class="pill" aria-pressed="true" title="Turn the engine sound on or off (N)" hidden>
-          Sound On
-        </button>
-        <button id="btn-map" type="button" class="pill" title="Toggle Top-Down Map Overview (M)">
-          Map
-        </button>
-        <button id="btn-detail" type="button" class="pill" aria-pressed="true" title="Turn the fake DLSS 5 look on or off (F)">
-          Fake DLSS 5 On
         </button>
         <button id="btn-time" type="button" class="pill" title="Cycle lighting (L)">
           Morning
         </button>
-        <a
-          class="pill pill-link"
-          href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=10.0813,76.3415&amp;heading=270"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Open real Ambattukavu location on Google Maps Street View"
-        >↗</a>
       </div>
     </footer>
 
-    <aside class="minimap-wrap" aria-label="Ambattukavu radar minimap">
+    <button id="btn-minimap" type="button" class="minimap-wrap" aria-label="Full map" aria-pressed="false" title="Open or close the full map (M)">
       <canvas id="minimap" width="400" height="400"></canvas>
-      <div class="minimap-next" id="next-target">Next: ABC Daycare</div>
-    </aside>
+      <span class="minimap-next" id="next-target"></span>
+    </button>
 
     <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
 

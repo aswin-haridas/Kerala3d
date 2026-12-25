@@ -763,25 +763,6 @@ export function createGroundTexture() {
   return tex;
 }
 
-export function createChevronTexture() {
-  return makeCanvas(128, 128, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(0, 212, 200, 0.22)';
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, 54, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, 48, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#00d4c8';
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, 14, 0, Math.PI * 2);
-    ctx.fill();
-  });
-}
-
 export function createCarShadowTexture() {
   return makeCanvas(128, 256, (ctx) => {
     ctx.filter = 'blur(10px)';

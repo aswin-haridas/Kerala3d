@@ -184,7 +184,6 @@ export function createPipeline(renderer, scene, camera) {
   return {
     look,
     bloom,
-    detail,
     resize,
     render() {
       renderer.setRenderTarget(sceneTarget);

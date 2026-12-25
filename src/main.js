@@ -6,7 +6,6 @@ import { createAutoMesh } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
 import {
   LANDMARKS,
-  STREETVIEW_NODES,
   SPAWN,
   BOUNDS,
   HIGHWAY,
@@ -23,21 +22,19 @@ import { groundHeight, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
 import { gunzipText } from './gunzip.js';
 import { sharpenPhotos } from './zones/materials.js';
-import { createChevronTexture, createCarShadowTexture, createTyrePBR } from './textures.js';
+import { createCarShadowTexture, createTyrePBR } from './textures.js';
 
 const canvas = document.getElementById('scene');
+const minimapBtn = document.getElementById('btn-minimap');
 const minimapCanvas = document.getElementById('minimap');
 const mmCtx = minimapCanvas.getContext('2d');
 
 const nextTargetEl = document.getElementById('next-target');
 const toastEl = document.getElementById('toast');
 const carLoadingEl = document.getElementById('car-loading');
-const modeBtn = document.getElementById('btn-mode');
+const engineBtn = document.getElementById('btn-engine');
 const viewBtn = document.getElementById('btn-view');
-const soundBtn = document.getElementById('btn-sound');
-const mapBtn = document.getElementById('btn-map');
 const timeBtn = document.getElementById('btn-time');
-const detailBtn = document.getElementById('btn-detail');
 const winOverlay = document.getElementById('win-overlay');
 
 const MAX_DPR = 1.5;
@@ -52,8 +49,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-const WALK_NEAR = 0.15;
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, WALK_NEAR, 2600);
+const NEAREST_VIEW = 0.15;
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, 2600);
 
 const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x8a7a55, 0.95);
 scene.add(hemiLight);
@@ -155,12 +152,6 @@ const TIMES = [
 ];
 let timeIdx = 0;
 
-function toggleDetail() {
-  pipeline.detail.enabled = !pipeline.detail.enabled;
-  detailBtn.textContent = pipeline.detail.enabled ? 'Fake DLSS 5 On' : 'Fake DLSS 5 Off';
-  detailBtn.setAttribute('aria-pressed', String(pipeline.detail.enabled));
-}
-
 const AREA_LIGHTS = [
   { id: 'ambattukavu-metro', y: 8.8, color: 0xe0f4ff, base: 160, dist: 70 },
   { id: 'home-pocket', y: 6.4, color: 0xffd082, base: 60, dist: 36 },
@@ -240,20 +231,6 @@ function applyTime(idx) {
 }
 applyTime(0);
 
-const chevronTex = createChevronTexture();
-const nodeMeshes = [];
-STREETVIEW_NODES.forEach((n) => {
-  const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.4, 2.4),
-    new THREE.MeshBasicMaterial({ map: chevronTex, transparent: true, opacity: 0.82, depthWrite: false })
-  );
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(n.x, heightAt(n.x, n.z) + 0.21, n.z);
-  m.userData = { targetX: n.x, targetZ: n.z };
-  scene.add(m);
-  nodeMeshes.push(m);
-});
-
 const collected = new Set();
 const beacons = LANDMARKS.map((lm) => {
   const group = new THREE.Group();
@@ -299,7 +276,6 @@ const beacons = LANDMARKS.map((lm) => {
 const playerAuto = new THREE.Group();
 const chassis = new THREE.Group();
 playerAuto.add(chassis);
-playerAuto.visible = false;
 scene.add(playerAuto);
 
 function createBmwMaterials() {
@@ -594,8 +570,7 @@ objLoader.load(
     carLoadingEl.remove();
     streamSharpImages();
     applyDriverView();
-    modeBtn.textContent = state.mode === 'auto' ? 'BMW M3 E30' : 'Walk Mode';
-    if (state.mode === 'auto') showToast('1986 BMW M3 E30 ready — W/S drive, Space handbrake, Drag to orbit!');
+    showToast('1986 BMW M3 E30 ready — W/S drive, Space handbrake, Drag to orbit!');
   },
   showCarProgress,
   (err) => {
@@ -611,20 +586,16 @@ const DRIVER_PITCH = -0.05;
 const CAMERA_SETTLE_SECONDS = 10;
 const MAP_ZOOM = { start: 1150, min: 90, max: 2300 };
 const state = {
-  mode: 'walk',
   mapView: false,
   mapZoom: MAP_ZOOM.start,
   mapPanX: 0,
   mapPanZ: 0,
   x: SPAWN.x,
   z: SPAWN.z,
-  yaw: SPAWN.yaw,
-  pitch: 0.04,
   chaseYawOffset: 0,
   chasePitch: 0.22,
   driverView: false,
   driverPitch: DRIVER_PITCH,
-  hopTarget: null,
   won: false,
   audioCtx: null,
 };
@@ -647,14 +618,13 @@ const CRASH_GAP_SECONDS = 0.3;
 let muted = false;
 
 function startEngineSound() {
-  if (state.mode !== 'auto') return;
   const ctx = getAudioCtx();
   if (ctx.state === 'suspended') ctx.resume();
   engineSound ??= createEngineSound(ctx, starterRecording);
 }
 
 function startIgnition() {
-  if (state.mode !== 'auto' || state.mapView || car.engineOn || starterTime > 0) return;
+  if (state.mapView || car.engineOn || starterTime > 0) return;
   startEngineSound();
   starterTime = STARTER_SECONDS;
   if (!muted) engineSound.crank();
@@ -666,7 +636,7 @@ function switchOff() {
 }
 
 function toggleIgnition() {
-  if (state.mode !== 'auto' || state.mapView) return;
+  if (state.mapView) return;
   if (car.engineOn) switchOff();
   else startIgnition();
 }
@@ -686,11 +656,6 @@ function hearCrash(dt) {
   if (!muted && !document.hidden) engineSound?.crash(Math.min(1, car.impact / LOUDEST_IMPACT));
 }
 
-function toggleDriving() {
-  setMode(state.mode === 'walk' ? 'auto' : 'walk');
-  startIgnition();
-}
-
 function carStatus() {
   const kmh = Math.round(Math.abs(car.speed) * 3.6);
   if (starterTime > 0) return 'Starting…';
@@ -699,7 +664,7 @@ function carStatus() {
 }
 
 function runEngine(throttle, dt) {
-  const driving = state.mode === 'auto' && !state.mapView;
+  const driving = !state.mapView;
   if (driving) runStarter(dt);
   const pop = driving ? updateEngine(engine, { speed: car.speed, throttle, running: car.engineOn }, dt) : 0;
   const audible = driving && !muted && !document.hidden;
@@ -711,8 +676,7 @@ function runEngine(throttle, dt) {
 
 function toggleSound() {
   muted = !muted;
-  soundBtn.textContent = muted ? 'Sound Off' : 'Sound On';
-  soundBtn.setAttribute('aria-pressed', String(!muted));
+  showToast(muted ? 'Sound off' : 'Sound on');
 }
 
 function playChime() {
@@ -766,9 +730,8 @@ function showToast(msg) {
 
 function toggleMapView(forceState) {
   state.mapView = typeof forceState === 'boolean' ? forceState : !state.mapView;
-  mapBtn.classList.toggle('active', state.mapView);
-  mapBtn.textContent = state.mapView ? 'Exit Map' : 'Map';
-  camera.near = state.mapView ? 20 : WALK_NEAR;
+  minimapBtn.setAttribute('aria-pressed', String(state.mapView));
+  camera.near = state.mapView ? 20 : NEAREST_VIEW;
   camera.updateProjectionMatrix();
   if (!state.mapView) {
     camera.up.set(0, 1, 0);
@@ -781,42 +744,18 @@ function toggleMapView(forceState) {
 
 function applyDriverView() {
   bmwWindows.forEach((pane) => { pane.visible = !state.driverView; });
-  viewBtn.hidden = state.mode !== 'auto';
-  soundBtn.hidden = state.mode !== 'auto';
   viewBtn.textContent = state.driverView ? 'Driver View' : 'Chase View';
   viewBtn.setAttribute('aria-pressed', String(state.driverView));
   viewBtn.classList.toggle('active', state.driverView);
 }
 
 function toggleDriverView() {
-  if (state.mode !== 'auto') return;
   if (state.mapView) toggleMapView(false);
   state.driverView = !state.driverView;
   state.chaseYawOffset = 0;
   state.driverPitch = DRIVER_PITCH;
   applyDriverView();
   placeCarCamera(CAMERA_SETTLE_SECONDS);
-}
-
-function setMode(nextMode) {
-  if (state.mapView) toggleMapView(false);
-  state.mode = nextMode;
-  state.hopTarget = null;
-  if (nextMode === 'auto') {
-    playerAuto.visible = true;
-    putCar(state.x, state.z, state.yaw + Math.PI);
-    switchOff();
-    state.chaseYawOffset = 0;
-    modeBtn.textContent = 'BMW M3 E30';
-    modeBtn.classList.add('active');
-    showToast(bmwReady ? 'Driving 1986 BMW M3 E30!' : 'Loading 1986 BMW M3 E30…');
-  } else {
-    if (playerAuto.visible) state.yaw = car.heading - Math.PI;
-    playerAuto.visible = false;
-    modeBtn.textContent = 'Walk Mode';
-    modeBtn.classList.remove('active');
-  }
-  applyDriverView();
 }
 
 function resetGame() {
@@ -826,12 +765,7 @@ function resetGame() {
     b.beam.visible = true;
     b.ring.material.color.setHex(0xf4b942);
   });
-  state.x = SPAWN.x;
-  state.z = SPAWN.z;
-  state.yaw = SPAWN.yaw;
-  state.pitch = 0.04;
-  putCar(state.x, state.z, state.yaw + Math.PI);
-  state.hopTarget = null;
+  putCar(SPAWN.x, SPAWN.z, SPAWN.heading);
   state.won = false;
   if (state.mapView) toggleMapView(false);
   winOverlay.classList.add('hidden');
@@ -842,10 +776,9 @@ const keys = {};
 const PEDAL_KEYS = new Set(['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown']);
 const DRIVE_SCROLL_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (e) => {
-  if (state.mode === 'auto' && DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
+  if (DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
-  if (e.code === 'KeyV') toggleDriving();
   if (e.code === 'KeyM') toggleMapView();
   if (e.code === 'KeyL') {
     timeIdx = (timeIdx + 1) % TIMES.length;
@@ -856,11 +789,10 @@ window.addEventListener('keydown', (e) => {
   if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyN') toggleSound();
-  if (e.code === 'KeyF') toggleDetail();
   if (e.code === 'KeyH') playAutoHorn();
 });
 window.addEventListener('keyup', (e) => {
-  if (state.mode === 'auto' && e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space') e.preventDefault();
   keys[e.code] = false;
 });
 window.addEventListener('blur', () => {
@@ -882,15 +814,11 @@ window.addEventListener('pointermove', (e) => {
 });
 
 let dragging = false;
-let movedDist = 0;
 let lastX = 0;
 let lastY = 0;
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
 
 canvas.addEventListener('pointerdown', (e) => {
   dragging = true;
-  movedDist = 0;
   lastX = e.clientX;
   lastY = e.clientY;
 });
@@ -899,14 +827,10 @@ window.addEventListener('pointermove', (e) => {
   if (!dragging) return;
   const dx = e.clientX - lastX;
   const dy = e.clientY - lastY;
-  movedDist += Math.hypot(dx, dy);
   lastX = e.clientX;
   lastY = e.clientY;
 
-  if (state.mode === 'walk') {
-    state.yaw -= dx * 0.0045;
-    state.pitch = Math.max(-0.55, Math.min(0.75, state.pitch - dy * 0.0038));
-  } else if (state.driverView) {
+  if (state.driverView) {
     state.chaseYawOffset = THREE.MathUtils.clamp(state.chaseYawOffset - dx * 0.0045, -2.2, 2.2);
     state.driverPitch = THREE.MathUtils.clamp(state.driverPitch - dy * 0.0038, -0.6, 0.5);
   } else {
@@ -915,29 +839,12 @@ window.addEventListener('pointermove', (e) => {
   }
 });
 
-window.addEventListener('pointerup', (e) => {
-  if (!dragging) return;
-  dragging = false;
-  if (movedDist < 6 && state.mode === 'walk') {
-    pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-    pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(nodeMeshes);
-    if (hits.length > 0) {
-      const { targetX, targetZ } = hits[0].object.userData;
-      state.hopTarget = { x: targetX, z: targetZ };
-    }
-  }
-});
-
-modeBtn.addEventListener('click', () => toggleDriving());
+window.addEventListener('pointerup', () => { dragging = false; });
+engineBtn.addEventListener('click', toggleIgnition);
 viewBtn.addEventListener('click', toggleDriverView);
-soundBtn.addEventListener('click', toggleSound);
-detailBtn.addEventListener('click', toggleDetail);
 window.addEventListener('pointerup', startEngineSound);
 document.addEventListener('visibilitychange', () => engineSound?.update(engine, false));
-mapBtn.addEventListener('click', () => toggleMapView());
-minimapCanvas.addEventListener('click', () => toggleMapView());
+minimapBtn.addEventListener('click', () => toggleMapView());
 timeBtn.addEventListener('click', () => {
   timeIdx = (timeIdx + 1) % TIMES.length;
   applyTime(timeIdx);
@@ -964,10 +871,6 @@ function keepFramesQuick(frameMs) {
   if (state.mapView || !stream.isReady(ARRIVAL_RANGE)) return;
   const ratio = sharpness.sample(frameMs);
   if (ratio) showAtSharpness(ratio);
-}
-
-function canOccupy(nx, nz, radius = 0.35) {
-  return !colliders.blocks(nx, nz, radius);
 }
 
 const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, bank: 0, surface: 0 });
@@ -1042,7 +945,6 @@ function followCar(dt) {
 }
 
 function isCarBlocking(v, tanX, tanZ) {
-  if (state.mode !== 'auto') return false;
   const dx = car.x - v.mesh.position.x;
   const dz = car.z - v.mesh.position.z;
   const ahead = dx * tanX * v.dir + dz * tanZ * v.dir;
@@ -1077,9 +979,8 @@ function placeMapMarker() {
   mapMarker.toggleAttribute('hidden', !state.mapView);
   if (!state.mapView) return;
   camera.updateMatrixWorld();
-  const heading = state.mode === 'auto' ? car.heading : state.yaw + Math.PI;
   const [x, y] = toScreen(state.x, state.z);
-  const [aheadX, aheadY] = toScreen(state.x + Math.sin(heading) * 10, state.z + Math.cos(heading) * 10);
+  const [aheadX, aheadY] = toScreen(state.x + Math.sin(car.heading) * 10, state.z + Math.cos(car.heading) * 10);
   const left = clamp(x, MAP_MARKER_INSET, window.innerWidth - MAP_MARKER_INSET);
   const top = clamp(y, MAP_MARKER_INSET, window.innerHeight - MAP_MARKER_INSET);
   mapMarker.style.transform = `translate(${left}px, ${top}px) rotate(${Math.atan2(aheadX - x, y - aheadY)}rad)`;
@@ -1137,7 +1038,7 @@ function drawMinimap() {
     drawMinimapDot(keepInside(toMapX(nextTarget.x)), keepInside(toMapY(nextTarget.z)), 10, '#00d4c8');
   }
 
-  drawMinimapArrow(toMapX(state.x), toMapY(state.z), state.mode === 'auto' ? car.heading : state.yaw + Math.PI);
+  drawMinimapArrow(toMapX(state.x), toMapY(state.z), car.heading);
 }
 
 let shownNeighbourhood = '';
@@ -1176,58 +1077,20 @@ function animate() {
   const t = clock.elapsedTime;
 
   if (!state.mapView) {
-    if (state.mode === 'walk') {
-      const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-      const strafe = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-
-      if (fwd !== 0 || strafe !== 0) {
-        state.hopTarget = null;
-        const speed = keys.ShiftLeft ? 18 : 7;
-        const dirX = -Math.sin(state.yaw) * fwd + Math.cos(state.yaw) * strafe;
-        const dirZ = -Math.cos(state.yaw) * fwd - Math.sin(state.yaw) * strafe;
-        const len = Math.hypot(dirX, dirZ) || 1;
-        const nx = state.x + (dirX / len) * speed * dt;
-        const nz = state.z + (dirZ / len) * speed * dt;
-        if (canOccupy(nx, state.z)) state.x = nx;
-        if (canOccupy(state.x, nz)) state.z = nz;
-      } else if (state.hopTarget) {
-        const dx = state.hopTarget.x - state.x;
-        const dz = state.hopTarget.z - state.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 0.35) {
-          state.x = state.hopTarget.x;
-          state.z = state.hopTarget.z;
-          state.hopTarget = null;
-        } else {
-          const step = Math.min(dist, 28 * dt);
-          state.x += (dx / dist) * step;
-          state.z += (dz / dist) * step;
-        }
-      }
-
-      camera.up.set(0, 1, 0);
-      state.y = groundHeight(state.x, state.z, state.y ?? Infinity);
-      camera.position.set(state.x, state.y + 1.75, state.z);
-      camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
-    } else {
-      const input = {
-        throttle: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0),
-        steer: (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0),
-        handbrake: Boolean(keys.Space),
-      };
-      const wasRunning = car.engineOn;
-      updateCar(car, input, [...colliders.near(car.x, car.z), ...movingObstacles], dt);
-      hearCrash(dt);
-      if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
-      state.x = car.x;
-      state.z = car.z;
-      poseCar(input.handbrake, dt);
-      placeCarCamera(dt);
-
-      if (bmwReady) {
-        modeBtn.textContent = carStatus();
-      }
-    }
+    const input = {
+      throttle: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0),
+      steer: (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0),
+      handbrake: Boolean(keys.Space),
+    };
+    const wasRunning = car.engineOn;
+    updateCar(car, input, [...colliders.near(car.x, car.z), ...movingObstacles], dt);
+    hearCrash(dt);
+    if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
+    state.x = car.x;
+    state.z = car.z;
+    poseCar(input.handbrake, dt);
+    placeCarCamera(dt);
+    engineBtn.textContent = carStatus();
   } else {
     camera.up.set(0, 0, -1);
     camera.position.set(state.mapPanX, state.mapZoom, state.mapPanZ);
@@ -1342,7 +1205,7 @@ function animate() {
     showNeighbourhood();
     lastMinimapTime = t;
   }
-  if (state.mode === 'auto' && t - lastSaveTime >= 0.4) {
+  if (t - lastSaveTime >= 0.4) {
     saveCarPose();
     lastSaveTime = t;
   }
@@ -1390,17 +1253,13 @@ function loadCarPose() {
 window.addEventListener('beforeunload', saveCarPose);
 
 const savedPose = loadCarPose();
-if (savedPose) {
-  state.x = savedPose.x;
-  state.z = savedPose.z;
-  state.yaw = savedPose.heading - Math.PI;
-}
-setMode('auto');
-if (savedPose) {
-  putCar(savedPose.x, savedPose.z, savedPose.heading);
-  poseCar(false, 0.016);
-}
+const startPose = savedPose ?? SPAWN;
+putCar(startPose.x, startPose.z, startPose.heading);
+poseCar(false, 0.016);
 switchOff();
+state.x = car.x;
+state.z = car.z;
+applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
 showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Ambattukavu! Free Roam.');
 animate();

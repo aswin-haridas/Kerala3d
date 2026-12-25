@@ -35,14 +35,6 @@ function followMedian([x, z]) {
 }
 export const METRO_LINE = smooth(resample(geo.metroMain, HIGHWAY_STEP).map(followMedian), 8);
 
-const DRIVABLE_LINES = [...geo.roads.map((road) => road.points), HIGHWAY.centre];
-
-function snapToRoad({ x, z }) {
-  return DRIVABLE_LINES
-    .map((points) => closestOnLine(x, z, points))
-    .reduce((best, hit) => (hit.distance < best.distance ? hit : best));
-}
-
 const placeAt = (id, name, ml, x, z) => ({ id, name, ml, x, z });
 const makeLandmark = (id, name, ml, u, v) => ({ id, name, ml, ...uvToWorld(u, v) });
 
@@ -80,15 +72,7 @@ export const HOME = { x: homeGate.x, z: homeGate.z, yaw: homeGate.yaw + Math.PI 
 export const HOME_ROAD = homeRoad;
 export const inPocket = (x, z) => insidePolygon(x, z, geo.pocket);
 
-export const SPAWN = { x: homeGate.x + 9, z: homeGate.z + 0.6, yaw: Math.PI / 2 };
-
-const NODE_UVS = [
-  [0.478, 0.306], [0.528, 0.311], [0.577, 0.314], [0.642, 0.315], [0.718, 0.311], [0.808, 0.308], [0.905, 0.291],
-  [0.780, 0.195], [0.742, 0.088], [0.440, 0.322], [0.402, 0.422], [0.390, 0.480], [0.336, 0.625], [0.300, 0.695],
-  [0.156, 0.858], [0.768, 0.382], [0.405, 0.855], [0.460, 0.950], [0.790, 0.945], [0.842, 0.832], [0.900, 0.704],
-  [0.236, 0.145], [0.268, 0.285],
-];
-export const STREETVIEW_NODES = NODE_UVS.map(([u, v]) => snapToRoad(uvToWorld(u, v)));
+export const SPAWN = { x: homeGate.x + 9, z: homeGate.z + 0.6, heading: Math.PI * 1.5 };
 
 const levelAround = (id, radius) => ({ ...landmark(id), radius, blend: 260 });
 export const terrain = createTerrain({

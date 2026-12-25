@@ -1,6 +1,6 @@
 # Kerala3D
 
-A 3D drive through Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Walk around or drive along NH 544, under the Kochi Metro line. The map loads in grid squares around you as you move.
+A 3D drive through Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544, under the Kochi Metro line. The map loads in grid squares around you as you move.
 
 **[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
 
@@ -23,10 +23,8 @@ pnpm dev
 | Space | Handbrake |
 | E | Start or stop the engine |
 | C | Chase or driver's view |
-| V | Walk or drive |
-| M | Map |
+| M, or click the small map | Full map |
 | L | Lighting |
-| F | Fake DLSS 5 look on or off (a detail and lighting filter, not NVIDIA's DLSS) |
 | N, H | Sound, horn |
 
 ## Not in this repository
