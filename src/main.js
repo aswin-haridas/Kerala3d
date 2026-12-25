@@ -17,6 +17,7 @@ import {
 import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './car.js';
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
 import { createPipeline } from './render.js';
+import { createSharpness } from './sharpness.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
@@ -39,8 +40,10 @@ const timeBtn = document.getElementById('btn-time');
 const winOverlay = document.getElementById('win-overlay');
 
 const MAX_DPR = 1.5;
+const fullSharpness = () => Math.min(window.devicePixelRatio, MAX_DPR);
+let sharpness = createSharpness(fullSharpness());
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_DPR));
+renderer.setPixelRatio(fullSharpness());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -938,10 +941,21 @@ document.getElementById('btn-freeroam').addEventListener('click', () => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_DPR));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  pipeline.resize();
+  sharpness = createSharpness(fullSharpness());
+  showAtSharpness(fullSharpness());
 });
+
+function showAtSharpness(ratio) {
+  renderer.setPixelRatio(ratio);
+  pipeline.resize();
+}
+
+function keepFramesQuick(frameMs) {
+  if (state.mapView || !stream.isReady(ARRIVAL_RANGE)) return;
+  const ratio = sharpness.sample(frameMs);
+  if (ratio) showAtSharpness(ratio);
+}
 
 function canOccupy(nx, nz, radius = 0.35) {
   return !colliders.blocks(nx, nz, radius);
@@ -1147,7 +1161,9 @@ function keepAround(t, centre, reach) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const frameSeconds = clock.getDelta();
+  keepFramesQuick(frameSeconds * 1000);
+  const dt = Math.min(frameSeconds, 0.05);
   const t = clock.elapsedTime;
 
   if (!state.mapView) {
