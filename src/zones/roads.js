@@ -3,7 +3,7 @@ import { geo, HIGHWAY } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid, overlapsBox } from '../grid.js';
 import { tileKey } from '../tiles.js';
-import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, smooth } from '../polyline.js';
+import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, roadHeight, smooth } from '../polyline.js';
 import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../shapes.js';
 import { createTexture } from './materials.js';
 
@@ -44,13 +44,7 @@ export function roadClearance(x, z, ignored) {
 }
 
 const HIGHEST_STEP = 0.7;
-export function groundHeight(x, z, from) {
-  return segments.near(x, z).reduce((height, { a, b, halfWidth }) => {
-    if (!a[2] && !b[2]) return height;
-    const { distance, y } = closestOnSegment(x, z, a, b);
-    return distance < halfWidth + 0.5 && y > height && y < from + HIGHEST_STEP ? y : height;
-  }, 0);
-}
+export const groundHeight = (x, z, from) => roadHeight(x, z, segments.near(x, z), from + HIGHEST_STEP);
 
 const HIGHWAY_SURFACE = 0.08;
 const LANE_SURFACE = 0.06;

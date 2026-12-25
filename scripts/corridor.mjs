@@ -297,7 +297,7 @@ export function createCorridor(source) {
 
   function writeImages(run, at) {
     const size = ['-size', `${raster.width}x${raster.height}`, '-depth', '8', 'rgb:-'];
-    run('magick', [...size, '-blur', '0x0.9', '-quality', '88', at('public/textures/landcover.jpg')], { input: groundPixels(photographedGroundAt) });
+    run('magick', [...size, '-blur', '0x0.9', '-quality', '88', at('public/textures/landcover.webp')], { input: groundPixels(photographedGroundAt) });
 
     const pixels = groundPixels(drawnGroundAt);
     const paint = (mask, color) => mask.forEach((v, i) => { if (v) color.forEach((c, k) => { pixels[i * 3 + k] = c; }); });
@@ -312,7 +312,7 @@ export function createCorridor(source) {
     const metro = layer();
     brush(metro, metroMain, 2);
     [[roofs, [196, 178, 158]], [tarmac, [176, 178, 180]], [trunk, [226, 196, 120]], [rails, [52, 52, 56]], [metro, [36, 158, 152]]].forEach(([mask, color]) => paint(mask, color));
-    run('magick', [...size, '-quality', '86', at('public/textures/minimap.jpg')], { input: pixels });
+    run('magick', [...size, '-quality', '86', at('public/textures/minimap.webp')], { input: pixels });
   }
 
   return { bounds, buildings, trees, placeAt, mapped: mapped.length, writeImages };

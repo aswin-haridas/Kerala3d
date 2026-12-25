@@ -33,7 +33,7 @@ export function createTileStream(scene, world, keys) {
     tile.state = 'downloading';
     downloads++;
     try {
-      const response = await fetch(`tiles/${tile.key}.json`);
+      const response = await fetch(`tiles/${tile.key}.json`, { priority: tile.distance < DETAIL_RANGE ? 'high' : 'low' });
       if (!response.ok) throw new Error(`Map square ${tile.key}: ${response.status}`);
       tile.content = await response.json();
       tile.state = 'downloaded';

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createColliders } from './grid.js';
-import { createCar, placeCar, updateCar } from './car.js';
+import { createCar, placeCar, rideOver, updateCar } from './car.js';
+import { roadHeight } from './polyline.js';
 
 const idle = { throttle: 0, steer: 0, handbrake: false };
 
@@ -133,4 +134,25 @@ test('nearby colliders are found and block a walker', () => {
   assert.ok(colliders.blocks(33, 27, 0.4));
   assert.ok(!colliders.blocks(33, 33, 0.4));
   assert.equal(colliders.near(90, 90).length, 0);
+});
+
+test('climbing a wide sloping road is smooth, not a staircase', () => {
+  const slope = Array.from({ length: 40 }, (_, i) => [0, i * 5, i * 0.4]);
+  const segments = slope.slice(1).map((b, i) => ({ a: slope[i], b, halfWidth: 12, owner: slope }));
+  for (let z = 20; z < 170; z += 0.3) {
+    assert.ok(Math.abs(roadHeight(6, z, segments) - z * 0.08) < 0.001);
+  }
+});
+
+test('a step between two road decks is eased over several frames', () => {
+  const car = Object.assign(createCar(), { speed: 15, y: 0, ground: 0, stepLeft: 0 });
+  const heights = Array.from({ length: 60 }, () => {
+    rideOver(car, 0.5, 1 / 60);
+    return car.y;
+  });
+  heights.reduce((before, height) => {
+    assert.ok(height >= before && height - before < 0.08);
+    return height;
+  }, 0);
+  assert.ok(heights.at(-1) > 0.49);
 });

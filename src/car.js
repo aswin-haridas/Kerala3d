@@ -42,6 +42,17 @@ export function createCar() {
   };
 }
 
+const STEEPEST_ROAD = 0.25;
+const STEP_SETTLING = 9;
+
+export function rideOver(car, ground, dt) {
+  const climb = ground - car.ground;
+  const isStep = Math.abs(climb) > Math.abs(car.speed) * dt * STEEPEST_ROAD + 0.005;
+  car.stepLeft = (car.stepLeft - (isStep ? climb : 0)) * Math.exp(-STEP_SETTLING * dt);
+  car.ground = ground;
+  car.y = ground + car.stepLeft;
+}
+
 export function placeCar(car, x, z, heading) {
   Object.assign(car, createCar(), { x, z, heading });
 }

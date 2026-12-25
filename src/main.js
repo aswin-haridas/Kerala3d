@@ -13,13 +13,14 @@ import {
   landmark,
   neighbourhoodAt,
 } from './mapData.js';
-import { carReachAcross, createCar, placeCar, updateCar } from './car.js';
+import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './car.js';
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
 import { createPipeline } from './render.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
 import { gunzipText } from './gunzip.js';
+import { sharpenPhotos } from './zones/materials.js';
 import { createChevronTexture, createCarShadowTexture, createTyrePBR } from './textures.js';
 
 const canvas = document.getElementById('scene');
@@ -292,12 +293,12 @@ scene.add(playerAuto);
 function createBmwMaterials() {
   const texLoader = new THREE.TextureLoader();
   const base = 'models/bmw-e30/textures/';
-  const plateTex = texLoader.load(base + 'license_albedo.png');
+  const plateTex = texLoader.load(base + 'license_albedo.webp');
   plateTex.colorSpace = THREE.SRGBColorSpace;
-  const plateBump = texLoader.load(base + 'license_bump.png');
-  const logoTex = texLoader.load(base + 'bmw-51553.png');
+  const plateBump = texLoader.load(base + 'license_bump.webp');
+  const logoTex = texLoader.load(base + 'logo.webp');
   logoTex.colorSpace = THREE.SRGBColorSpace;
-  const lensNormal = texLoader.load(base + 'lights.png');
+  const lensNormal = texLoader.load(base + 'lights.webp');
 
   return {
     paint: new THREE.MeshPhysicalMaterial({
@@ -579,6 +580,7 @@ objLoader.load(
     playerAuto.attach(wheelRig);
     bmwReady = true;
     carLoadingEl.remove();
+    streamSharpImages();
     applyDriverView();
     modeBtn.textContent = state.mode === 'auto' ? 'BMW M3 E30' : 'Walk Mode';
     if (state.mode === 'auto') showToast('1986 BMW M3 E30 ready — W/S drive, Space handbrake, Drag to orbit!');
@@ -587,6 +589,7 @@ objLoader.load(
   (err) => {
     console.warn('BMW E30 load fallback:', err);
     carLoadingEl.remove();
+    streamSharpImages();
     chassis.add(createAutoMesh());
   }
 );
@@ -942,24 +945,26 @@ function canOccupy(nx, nz, radius = 0.35) {
   return !colliders.blocks(nx, nz, radius);
 }
 
-const car = Object.assign(createCar(), { y: 0, slope: 0, surface: 0 });
+const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, slope: 0, surface: 0 });
 
 function putCar(x, z, heading) {
   placeCar(car, x, z, heading);
-  car.y = groundHeight(x, z, Infinity);
+  car.ground = groundHeight(x, z, Infinity);
+  Object.assign(car, { y: car.ground, stepLeft: 0 });
   car.surface = surfaceHeight(x, z);
 }
 const movingObstacles = animatables.traffic.map((v) => v.box);
 const chaseTarget = new THREE.Vector3();
 const AXLE_REACH = 1.3;
+const STEEPEST_RISE = 0.65;
 
 const damp = THREE.MathUtils.damp;
 
 function poseCar(handbrake, dt) {
-  car.y = groundHeight(car.x, car.z, car.y);
+  rideOver(car, groundHeight(car.x, car.z, car.ground), dt);
   const [reachX, reachZ] = [Math.sin(car.heading) * AXLE_REACH, Math.cos(car.heading) * AXLE_REACH];
-  const rise = groundHeight(car.x + reachX, car.z + reachZ, car.y) - groundHeight(car.x - reachX, car.z - reachZ, car.y);
-  car.slope = damp(car.slope, Math.abs(rise) < 1 ? Math.atan2(rise, AXLE_REACH * 2) : 0, 12, dt);
+  const rise = groundHeight(car.x + reachX, car.z + reachZ, car.ground) - groundHeight(car.x - reachX, car.z - reachZ, car.ground);
+  car.slope = damp(car.slope, Math.abs(rise) < STEEPEST_RISE ? Math.atan2(rise, AXLE_REACH * 2) : 0, 12, dt);
   car.surface = damp(car.surface, surfaceHeight(car.x, car.z), 14, dt);
   playerAuto.position.set(car.x, car.y + car.surface, car.z);
   playerAuto.rotation.set(-car.slope, car.heading, 0, 'YXZ');
@@ -1015,7 +1020,15 @@ function isCarBlocking(v, tanX, tanZ) {
 }
 
 const mapImage = new Image();
-mapImage.src = 'textures/minimap.jpg';
+mapImage.src = 'textures/minimap-small.webp';
+
+async function streamSharpImages() {
+  await sharpenPhotos();
+  const sharpMap = new Image();
+  sharpMap.src = 'textures/minimap.webp';
+  await sharpMap.decode();
+  mapImage.src = sharpMap.src;
+}
 const MINIMAP_METERS = 190;
 const MINIMAP_EDGE_INSET = 16;
 

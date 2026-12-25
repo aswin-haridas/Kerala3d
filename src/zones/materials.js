@@ -74,7 +74,7 @@ const loaded = new Map();
 
 function loadPhoto(file, colorSpace) {
   if (!loaded.has(file)) {
-    const texture = loader.load(`textures/surfaces/${file}.jpg`);
+    const texture = loader.load(`textures/surfaces/${file}-small.webp`);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = colorSpace;
@@ -86,6 +86,17 @@ function loadPhoto(file, colorSpace) {
 
 const photoColor = (name) => loadPhoto(`${name}-color`, THREE.SRGBColorSpace);
 const photoBumps = (name) => loadPhoto(`${name}-normal`, THREE.NoColorSpace);
+
+export async function sharpenPhotos() {
+  for (const file of Object.keys(PHOTO_MEANS).flatMap((name) => [`${name}-color`, `${name}-normal`])) {
+    const texture = loaded.get(file);
+    const sharp = texture && await loader.loadAsync(`textures/surfaces/${file}.webp`).catch(() => null);
+    if (!sharp) continue;
+    texture.dispose();
+    texture.image = sharp.image;
+    texture.needsUpdate = true;
+  }
+}
 
 export const photoUniforms = (name) => ({
   uPhoto: { value: photoColor(name) },

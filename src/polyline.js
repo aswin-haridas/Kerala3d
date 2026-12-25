@@ -10,6 +10,16 @@ export function closestOnSegment(x, z, a, b) {
   return { x: px, z: pz, y, t, distance: Math.hypot(x - px, z - pz), yaw: Math.atan2(dx, dz) };
 }
 
+const EDGE_GRIP = 0.5;
+export function roadHeight(x, z, segments, ceiling = Infinity) {
+  const nearestOfRoad = new Map();
+  segments.forEach(({ a, b, halfWidth, owner }) => {
+    const { distance: away, y } = closestOnSegment(x, z, a, b);
+    if (away < halfWidth + EDGE_GRIP && away < (nearestOfRoad.get(owner)?.away ?? Infinity)) nearestOfRoad.set(owner, { away, y });
+  });
+  return [...nearestOfRoad.values()].reduce((height, { y }) => (y > height && y < ceiling ? y : height), 0);
+}
+
 export function closestOnLine(x, z, points) {
   let best = { distance: Infinity };
   for (let i = 1; i < points.length; i++) {
