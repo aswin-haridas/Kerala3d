@@ -154,7 +154,6 @@ const TIMES = [
   },
 ];
 let timeIdx = 0;
-const DEEP_CONTACT = 1.6;
 
 function toggleDetail() {
   pipeline.detail.enabled = !pipeline.detail.enabled;
@@ -1358,9 +1357,6 @@ function animate() {
   look.uSunScreen.value.set(sunWorld.x * 0.5 + 0.5, sunWorld.y * 0.5 + 0.5);
   const facingSun = Math.max(0, camera.getWorldDirection(tmpAhead).dot(sunDirVec));
   look.uSunStrength.value = (timeIdx === 1 ? 0.28 : timeIdx === 0 ? 0.05 : 0.04) * facingSun;
-  look.uContact.value = pipeline.detail.enabled ? DEEP_CONTACT : 1;
-  const sunSide = tmpAhead.copy(sunDirVec).transformDirection(camera.matrixWorldInverse);
-  pipeline.detail.uniforms.uSunSide.value.set(sunSide.x, sunSide.y);
   look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : 1.0, 8, dt);
 
   pipeline.render();

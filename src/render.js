@@ -71,7 +71,6 @@ const COMPOSITE_FRAGMENT = `
   uniform vec3 uSunColor;
   uniform float uSunStrength;
   uniform float uStrength;
-  uniform float uContact;
   uniform vec3 uBalance;
   ${VIEW_FROM_DEPTH}
   float softOcclusion() {
@@ -91,7 +90,7 @@ const COMPOSITE_FRAGMENT = `
   void main() {
     vec3 color = max(texture2D(tScene, vUv).rgb, vec3(0.0));
     if (uStrength > 0.001) {
-      color *= mix(1.0, pow(softOcclusion(), uContact), uStrength);
+      color *= mix(1.0, softOcclusion(), uStrength);
       float sunDistance = length((vUv - uSunScreen) * vec2(uAspect, 1.0));
       color += uSunColor * exp(-sunDistance * 3.8) * uSunStrength * uStrength * 0.4;
       color *= mix(vec3(1.0), uBalance, uStrength);
@@ -105,8 +104,7 @@ const COMPOSITE_FRAGMENT = `
 const DETAIL_FRAGMENT = `
   varying vec2 vUv;
   uniform sampler2D tDiffuse;
-  uniform vec2 uSunSide;
-  const int TAPS = 16;
+  const int TAPS = 12;
   float lightAt(vec2 uv) { return dot(texture2D(tDiffuse, uv).rgb, vec3(0.299, 0.587, 0.114)); }
   void main() {
     vec2 pixel = 1.0 / vec2(textureSize(tDiffuse, 0));
@@ -128,12 +126,8 @@ const DETAIL_FRAGMENT = `
     }
     float midtone = 1.0 - pow(abs(light * 2.0 - 1.0), 3.0);
     float fine = clamp(light - dot(beside, vec4(0.25)), -0.06, 0.06);
-    vec2 slope = clamp(vec2(beside.x - beside.y, beside.z - beside.w), -0.12, 0.12);
-    float relief = -dot(slope, uSunSide) * 0.55;
-    float rich = light + fine * 0.5 + (relief + (light - around / weights) * 1.15) * midtone;
-    rich = mix(rich, smoothstep(0.0, 0.92, rich), 0.3);
-    color *= clamp(rich / max(light, 0.02), 0.45, 1.6);
-    gl_FragColor = vec4(mix(vec3(dot(color, vec3(0.299, 0.587, 0.114))), color, 1.1), 1.0);
+    float rich = light + fine * 0.4 + (light - around / weights) * 0.35 * midtone;
+    gl_FragColor = vec4(color * clamp(rich / max(light, 0.02), 0.75, 1.3), 1.0);
   }
 `;
 
@@ -159,7 +153,6 @@ export function createPipeline(renderer, scene, camera) {
     uSunColor: { value: new THREE.Color(0xfff5dc) },
     uSunStrength: { value: 0 },
     uStrength: { value: 1 },
-    uContact: { value: 1 },
     uBalance: { value: new THREE.Vector3(1, 1, 1) },
   };
   const composite = new ShaderPass(screenMaterial(COMPOSITE_FRAGMENT, {
@@ -172,7 +165,7 @@ export function createPipeline(renderer, scene, camera) {
   }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.08, 0.32, 9);
   const composer = new EffectComposer(renderer);
-  const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, { tDiffuse: { value: null }, uSunSide: { value: new THREE.Vector2() } }));
+  const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, { tDiffuse: { value: null } }));
   [composite, bloom, new OutputPass(), detail].forEach((pass) => composer.addPass(pass));
 
   const resize = () => {
