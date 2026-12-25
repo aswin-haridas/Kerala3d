@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HIGHWAY, METRO_LINE, geo, heightAt, landmark, terrain } from './mapData.js';
 import { resample } from './polyline.js';
+import { drapeArea, polygonGeometry } from './shapes.js';
 
 const steepestAlong = (line) => {
   const points = resample(line, 10);
@@ -32,4 +33,12 @@ test('depot sheds and metro stations stand on level ground', () => {
     const platform = METRO_LINE.filter(([x, z]) => Math.hypot(x - station.x, z - station.z) < 60);
     assert.ok(spread(platform) < 0.3);
   });
+});
+
+test('the yard surface lies on the land instead of floating over dips', () => {
+  const { position } = drapeArea(polygonGeometry(geo.yard, 0, 4)).attributes;
+  for (let i = 0; i < position.count; i += 3) {
+    const [x, y, z] = ['getX', 'getY', 'getZ'].map((axis) => [0, 1, 2].reduce((sum, corner) => sum + position[axis](i + corner) / 3, 0));
+    assert.ok(Math.abs(y - heightAt(x, z)) < 0.05);
+  }
 });

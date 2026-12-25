@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightAt } from './mapData.js';
 import { frames } from './polyline.js';
@@ -65,6 +66,10 @@ export function polygonGeometry(polygon, height, planar) {
   for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / planar, position.getZ(i) / planar);
   return geometry;
 }
+
+const DRAPE_STEP = 5;
+const HALVINGS = 16;
+export const drapeArea = (geometry) => drape(new TessellateModifier(DRAPE_STEP, HALVINGS).modify(geometry));
 
 export function drape(geometry) {
   const { position } = geometry.attributes;

@@ -4,7 +4,7 @@ import { createBatch, localFrame } from '../batch.js';
 import { branchPath } from '../branch.js';
 import { pierFeet } from '../piers.js';
 import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../polyline.js';
-import { addMerged, addSpread, beam, drape, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
+import { addMerged, addSpread, beam, drape, drapeArea, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
 import { createTexture } from './materials.js';
 import { roadClearance } from './roads.js';
@@ -296,7 +296,7 @@ const yardTrackTexture = () => createTexture(128, 64, (ctx) => {
 
 function buildYard(scene, context) {
   const { culler, materials, colliders } = context;
-  addMerged(scene, [drape(polygonGeometry(geo.yard, 0.03, 4))], materials.gravel);
+  addMerged(scene, [drapeArea(polygonGeometry(geo.yard, 0.03, 4))], materials.gravel);
   const trackMaterial = new THREE.MeshStandardMaterial({ map: yardTrackTexture(), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
   const tracks = geo.yardTracks.map((points) => resample(points, 6)).filter((points) => points.length > 1);
   addMerged(scene, tracks.map((points) => drape(sweep(points, strip(2.7, 0.12), { vScale: 0.65 }))), trackMaterial);
