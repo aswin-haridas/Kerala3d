@@ -101,6 +101,30 @@ const COMPOSITE_FRAGMENT = `
   }
 `;
 
+const RETRO_FRAGMENT = `
+  varying vec2 vUv;
+  uniform sampler2D tDiffuse;
+  uniform float uRush;
+  const int SMEARS = 8;
+  vec3 rushed() {
+    vec2 outward = vUv - 0.5;
+    vec2 smear = outward * smoothstep(0.18, 0.6, length(outward)) * uRush * 0.14;
+    vec3 total = vec3(0.0);
+    for (int i = 0; i < SMEARS; i++) total += texture2D(tDiffuse, vUv - smear * float(i) / float(SMEARS)).rgb;
+    return total / float(SMEARS);
+  }
+  void main() {
+    vec3 color = clamp(rushed(), 0.0, 1.0);
+    float light = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(vec3(light), color, 0.74);
+    color *= mix(vec3(1.2, 1.22, 1.0), vec3(1.14, 1.05, 0.8), smoothstep(0.0, 0.6, light));
+    color = mix(color, smoothstep(0.0, 1.0, color), 0.65);
+    vec2 edge = vUv - 0.5;
+    color *= 1.0 - dot(edge, edge) * 0.75;
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
 const screenMaterial = (fragmentShader, uniforms) => new THREE.ShaderMaterial({
   vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false,
 });
@@ -135,7 +159,8 @@ export function createPipeline(renderer, scene, camera) {
   }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.08, 0.32, 9);
   const composer = new EffectComposer(renderer);
-  [composite, bloom, new OutputPass()].forEach((pass) => composer.addPass(pass));
+  const retro = new ShaderPass(screenMaterial(RETRO_FRAGMENT, { tDiffuse: { value: null }, uRush: { value: 0 } }));
+  [composite, bloom, new OutputPass(), retro].forEach((pass) => composer.addPass(pass));
 
   const resize = () => {
     renderer.getDrawingBufferSize(size);
@@ -153,6 +178,7 @@ export function createPipeline(renderer, scene, camera) {
   return {
     look,
     bloom,
+    retro,
     resize,
     render() {
       renderer.setRenderTarget(sceneTarget);

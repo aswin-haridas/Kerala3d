@@ -14,7 +14,7 @@ import {
   landmark,
   neighbourhoodAt,
 } from './mapData.js';
-import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './car.js';
+import { carReachAcross, createCar, placeCar, rideOver, TOP_SPEED, updateCar } from './car.js';
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
 import { createPipeline } from './render.js';
 import { createSharpness } from './sharpness.js';
@@ -37,6 +37,7 @@ const viewBtn = document.getElementById('btn-view');
 const soundBtn = document.getElementById('btn-sound');
 const mapBtn = document.getElementById('btn-map');
 const timeBtn = document.getElementById('btn-time');
+const filterBtn = document.getElementById('btn-filter');
 const winOverlay = document.getElementById('win-overlay');
 
 const MAX_DPR = 1.5;
@@ -153,6 +154,16 @@ const TIMES = [
   },
 ];
 let timeIdx = 0;
+
+const GLOW_FROM = 9;
+const RETRO_GLOW_FROM = 1.2;
+let retroOn = true;
+
+function toggleRetro() {
+  retroOn = !retroOn;
+  filterBtn.textContent = retroOn ? 'Retro On' : 'Retro Off';
+  filterBtn.setAttribute('aria-pressed', String(retroOn));
+}
 
 const AREA_LIGHTS = [
   { id: 'ambattukavu-metro', y: 8.8, color: 0xe0f4ff, base: 160, dist: 70 },
@@ -849,6 +860,7 @@ window.addEventListener('keydown', (e) => {
   if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyN') toggleSound();
+  if (e.code === 'KeyF') toggleRetro();
   if (e.code === 'KeyH') playAutoHorn();
 });
 window.addEventListener('keyup', (e) => {
@@ -925,6 +937,7 @@ window.addEventListener('pointerup', (e) => {
 modeBtn.addEventListener('click', () => toggleDriving());
 viewBtn.addEventListener('click', toggleDriverView);
 soundBtn.addEventListener('click', toggleSound);
+filterBtn.addEventListener('click', toggleRetro);
 window.addEventListener('pointerup', startEngineSound);
 document.addEventListener('visibilitychange', () => engineSound?.update(engine, false));
 mapBtn.addEventListener('click', () => toggleMapView());
@@ -1340,7 +1353,12 @@ function animate() {
 
   const curTime = TIMES[timeIdx];
   if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity;
-  pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.14 : 0.07);
+  const retro = retroOn && !state.mapView;
+  const glow = timeIdx === 2 ? 0.14 : 0.07;
+  pipeline.retro.enabled = retro;
+  pipeline.retro.uniforms.uRush.value = state.mode === 'auto' ? Math.min(1, Math.abs(car.speed) / TOP_SPEED) ** 2 : 0;
+  pipeline.bloom.threshold = retro ? RETRO_GLOW_FROM / curTime.exposure : GLOW_FROM;
+  pipeline.bloom.strength = state.mapView ? 0.0 : glow * (retro ? 2 : 1);
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);
   look.uBalance.value.fromArray(curTime.balance);

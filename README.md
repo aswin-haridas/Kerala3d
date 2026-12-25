@@ -26,6 +26,7 @@ pnpm dev
 | V | Walk or drive |
 | M | Map |
 | L | Lighting |
+| F | Retro racing game look on or off |
 | N, H | Sound, horn |
 
 ## Not in this repository

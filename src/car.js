@@ -3,7 +3,7 @@ const HALF_WIDTH = 0.84;
 const HALF_LENGTH = 2.17;
 const CAR_REACH = Math.hypot(HALF_WIDTH, HALF_LENGTH);
 
-const TOP_SPEED = 120 / 3.6;
+export const TOP_SPEED = 120 / 3.6;
 const ENGINE_ACCEL = 9;
 const REVERSE_ACCEL = 5;
 const REVERSE_FADE_SPEED = 9;
