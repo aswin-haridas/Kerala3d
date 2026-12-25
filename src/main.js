@@ -627,7 +627,7 @@ function getAudioCtx() {
 }
 
 const engine = createEngine();
-const starterRecording = fetch('sounds/bmw-start.mp3').then((response) => response.arrayBuffer());
+const starterRecording = fetch('sounds/bmw-m6-start.mp3').then((response) => response.arrayBuffer());
 let engineSound = null;
 let starterTime = 0;
 let crashQuietTime = 0;

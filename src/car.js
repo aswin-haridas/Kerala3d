@@ -24,7 +24,7 @@ const HANDBRAKE_GRIP = 4;
 const HANDBRAKE_YAW_BOOST = 2.2;
 
 const SCRAPE_FRICTION = 0.3;
-const STALL_IMPACT = 4;
+const STALL_IMPACT = 30 / 3.6;
 const ENGINE_OFF_DECEL = 3;
 const GRAVITY = 9.8;
 const SPIN_PER_IMPULSE = 12 / ((2 * HALF_WIDTH) ** 2 + (2 * HALF_LENGTH) ** 2);

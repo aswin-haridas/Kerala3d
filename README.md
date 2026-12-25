@@ -46,5 +46,5 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json` and `public/tiles/`.
 - Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
-- Engine start cut from [engine start BMW 320](https://freesound.org/s/57939/) on Freesound, CC0.
+- Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.

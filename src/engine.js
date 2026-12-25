@@ -14,7 +14,7 @@ const UPSHIFT_BANG = 1;
 const STOP_RATE = 5;
 const START_FLARE_RPM = 2300;
 const SILENT_BELOW_RPM = 500;
-export const STARTER_SECONDS = 0.62;
+export const STARTER_SECONDS = 0.78;
 
 export function createEngine() {
   return { gear: 0, rpm: IDLE_RPM, load: 0, shifting: 0, crackle: 0 };
@@ -76,8 +76,9 @@ const CYLINDER_LEVELS = [1, 0.86, 0.95, 0.8];
 const MASTER_LEVEL = 0.32;
 const GLIDE = 0.03;
 const POP_LEVEL = 0.5;
-const POP_SECONDS = 0.16;
-const STARTER_LEVEL = 0.3;
+const POP_SECONDS = 0.42;
+const POP_KINDS = 7;
+const STARTER_LEVEL = 0.5;
 const CRASH_LEVEL = 0.75;
 const CRASH_SECONDS = 1.1;
 const GLASS_FROM_STRENGTH = 0.45;
@@ -108,19 +109,6 @@ function noiseLoop(ctx) {
   return buffer;
 }
 
-function popShot(ctx) {
-  const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * POP_SECONDS), ctx.sampleRate);
-  const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) {
-    const t = i / ctx.sampleRate;
-    const crack = (Math.random() * 2 - 1) * Math.exp(-t * 85);
-    const boom = Math.sin(Math.PI * 2 * (70 * t + 2.2 * (1 - Math.exp(-t * 45)))) * Math.exp(-t * 32);
-    const ending = 1 - i / samples.length;
-    samples[i] = Math.tanh((crack * 1.3 + boom) * 1.6) * ending;
-  }
-  return buffer;
-}
-
 function noiseBurst(t, start, decay) {
   return t < start ? 0 : (Math.random() * 2 - 1) * Math.exp(-(t - start) * decay);
 }
@@ -132,6 +120,25 @@ function shotBuffer(ctx, seconds, sampleAt) {
     samples[i] = Math.tanh(sampleAt(i / ctx.sampleRate)) * (1 - i / samples.length);
   }
   return buffer;
+}
+
+const between = (low, high) => low + Math.random() * (high - low);
+
+function popShot(ctx) {
+  const boomPitch = between(58, 80);
+  const boomDecay = between(24, 34);
+  const crackDecay = between(70, 105);
+  const pipePitch = between(185, 250);
+  const echoAt = between(0.05, 0.085);
+  let rumble = 0;
+  return shotBuffer(ctx, POP_SECONDS, (t) => {
+    const crack = noiseBurst(t, 0, crackDecay) * 1.3;
+    const boom = Math.sin(Math.PI * 2 * (boomPitch * t + 2.2 * (1 - Math.exp(-t * 45)))) * Math.exp(-t * boomDecay) * 1.15;
+    const pipe = Math.sin(Math.PI * 2 * pipePitch * t) * Math.exp(-t * 38) * 0.3 + Math.sin(Math.PI * 2 * pipePitch * 2.1 * t) * Math.exp(-t * 55) * 0.16;
+    rumble += (noiseBurst(t, 0.008, 13) - rumble) * 0.09;
+    const echo = noiseBurst(t, echoAt, 60) * 0.1;
+    return (crack + boom + pipe + rumble * 1.1 + echo) * 1.6;
+  });
 }
 
 function crunchShot(ctx) {
@@ -182,7 +189,8 @@ const chain = (...nodes) => nodes.reduce((from, to) => from.connect(to));
 export function createEngineSound(ctx, starterRecording) {
   const firing = playLoop(ctx, firingLoop(ctx));
   const breath = playLoop(ctx, noiseLoop(ctx));
-  const shot = popShot(ctx);
+  const shots = Array.from({ length: POP_KINDS }, () => popShot(ctx));
+  let lastShot = 0;
   const starter = starterRecording.then((bytes) => ctx.decodeAudioData(bytes));
   const crunch = crunchShot(ctx);
   const glass = glassShot(ctx);
@@ -217,10 +225,11 @@ export function createEngineSound(ctx, starterRecording) {
       if (strength > GLASS_FROM_STRENGTH) playOnce(glass, { volume: strength * CRASH_LEVEL * 0.6, brightness: 12000, rate });
     },
     pop(strength) {
-      playOnce(shot, {
+      lastShot = (lastShot + 1 + Math.floor(Math.random() * (POP_KINDS - 1))) % POP_KINDS;
+      playOnce(shots[lastShot], {
         volume: strength * POP_LEVEL,
-        brightness: 1600 + strength * 3200,
-        rate: 1.5 - strength * 0.6 + Math.random() * 0.25,
+        brightness: 1600 + strength * 4400,
+        rate: 1.4 - strength * 0.5 + Math.random() * 0.2,
       });
     },
     update({ rpm, load }, audible) {
