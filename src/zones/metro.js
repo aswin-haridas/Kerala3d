@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { geo, HIGHWAY, landmark, METRO_LINE } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, landmark, METRO_LINE } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { branchPath } from '../branch.js';
 import { pierFeet } from '../piers.js';
 import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../polyline.js';
-import { addMerged, addSpread, beam, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
+import { addMerged, addSpread, beam, drape, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
 import { createTexture } from './materials.js';
 import { roadClearance } from './roads.js';
@@ -24,7 +24,7 @@ const STATIONS = [
 ];
 
 const curveThrough = (points) => {
-  const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, y, z)), false, 'centripetal');
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, heightAt(x, z) + y, z)), false, 'centripetal');
   curve.arcLengthDivisions = 1200;
   return curve;
 };
@@ -90,6 +90,7 @@ function buildViaduct(scene, materials) {
   addSpread(scene, rails.flatMap((profile) => sweepInPieces(METRO_LINE, profile)), materials.rail);
 }
 
+const ABUTMENT_FOOTING = 1;
 const MEDIAN_ROOM = 1;
 const COLUMN_ROOM = 1.3;
 const SHARED_VIADUCT_REACH = 3;
@@ -102,9 +103,9 @@ function buildBranch(scene, { colliders, culler, materials }) {
   const path = branchPath(geo.metroBranch, HIGHWAY.centre);
   const raised = path.filter(([, , y]) => y > 0.7);
   addMerged(scene, [
-    sweep(raised, [[-2.6, -1.9], [-4.4, -0.5], [-4.4, 0.75], [-4.2, 0.75], [-4.2, -0.35], [4.2, -0.35], [4.2, 0.75], [4.4, 0.75], [4.4, -0.5], [2.6, -1.9], [-2.6, -1.9]]),
+    drape(sweep(raised, [[-2.6, -1.9], [-4.4, -0.5], [-4.4, 0.75], [-4.2, 0.75], [-4.2, -0.35], [4.2, -0.35], [4.2, 0.75], [4.4, 0.75], [4.4, -0.5], [2.6, -1.9], [-2.6, -1.9]])),
   ], materials.concrete, { castShadow: true });
-  addMerged(scene, [-2, 2].flatMap((offset) => railProfile(offset, 0)).map((profile) => sweep(path, profile)), materials.rail);
+  addMerged(scene, [-2, 2].flatMap((offset) => railProfile(offset, 0)).map((profile) => drape(sweep(path, profile))), materials.rail);
 
   const columns = createBatch(new THREE.CylinderGeometry(1, 1, 1, 18), materials.concrete, { castShadow: true });
   const crossbeams = createBatch(boxGeometry, materials.concrete, { castShadow: true });
@@ -114,18 +115,20 @@ function buildBranch(scene, { colliders, culler, materials }) {
     if (closestOnLine(x, z, METRO_LINE).distance < SHARED_VIADUCT_REACH) return;
     const crossesLane = roadClearance(x, z) < 11 && y > 1.8;
     if (y < 3.4 && !crossesLane) {
-      abutment.add(x, (y - 0.5) / 2, z, 8.2, Math.max(0.2, y - 0.5), 22, yaw);
+      abutment.add(x, (y - 0.5 - ABUTMENT_FOOTING) / 2, z, 8.2, Math.max(0.2, y - 0.5) + ABUTMENT_FOOTING, 22, yaw);
       colliders.add({ x, z, hw: 4.3, hd: 11, r: yaw });
       return;
     }
     const feet = pierFeet(frame, isClearOfTraffic);
     feet.forEach((foot) => {
-      columns.add(foot.x, (y - 1.6) / 2, foot.z, 0.85, y - 1.6, 0.85);
+      const bottom = heightAt(foot.x, foot.z);
+      const top = heightAt(x, z) + y - 1.6;
+      columns.place(foot.x, (top + bottom) / 2, foot.z, 0.85, top - bottom, 0.85);
       colliders.add({ x: foot.x, z: foot.z, hw: 0.9, hd: 0.9 });
     });
     if (feet.length < 2) return;
     const [a, b] = feet;
-    crossbeams.add((a.x + b.x) / 2, y - 2.3, (a.z + b.z) / 2, a.reach + b.reach + 2, 1.4, 1.9, yaw);
+    crossbeams.place((a.x + b.x) / 2, heightAt(x, z) + y - 2.3, (a.z + b.z) / 2, a.reach + b.reach + 2, 1.4, 1.9, yaw);
   });
   [columns, crossbeams, abutment].forEach((batch) => batch.build(scene, culler));
 }
@@ -192,7 +195,7 @@ function buildStation(scene, { animatables, colliders, culler, materials }, stat
 
   const roof = new THREE.Mesh(vaultGeometry(width + 2.5, ridge - platform - 5, length + 6), materials.sheet.clone());
   roof.material.color.set(0xd8dee2);
-  roof.position.set(x, platform + 5, z);
+  roof.position.set(x, heightAt(x, z) + platform + 5, z);
   roof.rotation.y = yaw;
   roof.castShadow = true;
   scene.add(roof);
@@ -204,7 +207,7 @@ function addStationSign(scene, animatables, { title, local }, [x, z], yaw, y, wi
   const material = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.25, roughness: 0.5 });
   animatables.signMats.add(material);
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), material);
-  sign.position.set(x, y, z);
+  sign.position.set(x, heightAt(x, z) + y, z);
   sign.rotation.y = yaw;
   scene.add(sign);
 }
@@ -217,6 +220,7 @@ function buildRailway(scene, { culler, materials, colliders }) {
   const masts = createBatch(boxGeometry, materials.metal, { far: 500 });
   tracks.forEach((points) => frames(resample(points, 0.7)).forEach(({ x, z, yaw }) => sleepers.add(x, 0.68, z, 2.6, 0.2, 0.26, yaw, 0xd0ccc2)));
   const contact = [];
+  const above = ({ x, z }, y) => [x, heightAt(x, z) + y, z];
   tracks.forEach((points, t) => frames(resample(points, 45)).forEach(({ x, z, rx, rz, yaw }) => {
     const side = t === 0 ? -1 : 1;
     const px = x + rx * side * 3.1;
@@ -226,7 +230,7 @@ function buildRailway(scene, { culler, materials, colliders }) {
     colliders.add({ x: px, z: pz, hw: 0.2, hd: 0.2 });
   }));
   tracks.forEach((points) => frames(points).forEach(({ x, z }, i, all) => {
-    if (i > 0) [6.1, 7.1].forEach((y) => contact.push(all[i - 1].x, y, all[i - 1].z, x, y, z));
+    if (i > 0) [6.1, 7.1].forEach((y) => contact.push(...above(all[i - 1], y), ...above({ x, z }, y)));
   }));
   [sleepers, masts].forEach((batch) => batch.build(scene, culler));
   const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(contact, 3));
@@ -267,7 +271,7 @@ function buildRailwayStation(scene, { animatables, colliders, culler, materials 
       animatables.signMats.add(material);
       [0, Math.PI].forEach((turn) => {
         const board = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.9), material);
-        board.position.set(spot[0], 3.4, spot[1]);
+        board.position.set(spot[0], heightAt(...spot) + 3.4, spot[1]);
         board.rotation.y = track.yaw + turn;
         scene.add(board);
       });
@@ -292,11 +296,11 @@ const yardTrackTexture = () => createTexture(128, 64, (ctx) => {
 
 function buildYard(scene, context) {
   const { culler, materials, colliders } = context;
-  addMerged(scene, [polygonGeometry(geo.yard, 0.03, 4)], materials.gravel);
+  addMerged(scene, [drape(polygonGeometry(geo.yard, 0.03, 4))], materials.gravel);
   const trackMaterial = new THREE.MeshStandardMaterial({ map: yardTrackTexture(), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
   const tracks = geo.yardTracks.map((points) => resample(points, 6)).filter((points) => points.length > 1);
-  addMerged(scene, tracks.map((points) => sweep(points, strip(2.7, 0.12), { vScale: 0.65 })), trackMaterial);
-  addMerged(scene, tracks.flatMap((points) => railProfile(0, 0.26).map((profile) => sweep(points, profile))), materials.rail);
+  addMerged(scene, tracks.map((points) => drape(sweep(points, strip(2.7, 0.12), { vScale: 0.65 }))), trackMaterial);
+  addMerged(scene, tracks.flatMap((points) => railProfile(0, 0.26).map((profile) => drape(sweep(points, profile)))), materials.rail);
 
   const panels = createBatch(boxGeometry, materials.sheetWall, { castShadow: true });
   const structure = createBatch(boxGeometry, materials.paint, { castShadow: true });
@@ -323,7 +327,7 @@ function buildShed({ x, z, w, d, r, height, open }, { panels, structure, roofs, 
     const bayWidth = span / bays;
     const profile = [[-bayWidth / 2, 0], [0, bayWidth * 0.1], [bayWidth / 2, 0]];
     roofs.push(sweep([[0, -run / 2 - 0.6], [0, run / 2 + 0.6]], profile, { vScale: 6 })
-      .rotateY(turned).translate(bx, height, bz));
+      .rotateY(turned).translate(bx, heightAt(x, z) + height, bz));
   }
   if (open) {
     for (let along = -d / 2 + 1; along <= d / 2; along += 8) [-1, 1].forEach((side) => {

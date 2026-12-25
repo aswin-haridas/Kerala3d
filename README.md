@@ -35,7 +35,7 @@ pnpm dev
 
 ## What is real
 
-Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
+Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks, trees, and the hills and valleys are invented.
 
 ## Licence and credits
 

@@ -26,6 +26,7 @@ const HANDBRAKE_YAW_BOOST = 2.2;
 const SCRAPE_FRICTION = 0.3;
 const STALL_IMPACT = 4;
 const ENGINE_OFF_DECEL = 3;
+const GRAVITY = 9.8;
 const SPIN_PER_IMPULSE = 12 / ((2 * HALF_WIDTH) ** 2 + (2 * HALF_LENGTH) ** 2);
 const CONTACT_TOLERANCE = 0.05;
 const MAX_STEP = 1 / 120;
@@ -35,7 +36,7 @@ const approach = (value, target, step) => value + clamp(target - value, step);
 
 export function createCar() {
   return {
-    x: 0, z: 0, heading: 0,
+    x: 0, z: 0, heading: 0, slope: 0,
     vx: 0, vz: 0, yawRate: 0,
     steer: 0, speed: 0, slip: 0, accel: 0,
     braking: false, engineOn: true, impact: 0,
@@ -106,10 +107,10 @@ function drive(car, { throttle, handbrake }, dt) {
   if (handbrake) decel += HANDBRAKE_DECEL;
   if (!car.engineOn) decel += ENGINE_OFF_DECEL;
 
-  let push = 0;
+  let push = -GRAVITY * Math.sin(car.slope);
   const powered = car.engineOn && !car.braking;
-  if (powered && throttle > 0) push = ENGINE_ACCEL * Math.max(0, 1 - speed / ENGINE_FADE_SPEED);
-  if (powered && throttle < 0) push = -REVERSE_ACCEL * Math.max(0, 1 + speed / REVERSE_FADE_SPEED);
+  if (powered && throttle > 0) push += ENGINE_ACCEL * Math.max(0, 1 - speed / ENGINE_FADE_SPEED);
+  if (powered && throttle < 0) push -= REVERSE_ACCEL * Math.max(0, 1 + speed / REVERSE_FADE_SPEED);
 
   return approach(speed + push * dt, 0, decel * dt);
 }

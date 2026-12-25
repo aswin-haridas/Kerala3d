@@ -26,6 +26,7 @@ For anything large, such as a new area, open an issue first.
 | `src/main.js` | Game loop, camera, controls, map |
 | `src/car.js`, `src/engine.js` | Car physics and engine sound |
 | `src/zones/` | Buildings, roads, metro, trains, plants, traffic |
+| `src/terrain.js` | Hills, valleys and the level ground under stations and the metro yard |
 | `src/streaming.js`, `public/tiles/` | Loads the map in 260 m squares |
 | `scripts/` | Turns OpenStreetMap data into the game's map |
 

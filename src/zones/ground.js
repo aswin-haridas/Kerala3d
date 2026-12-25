@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { BOUNDS, geo } from '../mapData.js';
-import { addMerged, createRandom, polygonGeometry, strip, sweep } from '../shapes.js';
-import { GROUND_RELIEF, shadeByWorld, SOIL } from './materials.js';
+import { BOUNDS, geo, terrain } from '../mapData.js';
+import { resample } from '../polyline.js';
+import { addMerged, createRandom, drape, polygonGeometry, strip, sweep } from '../shapes.js';
+import { CELL } from '../terrain.js';
+import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, shadeByWorld, SOIL } from './materials.js';
 
 const GRASS_TILE = 90;
 const GRASS_COUNT = 34000;
@@ -33,30 +35,62 @@ const GROUND_COLOR = `
   diffuseColor.rgb = cover * clumpsAt(spot) * (0.82 + worldNoise(spot * 52.0) * 0.36);
 `;
 
+const PATCH = 40;
+function landPatch(firstColumn, firstRow) {
+  const { heights, columns, rows } = terrain;
+  const across = Math.min(PATCH, columns - 1 - firstColumn) + 1;
+  const down = Math.min(PATCH, rows - 1 - firstRow) + 1;
+  const heightOf = (column, row) => heights[Math.max(0, Math.min(rows - 1, row)) * columns + Math.max(0, Math.min(columns - 1, column))];
+  const normal = new THREE.Vector3();
+  const [positions, normals, uvs, indices] = [[], [], [], []];
+  for (let j = 0; j < down; j++) {
+    for (let i = 0; i < across; i++) {
+      const [column, row] = [firstColumn + i, firstRow + j];
+      positions.push(BOUNDS.x0 + column * CELL, heightOf(column, row), BOUNDS.z0 + row * CELL);
+      normal.set(heightOf(column - 1, row) - heightOf(column + 1, row), CELL * 2, heightOf(column, row - 1) - heightOf(column, row + 1)).normalize();
+      normals.push(normal.x, normal.y, normal.z);
+      uvs.push(column / columns, row / rows);
+      if (i === 0 || j === 0) continue;
+      const corner = j * across + i;
+      const [above, left, aboveLeft] = [corner - across, corner - 1, corner - across - 1];
+      indices.push(aboveLeft, left, above, left, corner, above);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
 function buildSurface(scene, cover) {
   const material = shadeByWorld(
     new THREE.MeshStandardMaterial({ roughness: 1 }),
     GROUND_COLOR,
     { uniforms: { uCover: { value: cover } }, declarations: SOIL + COVER_LOOKUP, relief: GROUND_RELIEF, photo: 'laterite', bump: 0.8 },
   );
-  const surface = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_W, WORLD_D).rotateX(-Math.PI / 2), material);
-  surface.position.set((BOUNDS.x0 + BOUNDS.x1) / 2, 0, (BOUNDS.z0 + BOUNDS.z1) / 2);
-  surface.receiveShadow = true;
-  scene.add(surface);
+  for (let row = 0; row < terrain.rows - 1; row += PATCH) {
+    for (let column = 0; column < terrain.columns - 1; column += PATCH) {
+      const patch = new THREE.Mesh(landPatch(column, row), material);
+      patch.receiveShadow = true;
+      scene.add(patch);
+    }
+  }
 
   const beyond = new THREE.Mesh(
     new THREE.CircleGeometry(7000, 48).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x4a5a30, roughness: 1 }),
   );
-  beyond.position.set(surface.position.x, -0.6, surface.position.z);
+  beyond.position.set((BOUNDS.x0 + BOUNDS.x1) / 2, -0.6, (BOUNDS.z0 + BOUNDS.z1) / 2);
   scene.add(beyond);
 }
 
 function buildWater(scene) {
   const material = new THREE.MeshStandardMaterial({ color: 0x4d5f48, roughness: 0.08, metalness: 0.25, envMapIntensity: 1.4 });
   const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.06, 20));
-  const streams = geo.streams.map((points) => sweep(points, strip(6, 0.05), { planar: 20 }));
-  addMerged(scene, [...bodies, ...streams], material);
+  const streams = geo.streams.map((points) => sweep(resample(points, 5), strip(6, 0.05), { planar: 20 }));
+  addMerged(scene, [...bodies, ...streams].map(drape), material);
 }
 
 function bladeTuft() {
@@ -92,17 +126,18 @@ const GRASS_PLACEMENT = `
   float size = green * fade * mix(0.42, 0.85, lush) * (0.6 + 0.8 * fract(root.x * 7.31));
   transformed = mat3(instanceMatrix) * position * vec3(1.0 + lush, 1.0, 1.0 + lush) * size;
   float sway = sin(uTime * 1.7 + wrapped.x * 0.35 + wrapped.y * 0.22) * 0.1 * tip * size;
+  transformed.y += landAt(wrapped);
   transformed.xz += wrapped + vec2(sway, sway * 0.6);
   vGrass = cover * mix(0.6, 1.5, tip) * mix(vec3(1.05, 1.1, 0.6), vec3(1.2, 1.1, 0.5), fract(root.z * 3.7));
 `;
 
 function buildGrass(scene, cover, animatables) {
-  const uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uCover: { value: cover } };
+  const uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uCover: { value: cover }, ...LAND_UNIFORMS };
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\n${COVER_LOOKUP}`)
+      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;\n${GRASS_PLACEMENT}`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = projectionMatrix * mvPosition;')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed, 1.0);')

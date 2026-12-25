@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { heightAt } from './mapData.js';
 
 const CHUNK = 130;
 const dummy = new THREE.Object3D();
@@ -22,7 +23,10 @@ export function createDistanceCuller() {
 export function createBatch(geometry, material, { castShadow = false, far = 1200 } = {}) {
   const chunks = new Map();
   return {
-    add(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
+    add(x, aboveGround, z, ...rest) {
+      this.place(x, heightAt(x, z) + aboveGround, z, ...rest);
+    },
+    place(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
       const cx = Math.floor(x / CHUNK);
       const cz = Math.floor(z / CHUNK);
       const key = `${cx},${cz}`;

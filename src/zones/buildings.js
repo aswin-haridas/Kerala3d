@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HIGHWAY, HOME } from '../mapData.js';
+import { heightAt, HIGHWAY, HOME } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid } from '../grid.js';
 import { closestOnLine, frames, resample } from '../polyline.js';
@@ -25,16 +25,25 @@ const SIGN_COLORS = [['#0f4c81', '#ffd34d'], ['#b91c1c', '#ffe08a'], ['#14532d',
 
 const pick = (list, value) => list[Math.floor(value * list.length) % list.length];
 
+const DEEPEST_BURIAL = 1;
+function standOnLand(building) {
+  const at = localFrame(building.x, building.z, building.yaw);
+  const [w, d] = [building.width / 2, building.depth / 2];
+  const corners = [[-w, -d], [w, -d], [w, d], [-w, d]].map((corner) => heightAt(...at(...corner)));
+  const base = Math.max(heightAt(...at(0, d)), Math.max(...corners) - DEEPEST_BURIAL);
+  return { ...building, base, foundation: base - Math.min(...corners) + 0.2 };
+}
+
 function facingRoad(building) {
   const turn = Math.round((building.f - building.r) / (Math.PI / 2));
   const sideways = Math.abs(turn) % 2 === 1;
-  return {
+  return standOnLand({
     ...building,
     yaw: building.r + turn * (Math.PI / 2),
     width: sideways ? building.d : building.w,
     depth: sideways ? building.w : building.d,
     seed: hash(building.x, building.z),
-  };
+  });
 }
 
 const heroCentre = localFrame(HOME.x, HOME.z, HOME.yaw)(0, -(HOME.roadWidth / 2 + 6));
@@ -80,15 +89,15 @@ function createKit(scene, { culler, materials }) {
   };
 }
 
-function placer(batches, { x, z, yaw }) {
+function placer(batches, { x, z, yaw, base = heightAt(x, z) }) {
   const at = localFrame(x, z, yaw);
   return (batch, across, y, along, w, h, d, color) => {
     const [px, pz] = at(across, along);
-    batches[batch].add(px, y, pz, w, h, d, yaw, color);
+    batches[batch].place(px, base + y, pz, w, h, d, yaw, color);
   };
 }
 
-function pitchedRoof({ x, z, yaw }, width, depth, base, rise, hipped, color) {
+function pitchedRoof({ x, z, yaw, base }, width, depth, eaves, rise, hipped, color) {
   const w = width / 2;
   const d = depth / 2;
   const alongWidth = width >= depth;
@@ -121,7 +130,7 @@ function pitchedRoof({ x, z, yaw }, width, depth, base, rise, hipped, color) {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   const tint = new THREE.Color(color);
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(positions.map((_, i) => tint.toArray()[i % 3]), 3));
-  geometry.rotateY(yaw).translate(x, base, z);
+  geometry.rotateY(yaw).translate(x, base + eaves, z);
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -315,7 +324,7 @@ function addShop(shop, kit, sign) {
     const across = (i + 0.5) * (width / boards) - width / 2;
     const [title, sub] = shop.name ? [shop.name.toUpperCase(), ''] : i === 0 ? [word, detail] : pick(SHOP_WORDS, hash(seed, 21));
     put('trim', across, 4.25, front + 0.16, boardWidth + 0.16, Math.min(1.7, boardWidth / 3) + 0.16, 0.2, 0x3a3f44);
-    sign(title, sub, colors, at(across, front + 0.28), 4.25, shop.yaw, boardWidth, Math.min(1.7, boardWidth / 3));
+    sign(title, sub, colors, at(across, front + 0.28), shop.base + 4.25, shop.yaw, boardWidth, Math.min(1.7, boardWidth / 3));
   }
   if (shop.roof === 'flat') addFlatRoof(put, shop, top, 0xdedacf, kit.roofs, hash(shop.z, 3));
   else kit.roofs.sheet.push(pitchedRoof(shop, width + 1.4, depth + 1.4, top - 0.1, Math.min(width, depth) * 0.16, false, pick([0x4f7fae, 0x9aa3a6, 0xa24b3c], seed)));
@@ -336,19 +345,19 @@ function addTemple(temple, kit) {
 
 function addMosque(mosque, kit, scene, materials) {
   const put = placer(kit.batches, mosque);
-  const { width, depth, x, z, yaw } = mosque;
+  const { width, depth, x, z } = mosque;
   put('walls', 0, 3.7, 0, width, 7.4, depth, 0xf4f3ec);
   put('slabs', 0, 7.5, 0, width + 0.8, 0.3, depth + 0.8, 0x5fa777);
   addWindows(put, mosque, 2, 0x5fa777);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), materials.paint.clone());
   dome.material.color.set(0x4f9a6c);
   dome.scale.setScalar(Math.min(width, depth) * 0.24);
-  dome.position.set(x, 7.6, z);
+  dome.position.set(x, mosque.base + 7.6, z);
   scene.add(dome);
   [-1, 1].forEach((side) => {
-    const [px, pz] = localFrame(x, z, yaw)(side * (width / 2 - 0.6), depth / 2 - 0.6);
-    kit.batches.columns.add(px, 7, pz, 1.3, 14, 1.3, 0, 0xf4f3ec);
-    kit.batches.tanks.add(px, 14.4, pz, 1.7, 0.9, 1.7, 0, 0x4f9a6c);
+    const [across, along] = [side * (width / 2 - 0.6), depth / 2 - 0.6];
+    put('columns', across, 7, along, 1.3, 14, 1.3, 0xf4f3ec);
+    put('tanks', across, 14.4, along, 1.7, 0.9, 1.7, 0x4f9a6c);
   });
 }
 
@@ -419,24 +428,30 @@ const isShop = (building) => building.use === 'shop'
   || /Hotel|Restaurant|Food|Thattukada/.test(building.name ?? '')
   || closestOnLine(building.x, building.z, HIGHWAY.centre).distance < HIGHWAY.halfWidth + 32;
 
+function addFoundation(building, kit) {
+  const { width, depth, foundation } = building;
+  placer(kit.batches, building)('compound', 0, -foundation / 2, 0, width + 0.2, foundation, depth + 0.2, 0x9a8f80);
+}
+
 function addBuilding(building, kit, sign, scene, materials) {
+  addFoundation(building, kit);
   if (building.use === 'worship') {
     if (/Masjid|Juma/.test(building.name)) addMosque(building, kit, scene, materials);
     else addTemple(building, kit);
   } else if (building.use === 'church') addChurch(building, kit);
   else if (building.use === 'block') {
     addBlock(building, kit);
-    if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[0], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 3.5), 3.9, building.yaw, Math.min(building.width, 11), 1.2);
+    if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[0], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 3.5), building.base + 3.9, building.yaw, Math.min(building.width, 11), 1.2);
   } else if (building.use === 'industrial') {
     addWarehouse(building, kit);
-    if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[4], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 0.2), 4.5, building.yaw, Math.min(building.width, 10), 1.2);
+    if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[4], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 0.2), building.base + 4.5, building.yaw, Math.min(building.width, 10), 1.2);
   } else if (isShop(building)) addShop(building, kit, sign);
   else if (building.width * building.depth > 260 && building.roof !== 'flat') addWarehouse(building, kit);
   else {
     addHouse(building, kit);
     if (building.name) {
       const at = localFrame(building.x, building.z, building.yaw);
-      sign(building.name.toUpperCase(), '', SIGN_COLORS[2], at(0, building.depth / 2 + 0.35), 3.3, building.yaw, Math.min(building.width, 6), 1.1);
+      sign(building.name.toUpperCase(), '', SIGN_COLORS[2], at(0, building.depth / 2 + 0.35), building.base + 3.3, building.yaw, Math.min(building.width, 6), 1.1);
     }
   }
 }
@@ -451,6 +466,7 @@ function addGate(put, across, along, seed) {
   for (let i = -7; i <= 7; i++) put('steel', across, 0.95, along + i * 0.22, 0.04, 1.5, 0.05, color);
 }
 
+const WALL_FOOTING = 0.5;
 const crowdsRoad = (x, z, yaw, lane) => [-2, 0, 2].some((along) => {
   const [px, pz] = localFrame(x, z, yaw)(0, along);
   return roadClearance(px, pz, lane) < 1.2 || closestOnLine(px, pz, lane.points).distance < lane.width / 2 + 0.5;
@@ -494,7 +510,7 @@ function* buildCompoundWalls(houses, kit, colliders, key) {
       }
       if (house.seed > 0.93) return;
       const height = 1.25 + hash(house.x, 4) * 0.6;
-      put('compound', 0, height / 2, 0, 0.18, height, 4.3, pick(COMPOUND_WALLS, hash(house.z, 6)));
+      put('compound', 0, (height - WALL_FOOTING) / 2, 0, 0.18, height + WALL_FOOTING, 4.3, pick(COMPOUND_WALLS, hash(house.z, 6)));
       put('compound', 0, height + 0.04, 0, 0.28, 0.09, 4.3, 0xb9b4a6);
       put('compound', 0, (height + 0.12) / 2, 2.1, 0.3, height + 0.12, 0.3, 0xc9c4b6);
       put('compound', 0, height + 0.15, 2.1, 0.38, 0.07, 0.38, 0xb9b4a6);
@@ -513,7 +529,7 @@ function addHome(scene, colliders) {
   const house = heroHouse;
   const at = localFrame(HOME.x, HOME.z, HOME.yaw);
   const [x, z] = at(0, -(HOME.roadWidth / 2 + 7.2));
-  house.position.set(x, 0, z);
+  house.position.set(x, heightAt(x, z), z);
   house.rotation.y = HOME.yaw;
   scene.add(house);
   const [cx, cz] = at(0, -(HOME.roadWidth / 2 + 7.2));
@@ -536,10 +552,10 @@ export function buildDistantBuildings(scene, { culler, materials }, mapped) {
   const walls = createBatch(unitBox, materials.paint, { far: 1300 });
   const roofs = createBatch(unitBox, materials.paint, { far: 1300 });
   selectBuildings(mapped).forEach((building) => {
-    const { x, z, yaw, width, depth, roof } = building;
+    const { x, z, yaw, width, depth, roof, base, foundation } = building;
     const height = outlineOf(building);
-    walls.add(x, height / 2, z, width, height, depth, yaw, pick(WALL_PAINTS, hash(x, building.seed)));
-    roofs.add(x, height + 0.5, z, width + 1.2, 1, depth + 1.2, yaw, DISTANT_ROOFS[roof]);
+    walls.place(x, base + (height - foundation) / 2, z, width, height + foundation, depth, yaw, pick(WALL_PAINTS, hash(x, building.seed)));
+    roofs.place(x, base + height + 0.5, z, width + 1.2, 1, depth + 1.2, yaw, DISTANT_ROOFS[roof]);
   });
   [walls, roofs].forEach((batch) => batch.build(scene, culler));
 }

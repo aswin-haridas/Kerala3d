@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HOME } from '../mapData.js';
+import { heightAt, HOME } from '../mapData.js';
 import { localFrame } from '../batch.js';
 import { createRandom, hash } from '../shapes.js';
 import { SPECIES, TILE, tileKey } from '../tiles.js';
@@ -251,7 +251,7 @@ function buildChunk(scene, culler, species, chunk, level) {
   const matrices = chunk.plants.map((plant) => {
     const { x, z, scale } = plant;
     const [wide, tall] = isFar ? species[plant.species].farSpread : PLAIN;
-    dummy.position.set(x, 0, z);
+    dummy.position.set(x, heightAt(x, z), z);
     dummy.rotation.y = hash(x, z) * Math.PI * 2;
     dummy.scale.set(scale * wide, scale * tall * (0.82 + hash(z, x) * 0.42), scale * wide);
     dummy.updateMatrix();

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { terrain, BOUNDS } from '../mapData.js';
 import { createRandom } from '../shapes.js';
+import { CELL } from '../terrain.js';
 
 const NOISE = `
   float worldHash(vec2 p) {
@@ -93,6 +95,24 @@ export const photoUniforms = (name) => ({
   uPhotoMean: { value: new THREE.Vector3(...PHOTO_MEANS[name]) },
 });
 
+function heightTexture() {
+  const texels = Uint16Array.from(terrain.heights, THREE.DataUtils.toHalfFloat);
+  const texture = new THREE.DataTexture(texels, terrain.columns, terrain.rows, THREE.RedFormat, THREE.HalfFloatType);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+export const LAND_UNIFORMS = { uLand: { value: heightTexture() } };
+export const LAND_LOOKUP = `
+  uniform sampler2D uLand;
+  float landAt(vec2 spot) {
+    vec2 cell = (spot - vec2(${BOUNDS.x0.toFixed(1)}, ${BOUNDS.z0.toFixed(1)})) / ${CELL.toFixed(1)};
+    return texture2D(uLand, (cell + 0.5) / vec2(${terrain.columns.toFixed(1)}, ${terrain.rows.toFixed(1)})).r;
+  }
+`;
+const ON_WALLS = { uniforms: LAND_UNIFORMS, declarations: LAND_LOOKUP };
+
 const FLAT = 'float relief = 0.0;';
 
 export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1 } = {}) {
@@ -148,7 +168,7 @@ const weathering = (amount, soilHeight, metres) => `
   float grain = worldNoise(skin * 14.0);
   float peel = smoothstep(0.70, 0.74, worldNoise(skin * 1.1 + 40.0) * 0.8 + worldNoise(skin * 6.0) * 0.2) * ${amount.toFixed(2)};
   float hairline = smoothstep(0.018, 0.0, abs(worldNoise(skin * 0.9 + grain * 0.08) - 0.5)) * smoothstep(0.62, 0.7, blotches);
-  float damp = smoothstep(${soilHeight.toFixed(1)}, 0.0, vWorld.y + blotches * 0.5);
+  float damp = smoothstep(${soilHeight.toFixed(1)}, 0.0, vWorld.y - landAt(vWorld.xz) + blotches * 0.5);
   float grime = clamp(smoothstep(0.52, 0.95, streaks * 0.6 + blotches * 0.5) + damp * 0.7, 0.0, 1.0) * ${amount.toFixed(2)};
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.36, 0.37, 0.30), grime);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.26), peel * 0.2);
@@ -160,7 +180,7 @@ const ROUGHCAST = `
 `;
 
 export const weatheredPaint = (color, amount = 0.3) => shadeByWorld(
-  new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { relief: ROUGHCAST, photo: 'plaster' },
+  new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' },
 );
 
 export function createTexture(width, height, draw) {
@@ -201,9 +221,9 @@ const sheetTexture = () => createTexture(256, 64, (ctx) => {
 });
 
 export function createMaterials() {
-  const weatheredPlaster = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.92 }), weathering(0.55, 0.9, 2), { relief: ROUGHCAST, photo: 'plaster' });
-  const oldWall = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.96 }), weathering(0.6, 1.1, 3), { relief: ROUGHCAST, photo: 'stained' });
-  const concrete = shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.94 }), weathering(0.6, 0.6, 2.6), { relief: ROUGHCAST, photo: 'plaster', bump: 1.4 });
+  const weatheredPlaster = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.92 }), weathering(0.55, 0.9, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' });
+  const oldWall = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.96 }), weathering(0.6, 1.1, 3), { ...ON_WALLS, relief: ROUGHCAST, photo: 'stained' });
+  const concrete = shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.94 }), weathering(0.6, 0.6, 2.6), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster', bump: 1.4 });
   const worn = `
     float patches = worldNoise(vWorld.xz * 0.35);
     float fine = worldNoise(vWorld.xz * 2.3);

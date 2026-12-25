@@ -1,6 +1,7 @@
-import geo from './geo.json';
+import geo from './geo.json' with { type: 'json' };
 import { flyoverHeight } from './elevation.js';
 import { closestOnLine, resample, smooth } from './polyline.js';
+import { createTerrain } from './terrain.js';
 
 export { geo };
 export const BOUNDS = geo.bounds;
@@ -86,3 +87,21 @@ const NODE_UVS = [
   [0.236, 0.145], [0.268, 0.285],
 ];
 export const STREETVIEW_NODES = NODE_UVS.map(([u, v]) => snapToRoad(uvToWorld(u, v)));
+
+const levelAround = (id, radius) => ({ ...landmark(id), radius, blend: 160 });
+export const terrain = createTerrain({
+  bounds: BOUNDS,
+  railways: geo.railTracks,
+  roads: [HIGHWAY.centre],
+  streams: geo.streams,
+  lakes: geo.water,
+  level: [geo.yard],
+  flatSpots: [
+    levelAround('ambattukavu-metro', 110),
+    levelAround('muttom-metro', 110),
+    levelAround('kalamassery-metro', 110),
+    levelAround('kalamassery-railway', 170),
+    { x: HOME.x, z: HOME.z, radius: 45, blend: 90 },
+  ],
+});
+export const { heightAt } = terrain;

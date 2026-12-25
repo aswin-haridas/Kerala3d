@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { heightAt } from './mapData.js';
 import { frames } from './polyline.js';
 
 export function createRandom(seed) {
@@ -15,20 +16,26 @@ export function hash(x, z) {
   return value - Math.floor(value);
 }
 
+const WIDEST_FACE = 3;
+function splitFace([x0, y0], [x1, y1]) {
+  const count = Math.ceil(Math.abs(x1 - x0) / WIDEST_FACE) || 1;
+  const corner = (t) => ({ offset: x0 + (x1 - x0) * t, height: y0 + (y1 - y0) * t, u: t });
+  return Array.from({ length: count }, (_, i) => [corner(i / count), corner((i + 1) / count)]);
+}
+
 export function sweep(points, profile, { planar = 0, vScale = 1 } = {}) {
   const rings = frames(points);
   const positions = [];
   const uvs = [];
   const indices = [];
-  const place = ({ x, z, y, rx, rz }, [offset, height]) => [x + rx * offset, y + height, z + rz * offset];
-  profile.slice(1).forEach((end, side) => {
-    const start = profile[side];
+  const place = ({ x, z, y, rx, rz }, { offset, height }) => [x + rx * offset, y + height, z + rz * offset];
+  profile.slice(1).flatMap((end, side) => splitFace(profile[side], end)).forEach((face) => {
     const base = positions.length / 3;
     rings.forEach((ring, i) => {
-      [start, end].forEach((corner, u) => {
+      face.forEach((corner) => {
         const p = place(ring, corner);
         positions.push(...p);
-        uvs.push(...(planar ? [p[0] / planar, p[2] / planar] : [u, ring.along / vScale]));
+        uvs.push(...(planar ? [p[0] / planar, p[2] / planar] : [corner.u, ring.along / vScale]));
       });
       if (i === 0) return;
       const at = base + i * 2;
@@ -59,6 +66,13 @@ export function polygonGeometry(polygon, height, planar) {
   return geometry;
 }
 
+export function drape(geometry) {
+  const { position } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) position.setY(i, position.getY(i) + heightAt(position.getX(i), position.getZ(i)));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function addMerged(scene, geometries, material, { castShadow = false, receiveShadow = true } = {}) {
   if (geometries.length === 0) return null;
   const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
@@ -76,7 +90,7 @@ export function addSpread(scene, geometries, material, options) {
     const key = [position.getX(0), position.getZ(0)].map((value) => Math.floor(value / SPREAD_CELL)).join();
     cells.set(key, [...(cells.get(key) ?? []), geometry]);
   });
-  cells.forEach((group) => addMerged(scene, group, material, options));
+  cells.forEach((group) => addMerged(scene, group.map(drape), material, options));
 }
 
 const PIECE_POINTS = 50;
