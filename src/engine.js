@@ -1,3 +1,5 @@
+import { between, chain, filter, noiseBurst, noiseLoop, playLoop, shotBuffer } from './sound/audio.js';
+
 const IDLE_RPM = 950;
 const REDLINE_RPM = 7000;
 const UPSHIFT_RPM = 6300;
@@ -102,28 +104,6 @@ function firingLoop(ctx) {
   return buffer;
 }
 
-function noiseLoop(ctx) {
-  const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-  const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-  return buffer;
-}
-
-function noiseBurst(t, start, decay) {
-  return t < start ? 0 : (Math.random() * 2 - 1) * Math.exp(-(t - start) * decay);
-}
-
-function shotBuffer(ctx, seconds, sampleAt) {
-  const buffer = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate);
-  const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) {
-    samples[i] = Math.tanh(sampleAt(i / ctx.sampleRate)) * (1 - i / samples.length);
-  }
-  return buffer;
-}
-
-const between = (low, high) => low + Math.random() * (high - low);
-
 function popShot(ctx) {
   const boomPitch = between(58, 80);
   const boomDecay = between(24, 34);
@@ -161,30 +141,11 @@ function glassShot(ctx) {
   ), noiseBurst(t, 0.03, 26) * 0.25));
 }
 
-function playLoop(ctx, buffer) {
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-  source.start();
-  return source;
-}
-
-function filter(ctx, type, frequency, q, gain = 0) {
-  const node = ctx.createBiquadFilter();
-  node.type = type;
-  node.frequency.value = frequency;
-  node.Q.value = q;
-  node.gain.value = gain;
-  return node;
-}
-
 function softClip(ctx) {
   const shaper = ctx.createWaveShaper();
   shaper.curve = Float32Array.from({ length: 1024 }, (_, i) => Math.tanh((i / 511.5 - 1) * 2.4));
   return shaper;
 }
-
-const chain = (...nodes) => nodes.reduce((from, to) => from.connect(to));
 
 export function createEngineSound(ctx, starterRecording) {
   const firing = playLoop(ctx, firingLoop(ctx));

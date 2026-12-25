@@ -2,7 +2,7 @@
 
 A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544 and Aluva town roads with live traffic, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. Switch between Morning, Sunset, Evening and **Kerala Monsoon** rain, toggle **Maha Shivaratri festive lights** along Aluva Manappuram and the Mahadeva Temple ghats, or swap vehicles on the fly. Take Seaport Airport Road and Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
 
-**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
+**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
 
 ![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
 

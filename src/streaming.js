@@ -171,6 +171,10 @@ export function createTileStream(scene, world, keys) {
   }
 
   const near = (x, z) => [...withDetail].flatMap((tile) => tile.colliders.near(x, z));
+  const treesNear = (x, z, range) => tiles
+    .filter((tile) => tile.content && tile.distance < range + TILE)
+    .flatMap((tile) => tile.content.trees)
+    .filter(([treeX, treeZ]) => Math.hypot(treeX - x, treeZ - z) < range);
   const isReady = (range) => tiles.every((tile) => tile.distance > range || tile.state === 'detailed' || tile.state === 'failed');
   const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > DETAIL_RANGE);
   const loadedShare = (range) => {
@@ -178,5 +182,5 @@ export function createTileStream(scene, world, keys) {
     return inRange.filter(isLoaded).length / Math.max(1, inRange.length);
   };
   const summary = () => tiles.reduce((counts, { state }) => ({ ...counts, [state]: (counts[state] ?? 0) + 1 }), {});
-  return { update, near, isReady, loadedShare, summary };
+  return { update, near, treesNear, isReady, loadedShare, summary };
 }

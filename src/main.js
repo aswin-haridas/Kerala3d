@@ -7,6 +7,7 @@ import { buildAmbattukavuWorld } from './world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
 import {
+  geo,
   LANDMARKS,
   SPAWN,
   BOUNDS,
@@ -17,6 +18,7 @@ import {
 } from './mapData.js';
 import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './car.js';
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
+import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './loading.js';
 import { createPipeline } from './render.js';
 import { createSharpness } from './sharpness.js';
@@ -872,6 +874,41 @@ function startEngineSound() {
   engineSound ??= createEngineSound(ctx, starterRecording);
 }
 
+const CROWN_HEIGHT = 7;
+const crownsNear = (x, z, range) => stream.treesNear(x, z, range)
+  .map(([treeX, treeZ]) => ({ x: treeX, y: heightAt(treeX, treeZ) + CROWN_HEIGHT, z: treeZ }));
+const soundscape = createSoundscape(getAudioCtx(), { highway: HIGHWAY.centre, waters: [...geo.water, ...geo.streams], treesNear: crownsNear });
+
+const METRO_SPEED = 18;
+const RAIL_SPEED = 24;
+const visibleCars = (train) => train.children.filter((car) => car.visible).map((car) => car.position);
+
+function hearTraffic({ kind, mesh, box, speed, blocked }) {
+  const { x, y, z } = mesh.position;
+  return { kind, x, y, z, vx: box.vx, vz: box.vz, topSpeed: speed, blocked };
+}
+
+function hearSurroundings(dt) {
+  if (state.audioCtx.state !== 'running') return;
+  soundscape.update({
+    listener: camera.position,
+    facing: camera.getWorldDirection(tmpAhead),
+    time: TIMES[timeIdx].name,
+    speed: car.speed,
+    inside: state.driverView,
+    traffic: animatables.traffic.map(hearTraffic),
+    metroTrains: animatables.metroTrains.map(({ train, wait }) => ({
+      cars: visibleCars(train), speed: wait > 0 ? 0 : METRO_SPEED, waiting: wait > 0,
+    })),
+    railTrains: animatables.railTrains.map(({ train }) => ({ cars: visibleCars(train), speed: RAIL_SPEED })),
+  }, dt, !state.mapView && !muted);
+}
+
+function pauseSoundWhenHidden() {
+  if (document.hidden) state.audioCtx.suspend();
+  else state.audioCtx.resume();
+}
+
 function startIgnition() {
   if (state.mapView || car.engineOn || starterTime > 0) return;
   startEngineSound();
@@ -1172,7 +1209,7 @@ jumpSelect?.addEventListener('change', () => {
 engineBtn.addEventListener('click', toggleIgnition);
 viewBtn.addEventListener('click', toggleDriverView);
 window.addEventListener('pointerup', startEngineSound);
-document.addEventListener('visibilitychange', () => engineSound?.update(engine, false));
+document.addEventListener('visibilitychange', pauseSoundWhenHidden);
 minimapBtn.addEventListener('click', () => toggleMapView());
 let festivalOn = false;
 festivalBtn?.addEventListener('click', () => {
@@ -1482,7 +1519,7 @@ function animate() {
     metro.wait -= dt;
     if (metro.wait <= 0) {
       const before = metro.t;
-      metro.t += (18 * dt) / metroLen;
+      metro.t += (METRO_SPEED * dt) / metroLen;
       const stop = METRO_STOPS.find((at) => before < at && metro.t >= at);
       if (stop) Object.assign(metro, { t: stop, wait: 3.2 });
       if (metro.t > 1) metro.t -= 1;
@@ -1491,7 +1528,7 @@ function animate() {
   });
 
   animatables.railTrains.forEach((rail) => {
-    rail.t = (rail.t + (24 * dt) / railLen) % 1;
+    rail.t = (rail.t + (RAIL_SPEED * dt) / railLen) % 1;
     placeTrain(rail.train, railCurve, railLen, rail.t * railLen);
   });
 
@@ -1506,6 +1543,7 @@ function animate() {
 
     if (v.hornYield > 0) v.hornYield = Math.max(0, v.hornYield - dt);
     const blocked = isCarBlocking(v, tmpTan.x, tmpTan.z);
+    v.blocked = blocked;
     const curSpeed = blocked ? 0 : (v.hornYield > 0 ? v.speed * 0.35 : v.speed);
     v.t += (v.dir * curSpeed * dt) / len;
     v.t = v.roams ? keepAround(v.t, playerAlong, TRAFFIC_REACH / len) : THREE.MathUtils.euclideanModulo(v.t, 1);
@@ -1543,6 +1581,7 @@ function animate() {
   updateSignals?.(t);
   updateBoats?.(t);
   updateRain(dt);
+  hearSurroundings(dt);
   animatables.shaderUniforms.forEach(({ uTime }) => { uTime.value = t; });
   const { grass } = animatables;
   sky.position.set(camera.position.x, 0, camera.position.z);
