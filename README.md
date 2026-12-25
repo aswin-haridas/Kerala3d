@@ -26,7 +26,7 @@ pnpm dev
 | V | Walk or drive |
 | M | Map |
 | L | Lighting |
-| F | Extra detail filter on or off |
+| F | Fake DLSS 5 look on or off (a detail and lighting filter, not NVIDIA's DLSS) |
 | N, H | Sound, horn |
 
 ## Not in this repository
