@@ -15,6 +15,7 @@ import {
 } from './mapData.js';
 import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './car.js';
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
+import { createLoadingScreen } from './loading.js';
 import { createPipeline } from './render.js';
 import { createSharpness } from './sharpness.js';
 import { closestOnLine } from './polyline.js';
@@ -31,7 +32,6 @@ const mmCtx = minimapCanvas.getContext('2d');
 
 const nextTargetEl = document.getElementById('next-target');
 const toastEl = document.getElementById('toast');
-const carLoadingEl = document.getElementById('car-loading');
 const engineBtn = document.getElementById('btn-engine');
 const viewBtn = document.getElementById('btn-view');
 const timeBtn = document.getElementById('btn-time');
@@ -402,6 +402,8 @@ function wrapTyreUvs(geometry, tyreIndex) {
 }
 
 let bmwReady = false;
+const loading = createLoadingScreen();
+const loadedShares = { car: 0, pictures: 0, surroundings: 0 };
 let bmwTailMat = null;
 let bmwWheelRadius = 0.32;
 const bmwSteerPivots = [];
@@ -450,7 +452,7 @@ class PackedOBJLoader extends OBJLoader {
 }
 
 function showCarProgress({ lengthComputable, loaded, total }) {
-  if (lengthComputable) carLoadingEl.textContent = `Loading the car… ${Math.floor((loaded / total) * 100)}%`;
+  if (lengthComputable) loadedShares.car = (loaded / total) * 0.9;
 }
 
 const objLoader = new PackedOBJLoader();
@@ -567,16 +569,16 @@ objLoader.load(
     playerAuto.updateWorldMatrix(true, true);
     playerAuto.attach(wheelRig);
     bmwReady = true;
-    carLoadingEl.remove();
-    streamSharpImages();
+    loadedShares.car = 1;
+    streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
     applyDriverView();
     showToast('1986 BMW M3 E30 ready — W/S drive, Space handbrake, Drag to orbit!');
   },
   showCarProgress,
   (err) => {
     console.warn('BMW E30 load fallback:', err);
-    carLoadingEl.remove();
-    streamSharpImages();
+    loadedShares.car = 1;
+    streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
     chassis.add(createAutoMesh());
   }
 );
@@ -1063,6 +1065,12 @@ const tmpAhead = new THREE.Vector3();
 const ARRIVAL_RANGE = 320;
 const ARRIVAL_BUDGET_MS = 30;
 const DRIVING_BUDGET_MS = 4;
+const LOADING_BUDGET_MS = 100;
+const VISIBLE_RANGE = 1300;
+function buildBudget() {
+  if (loading.isActive()) return LOADING_BUDGET_MS;
+  return stream.isReady(ARRIVAL_RANGE) ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
+}
 const TRAFFIC_REACH = 850;
 function keepAround(t, centre, reach) {
   const middle = THREE.MathUtils.clamp(centre, reach, 1 - reach);
@@ -1173,7 +1181,11 @@ function animate() {
   grass.uniforms.uCentre.value.set(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, state.mapView);
-  stream.update(state.x, state.z, state.mapView, stream.isReady(ARRIVAL_RANGE) ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS);
+  stream.update(state.x, state.z, state.mapView, buildBudget());
+  if (loading.isActive()) {
+    loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
+    loading.show(Object.values(loadedShares));
+  }
 
   if (false) beacons.forEach((b) => {
     if (!collected.has(b.lm.id)) {

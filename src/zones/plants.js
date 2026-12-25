@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { geo, heightAt, HOME, inPocket } from '../mapData.js';
 import { localFrame } from '../batch.js';
-import { closestOnLine, frames, resample } from '../polyline.js';
+import { closestOnLine, frames, insidePolygon, resample } from '../polyline.js';
 import { createRandom, hash } from '../shapes.js';
 import { SPECIES, TILE, tileKey } from '../tiles.js';
 import { createTexture } from './materials.js';
@@ -309,7 +309,7 @@ function laneHedges(key, colliders) {
       const reach = side * (lane.width / 2 + HEDGE_OFFSET + hash(z, x + side) * 0.7);
       return { x: x + rx * reach, z: z + rz * reach, scale: 0.6 + hash(x, z + side) * 0.5, species: 'shrub' };
     }))
-  )).filter(({ x, z }) => isOvergrown(x, z) && hash(x + 3, z) > 0.22 && Math.hypot(x - HOME.x, z - HOME.z) > 8.5
+  )).filter(({ x, z }) => isOvergrown(x, z) && !insidePolygon(x, z, geo.roadside.forecourt) && hash(x + 3, z) > 0.22 && Math.hypot(x - HOME.x, z - HOME.z) > 8.5
     && roadClearance(x, z) > 1.9 && !colliders.blocks(x, z, 0.5));
 }
 

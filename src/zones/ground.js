@@ -93,7 +93,7 @@ function buildWater(scene) {
   addMerged(scene, [...bodies, ...streams].map(drape), material);
 }
 
-function bladeTuft() {
+export function bladeTuft() {
   const positions = [];
   const heights = [];
   const random = createRandom(77);

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { segmentDistance } from './geometry.mjs';
+import { insidePolygon, segmentDistance } from './geometry.mjs';
 
 const read = (file) => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
-const { roads } = read('src/geo.json');
-const { houses, lanes } = read('references/ambattukavu-pocket.json');
-const buildings = ['-1_-1', '0_-1', '0_-2', '1_-1', '1_-2', '-1_-2'].flatMap((key) => read(`public/tiles/${key}.json`).buildings);
+const { roads, junction, roadPoles, roadside } = read('src/geo.json');
+const { field, houses, lanes, trees } = read('references/ambattukavu-pocket.json');
+const buildings = ['-1_-1', '0_-1', '0_-2', '1_-1', '1_-2', '-1_-2', '2_-1', '2_-2'].flatMap((key) => read(`public/tiles/${key}.json`).buildings);
 
 function edgePoints({ x, z, w, d, r }) {
   return [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, 0]].map(([i, k]) => {
@@ -38,4 +38,19 @@ test('every hand-placed lane is in the map and joins another road', () => {
       && road.points.slice(1).some((b, k) => segmentDistance(end, road.points[k], b).d < road.width / 2 + own.width / 2)));
     assert.ok(joins, `lane at ${lane[0]} joins nothing`);
   });
+});
+
+test('the Kunnathery junction keeps its field open and its stalls off the asphalt', () => {
+  const planted = ['1_-1', '1_-2', '2_-1', '2_-2'].flatMap((key) => read(`public/tiles/${key}.json`).trees).filter((tree) => insidePolygon(tree, field));
+  assert.equal(planted.length, trees.filter((tree) => insidePolygon(tree, field)).length);
+  ['kiosk', 'blueBox', 'stall', 'cart', 'plaque', 'bareTree'].forEach((name) => {
+    assert.ok(!insidePolygon(junction[name], junction.apron), `${name} stands on the asphalt`);
+  });
+});
+
+test('nothing beside the Kunnathery road blocks the driving lanes', () => {
+  const spots = [...roadPoles, ...roadside.parapets, roadside.stripedGuard, roadside.noticeBoard, roadside.metroJuice, roadside.machans, roadside.container, roadside.teaShopBoard, roadside.propertyBoard, roadside.van].map(({ at }) => at).concat(roadside.banner.posts);
+  spots.forEach((spot) => roads.forEach(({ points, width }) => points.slice(1).forEach((b, k) => {
+    assert.ok(segmentDistance(spot, points[k], b).d > width / 2 + 0.3, `${spot} stands on a lane`);
+  })));
 });

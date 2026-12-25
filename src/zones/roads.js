@@ -51,10 +51,11 @@ export function groundHeight(x, z, from) {
 
 const HIGHWAY_SURFACE = 0.08;
 const LANE_SURFACE = 0.06;
+const onPavedCorner = (x, z) => [geo.junction.apron, geo.junction.pavers].some((polygon) => insidePolygon(x, z, polygon));
 export function surfaceHeight(x, z) {
   return segments.near(x, z)
     .filter(({ a, b, halfWidth }) => closestOnSegment(x, z, a, b).distance < halfWidth)
-    .reduce((height, { owner }) => Math.max(height, owner === HIGHWAY ? HIGHWAY_SURFACE : LANE_SURFACE), 0);
+    .reduce((height, { owner }) => Math.max(height, owner === HIGHWAY ? HIGHWAY_SURFACE : LANE_SURFACE), onPavedCorner(x, z) ? LANE_SURFACE : 0);
 }
 
 const RAISED = 0.35;
@@ -120,7 +121,7 @@ function buildLanes(scene, materials) {
   ));
   addSpread(scene, verges, materials.verge);
 
-  const lines = LANES.filter((lane) => lane.width > 5 && !lane.pavers).flatMap((lane) => [-1, 1].flatMap((side) => {
+  const lines = LANES.filter((lane) => lane.width > 5 && !lane.pavers && !lane.unmarked).flatMap((lane) => [-1, 1].flatMap((side) => {
     const edge = offsetLine(lane.points, side * (lane.width / 2 - 0.22));
     return runsWhere(edge, ([x, z]) => roadClearance(x, z, lane) > 0.3).map((run) => sweep(run, strip(0.1, 0.075)));
   }));
@@ -209,7 +210,20 @@ const sortIntoTiles = (entries) => entries.reduce((byTile, entry) => {
   return byTile.set(key, [...(byTile.get(key) ?? []), entry]);
 }, new Map());
 
-const POLES_BY_TILE = sortIntoTiles(LANE_POLES.flatMap((poles) => poles.map((pole, i) => ({ ...pole, i, next: poles[i + 1] }))));
+export const ROAD_POLES = geo.roadPoles.map(({ at: [x, z], ...pole }) => ({ x, z, ...pole }));
+const REPLACED_REACH = 28;
+const LONGEST_SPAN = 45;
+const LONGEST_LINK = 75;
+const spanBetween = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const nearestRoadPole = (pole) => ROAD_POLES.reduce((a, b) => (spanBetween(b, pole) < spanBetween(a, pole) ? b : a));
+const isReplaced = (pole) => pole && spanBetween(pole, nearestRoadPole(pole)) < REPLACED_REACH;
+export const ROAD_POLE_LINKS = LANE_POLES.flatMap((poles) => (
+  poles.filter((pole, i) => !isReplaced(pole) && (isReplaced(poles[i - 1]) || isReplaced(poles[i + 1])))
+)).map((to) => ({ from: nearestRoadPole(to), to })).filter(({ from, to }) => spanBetween(from, to) < LONGEST_LINK);
+
+const POLES_BY_TILE = sortIntoTiles(LANE_POLES.flatMap((poles) => (
+  poles.map((pole, i) => ({ ...pole, i, next: isReplaced(poles[i + 1]) ? null : poles[i + 1] })).filter((pole) => !isReplaced(pole))
+)));
 
 const LANES_BY_TILE = sortIntoTiles(LANES.flatMap((lane) => {
   const pieces = [];
@@ -242,18 +256,21 @@ export function buildPowerLines(scene, { culler, materials, colliders }, key) {
       lamps.add(...withHeight(at(-side * 1.4, 0), 6.05), 0.5, 0.08, 0.2, yaw);
     }
     colliders.add({ x, z, hw: 0.14, hd: 0.16, r: yaw });
-    if (next && Math.hypot(next.x - x, next.z - z) < 45) wires.push(...spanWires({ x, z, yaw }, next));
+    if (next && spanBetween(next, { x, z }) < LONGEST_SPAN) wires.push(...spanWires({ x, z, yaw }, next));
   });
   [posts, fittings, lamps].forEach((batch) => batch.build(scene, culler));
-  if (wires.length === 0) return;
+  if (wires.length > 0) scene.add(wireMesh(wires));
+}
+
+export function wireMesh(wires) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
-  scene.add(new THREE.LineSegments(geometry, wireMaterial));
+  return new THREE.LineSegments(geometry, wireMaterial);
 }
 
 const WIRES = [[-0.7, 7.85, 0.5], [-0.25, 7.85, 0.55], [0.25, 7.85, 0.5], [0.7, 7.85, 0.55], [-0.4, 7.05, 0.8], [0.4, 7.05, 0.7], [0, 6.3, 0.95], [0.1, 6.0, 1.15]];
 
-function spanWires(from, to) {
+export function spanWires(from, to) {
   const [start, end] = [from, to].map(({ x, z }) => heightAt(x, z));
   return WIRES.flatMap(([across, height, sag]) => {
     const [ax, az] = localFrame(from.x, from.z, from.yaw)(across, 0);

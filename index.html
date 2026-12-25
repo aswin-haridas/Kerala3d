@@ -8,6 +8,11 @@
     <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj.gzip" crossorigin />
   </head>
   <body>
+    <div class="loading-screen" id="loading-screen">
+      <h1>Kerala 3D</h1>
+      <progress id="loading-bar" max="1" value="0" aria-label="Loading the game"></progress>
+      <p id="loading-note">Loading…</p>
+    </div>
     <canvas id="scene" aria-label="Interactive 3D recreation of Ambattukavu, Kochi"></canvas>
 
     <svg class="map-marker" id="map-marker" viewBox="-20 -20 40 40" role="img" aria-label="Your location" hidden>
@@ -15,7 +20,6 @@
       <path d="M0 -12 L9 10 L0 5 L-9 10 Z" />
     </svg>
 
-    <div class="toast car-loading show" id="car-loading">Loading the car…</div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <footer class="hud hud-bottom">

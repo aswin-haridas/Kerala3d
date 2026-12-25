@@ -9,7 +9,7 @@ import {
 } from './geometry.mjs';
 import { flyoverHeight } from '../src/elevation.js';
 import { insidePolygon as isInside, offsetLine } from '../src/polyline.js';
-import { tileCentre, TILE, tileKey, tileNeighbours } from '../src/tiles.js';
+import { SPECIES, tileCentre, TILE, tileKey, tileNeighbours } from '../src/tiles.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const at = (p) => path.join(ROOT, p);
@@ -247,7 +247,8 @@ const roads = [...osmRoads, ...lanes];
 const pocket = readJson('references/ambattukavu-pocket.json');
 const passes = (line, p, reach) => line.slice(1).some((b, i) => segmentDistance(p, line[i], b).d < reach);
 const pocketLanes = pocket.lanes.map((points) => ({ name: '', width: 3.4, pavers: false, points }));
-const correctedRoads = [...roads.filter((road) => !lanes.includes(road) || !pocket.wrongLanes.some((p) => passes(road.points, p, 3))), ...pocketLanes];
+const correctedRoads = [...roads.filter((road) => !pocket.wrongLanes.some((p) => passes(road.points, p, 3))), ...pocketLanes]
+  .map((road) => (pocket.unmarkedRoads.includes(road.name) ? { ...road, unmarked: true } : road));
 const homeRoads = roads.filter((r) => r.points.some((p) => inWorld(p, 160)));
 
 const quadPx = (...corners) => corners.map(pxToWorld);
@@ -587,7 +588,15 @@ function homeLand() {
   correctedRoads.filter((road) => road.points.some((p) => inWorld(p, 160))).forEach((road) => stampLines(lanePx, [road.points], Math.round((road.width / 2 + 1.3) / METERS_PER_PX)));
   stampPolygon(lanePx, walledYard.outline);
   stampLines(lanePx, [highwayEast, highwayWest], 12);
-  return (i) => (lanePx[i] ? LAND.paved : landClass(i, waterPx));
+  const fieldPx = new Uint8Array(W * H);
+  stampPolygon(fieldPx, pocket.field);
+  const fieldRoadPx = new Uint8Array(W * H);
+  correctedRoads.filter((road) => road.points.some((p) => insidePolygon(p, pocket.field))).forEach((road) => stampLines(fieldRoadPx, [road.points], Math.round(road.width / 2 / METERS_PER_PX)));
+  [pocket.junction.apron, pocket.junction.pavers].forEach((polygon) => stampPolygon(fieldRoadPx, polygon));
+  return (i) => {
+    if (fieldPx[i]) return fieldRoadPx[i] ? LAND.paved : LAND.paddy;
+    return lanePx[i] ? LAND.paved : landClass(i, waterPx);
+  };
 }
 const homeLandAt = homeLand();
 
@@ -635,7 +644,7 @@ const geo = {
   highwayEast: roundLine(highwayEast), highwayWest: roundLine(highwayWest),
   metroMain: roundLine(simplify(metroMain, 0.3)), metroBranch: roundLine(simplify(metroBranch, 0.2)),
   railTracks: railTracks.map(roundLine), railSidings: railSidings.map(roundLine), platforms,
-  yardTracks: yardTracks.map(roundLine), yard: roundLine(walledYard.outline), yardWall: roundLine(walledYard.wall), pocket: pocket.outline,
+  yardTracks: yardTracks.map(roundLine), yard: roundLine(walledYard.outline), yardWall: roundLine(walledYard.wall), pocket: pocket.outline, junction: pocket.junction, field: pocket.field, roadPoles: pocket.roadPoles, roadside: pocket.roadside,
   pylons: roundLine(powerLine),
   roads: raiseRoads(correctedRoads).map((r) => ({ ...r, points: roundLine(r.points) })),
   water: water.map(roundLine), streams: streams.map(roundLine),
@@ -666,7 +675,8 @@ function roadsideTrees() {
   }
   return planted;
 }
-[...homeTrees.filter((tree) => !inPocketBuilding(tree)), ...roadsideTrees(), ...corridor.trees].forEach((tree) => contents.get(tileKey(tree[0], tree[1]))?.trees.push(tree));
+const pocketTrees = pocket.trees.map(([x, z, size, name]) => [x, z, size, SPECIES.indexOf(name)]);
+[...homeTrees.filter((tree) => !inPocketBuilding(tree) && !insidePolygon(tree, pocket.field)), ...pocketTrees, ...roadsideTrees(), ...corridor.trees].forEach((tree) => contents.get(tileKey(tree[0], tree[1]))?.trees.push(tree));
 fs.rmSync(at('public/tiles'), { recursive: true, force: true });
 fs.mkdirSync(at('public/tiles'), { recursive: true });
 contents.forEach((content, key) => fs.writeFileSync(at(`public/tiles/${key}.json`), JSON.stringify(content)));

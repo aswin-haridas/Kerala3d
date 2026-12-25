@@ -181,11 +181,54 @@ body {
   transform: translateX(-50%) translateY(0);
 }
 
-.car-loading {
-  top: auto;
-  bottom: 30%;
-  font-size: 15px;
-  padding: 10px 20px;
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: #0d161c;
+  transition: opacity 0.5s ease;
+  z-index: 40;
+}
+
+.loading-screen.done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loading-screen h1 {
+  font-size: 32px;
+  letter-spacing: -0.02em;
+}
+
+.loading-screen progress {
+  appearance: none;
+  width: min(280px, 70vw);
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.loading-screen progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.loading-screen progress::-webkit-progress-value {
+  background: var(--metro-cyan);
+}
+
+.loading-screen progress::-moz-progress-bar {
+  background: var(--metro-cyan);
+}
+
+.loading-screen p {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .overlay {

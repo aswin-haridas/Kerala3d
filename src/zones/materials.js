@@ -269,6 +269,7 @@ export function createMaterials() {
     tile: new THREE.MeshStandardMaterial({ map: photoColor('rooftile'), normalMap: photoBumps('rooftile'), color: new THREE.Color(2.3, 3, 4), roughness: 0.86, side: THREE.DoubleSide }),
     sheet: new THREE.MeshStandardMaterial({ map: sheet, bumpMap: sheet, bumpScale: 2, roughness: 0.5, metalness: 0.25, side: THREE.DoubleSide }),
     asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
+    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
     paver: shadeByWorld(new THREE.MeshStandardMaterial({ map: pavers, bumpMap: pavers, bumpScale: 2, roughness: 0.92, ...layered(2) }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
     dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite' }),
     verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite' }),

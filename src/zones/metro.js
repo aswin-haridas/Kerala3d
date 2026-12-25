@@ -391,6 +391,7 @@ function addYardLights(scene, culler, materials) {
   const lamps = createBatch(boxGeometry, materials.lampGlow);
   for (let i = 0; i < geo.yard.length; i += 3) {
     const [x, z] = geo.yard[i];
+    if (roadClearance(x, z) < 1) continue;
     masts.add(x, 8, z, 0.3, 16, 0.3, 0, 0xb7bcc0);
     lamps.add(x, 16, z, 1.8, 0.5, 0.5, i);
   }

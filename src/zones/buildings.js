@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { heightAt, HIGHWAY, HOME, inPocket } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, HOME, inPocket } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid } from '../grid.js';
-import { closestOnLine, frames, resample } from '../polyline.js';
+import { closestOnLine, frames, insidePolygon, resample } from '../polyline.js';
 import { addMerged, hash } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
 import { buildHeroHouse } from './heroHouse.js';
@@ -372,9 +372,9 @@ function addWarehouse(shed, kit) {
 function addTinShop(shop, kit) {
   const put = placer(kit.batches, shop);
   const { width, depth } = shop;
-  const [blue, faded, rust] = [0x2c4a78, 0x9db0c4, 0xa8452f];
-  put('steel', 0, 1.5, 0, width, 3, depth, blue);
-  put('steel', 0, 4.3, 0, width - 0.6, 2.6, depth - 0.6, faded);
+  const [lower, upper, rust] = [shop.paint ?? 0x2c4a78, shop.paint ? 0x8d2f28 : 0x9db0c4, 0xa8452f];
+  put('steel', 0, 1.5, 0, width, 3, depth, lower);
+  put('steel', 0, 4.3, 0, width - 0.6, 2.6, depth - 0.6, upper);
   const posts = Math.round(width / 1.2);
   for (let i = 0; i <= posts; i++) put('steel', (i / posts - 0.5) * width, 1.5, depth / 2 + 0.03, 0.06, 3, 0.06, 0x223a5e);
   [0.4, 1.1].forEach((out, i) => put('steel', 0, 3.2 - i * 0.28, depth / 2 + out, width + 0.8, 0.07, 0.86, rust));
@@ -518,7 +518,7 @@ function* buildCompoundWalls(houses, kit, colliders, key) {
       const offset = side * (lane.width / 2 + 0.95);
       const px = x + rx * offset;
       const pz = z + rz * offset;
-      if (Math.hypot(px - HOME.x, pz - HOME.z) < 8.5 || crowdsRoad(px, pz, yaw, lane) || colliders.blocks(px, pz, 0.6)) return;
+      if (Math.hypot(px - HOME.x, pz - HOME.z) < 8.5 || crowdsRoad(px, pz, yaw, lane) || insidePolygon(px, pz, geo.roadside.forecourt) || colliders.blocks(px, pz, 0.6)) return;
       const owner = houseBehind(px, pz, rx * side, rz * side);
       const house = owner ?? openPlot(px, pz);
       if (!house || (isShop(house) && Math.hypot(house.x - px, house.z - pz) < 14)) return;

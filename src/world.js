@@ -5,10 +5,12 @@ import { geo, HIGHWAY, HOME_ROAD } from './mapData.js';
 import { createTileStream } from './streaming.js';
 import { TILE, tileCentre, tileNeighbours } from './tiles.js';
 import { buildGround } from './zones/ground.js';
+import { buildJunction } from './zones/junction.js';
 import { createMaterials } from './zones/materials.js';
 import { buildMetro } from './zones/metro.js';
 import { createSpecies } from './zones/plants.js';
 import { buildPylons } from './zones/pylons.js';
+import { buildRoadside } from './zones/roadside.js';
 import { buildRoads } from './zones/roads.js';
 import { buildTraffic } from './zones/vehicles.js';
 
@@ -39,6 +41,8 @@ export function buildAmbattukavuWorld(scene) {
   buildGround(scene, context);
   buildRoads(scene, context);
   buildPylons(scene, context);
+  buildJunction(scene, context);
+  buildRoadside(scene, context);
   const curves = buildMetro(scene, context);
   buildTraffic(scene, animatables.traffic, {
     ...HIGHWAY,
