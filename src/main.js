@@ -10,6 +10,7 @@ import {
   SPAWN,
   BOUNDS,
   HIGHWAY,
+  heightAt,
   landmark,
   neighbourhoodAt,
 } from './mapData.js';
@@ -57,6 +58,7 @@ const sunDirVec = new THREE.Vector3();
 const SHADOW_HALF = 105;
 const SHADOW_MAP_SIZE = 4096;
 const SUN_DISTANCE = 220;
+const SHADOW_HEIGHT_STEP = 8;
 const SHADOW_TEXEL_WORLD = (SHADOW_HALF * 2) / SHADOW_MAP_SIZE;
 const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.85);
 sunLight.position.set(42, 68, 28);
@@ -160,7 +162,7 @@ const AREA_LIGHTS = [
 ].map((spec) => {
   const light = new THREE.PointLight(spec.color, 0, spec.dist, 1.7);
   const { x, z } = landmark(spec.id);
-  light.position.set(x, spec.y, z);
+  light.position.set(x, heightAt(x, z) + spec.y, z);
   scene.add(light);
   return { light, base: spec.base };
 });
@@ -236,7 +238,7 @@ STREETVIEW_NODES.forEach((n) => {
     new THREE.MeshBasicMaterial({ map: chevronTex, transparent: true, opacity: 0.82, depthWrite: false })
   );
   m.rotation.x = -Math.PI / 2;
-  m.position.set(n.x, 0.21, n.z);
+  m.position.set(n.x, heightAt(n.x, n.z) + 0.21, n.z);
   m.userData = { targetX: n.x, targetZ: n.z };
   scene.add(m);
   nodeMeshes.push(m);
@@ -245,7 +247,7 @@ STREETVIEW_NODES.forEach((n) => {
 const collected = new Set();
 const beacons = LANDMARKS.map((lm) => {
   const group = new THREE.Group();
-  group.position.set(lm.x, 0, lm.z);
+  group.position.set(lm.x, heightAt(lm.x, lm.z), lm.z);
 
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(2.6, 0.22, 12, 32),
@@ -945,29 +947,35 @@ function canOccupy(nx, nz, radius = 0.35) {
   return !colliders.blocks(nx, nz, radius);
 }
 
-const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, slope: 0, surface: 0 });
+const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, bank: 0, surface: 0 });
 
 function putCar(x, z, heading) {
   placeCar(car, x, z, heading);
   car.ground = groundHeight(x, z, Infinity);
-  Object.assign(car, { y: car.ground, stepLeft: 0 });
+  Object.assign(car, { y: car.ground, stepLeft: 0, bank: 0 });
   car.surface = surfaceHeight(x, z);
 }
 const movingObstacles = animatables.traffic.map((v) => v.box);
 const chaseTarget = new THREE.Vector3();
 const AXLE_REACH = 1.3;
-const STEEPEST_RISE = 0.65;
+const TRACK_REACH = 0.7;
+const STEEPEST_GRADE = 0.25;
 
 const damp = THREE.MathUtils.damp;
 
+function tiltAlong(heading, reach) {
+  const [dx, dz] = [Math.sin(heading) * reach, Math.cos(heading) * reach];
+  const rise = groundHeight(car.x + dx, car.z + dz, car.ground) - groundHeight(car.x - dx, car.z - dz, car.ground);
+  return Math.abs(rise) < reach * 2 * STEEPEST_GRADE ? Math.atan2(rise, reach * 2) : 0;
+}
+
 function poseCar(handbrake, dt) {
   rideOver(car, groundHeight(car.x, car.z, car.ground), dt);
-  const [reachX, reachZ] = [Math.sin(car.heading) * AXLE_REACH, Math.cos(car.heading) * AXLE_REACH];
-  const rise = groundHeight(car.x + reachX, car.z + reachZ, car.ground) - groundHeight(car.x - reachX, car.z - reachZ, car.ground);
-  car.slope = damp(car.slope, Math.abs(rise) < STEEPEST_RISE ? Math.atan2(rise, AXLE_REACH * 2) : 0, 12, dt);
+  car.slope = damp(car.slope, tiltAlong(car.heading, AXLE_REACH), 12, dt);
+  car.bank = damp(car.bank, tiltAlong(car.heading + Math.PI / 2, TRACK_REACH), 12, dt);
   car.surface = damp(car.surface, surfaceHeight(car.x, car.z), 14, dt);
   playerAuto.position.set(car.x, car.y + car.surface, car.z);
-  playerAuto.rotation.set(-car.slope, car.heading, 0, 'YXZ');
+  playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
   const spin = (car.speed * dt) / bmwWheelRadius;
   bmwFrontWheels.forEach((wheel) => { wheel.rotation.x += spin; });
@@ -1038,7 +1046,7 @@ const MAP_MARKER_INSET = 28;
 const markerPoint = new THREE.Vector3();
 
 function toScreen(x, z) {
-  markerPoint.set(x, 0, z).project(camera);
+  markerPoint.set(x, heightAt(x, z), z).project(camera);
   return [((markerPoint.x + 1) / 2) * window.innerWidth, ((1 - markerPoint.y) / 2) * window.innerHeight];
 }
 
@@ -1205,10 +1213,11 @@ function animate() {
 
   const snapX = Math.round(state.x / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
   const snapZ = Math.round(state.z / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
-  sunLight.target.position.set(snapX, 0, snapZ);
+  const snapY = Math.round(heightAt(state.x, state.z) / SHADOW_HEIGHT_STEP) * SHADOW_HEIGHT_STEP;
+  sunLight.target.position.set(snapX, snapY, snapZ);
   sunLight.position.set(
     snapX + sunDirVec.x * SUN_DISTANCE,
-    sunDirVec.y * SUN_DISTANCE,
+    snapY + sunDirVec.y * SUN_DISTANCE,
     snapZ + sunDirVec.z * SUN_DISTANCE
   );
 
@@ -1256,8 +1265,10 @@ function animate() {
     const wx = tmpPt.x + rightX * off;
     const wz = tmpPt.z + rightZ * off;
 
-    v.mesh.position.set(wx, tmpPt.y || 0, wz);
-    v.mesh.rotation.set(-climb, Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir), 0, 'YXZ');
+    const [aheadX, aheadZ] = [tmpTan.x * v.dir * AXLE_REACH, tmpTan.z * v.dir * AXLE_REACH];
+    const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
+    v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
+    v.mesh.rotation.set(-climb - hill, Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir), 0, 'YXZ');
     v.box.r = v.mesh.rotation.y;
     if (v.box) {
       v.box.x = wx;

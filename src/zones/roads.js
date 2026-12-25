@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { geo, HIGHWAY } from '../mapData.js';
+import { geo, heightAt, HIGHWAY } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid, overlapsBox } from '../grid.js';
 import { tileKey } from '../tiles.js';
@@ -44,7 +44,10 @@ export function roadClearance(x, z, ignored) {
 }
 
 const HIGHEST_STEP = 0.7;
-export const groundHeight = (x, z, from) => roadHeight(x, z, segments.near(x, z), from + HIGHEST_STEP);
+export function groundHeight(x, z, from) {
+  const land = heightAt(x, z);
+  return land + roadHeight(x, z, segments.near(x, z), from - land + HIGHEST_STEP);
+}
 
 const HIGHWAY_SURFACE = 0.08;
 const LANE_SURFACE = 0.06;
@@ -251,10 +254,11 @@ export function buildPowerLines(scene, { culler, materials, colliders }, key) {
 const WIRES = [[-0.7, 7.85, 0.5], [-0.25, 7.85, 0.55], [0.25, 7.85, 0.5], [0.7, 7.85, 0.55], [-0.4, 7.05, 0.8], [0.4, 7.05, 0.7], [0, 6.3, 0.95], [0.1, 6.0, 1.15]];
 
 function spanWires(from, to) {
+  const [start, end] = [from, to].map(({ x, z }) => heightAt(x, z));
   return WIRES.flatMap(([across, height, sag]) => {
     const [ax, az] = localFrame(from.x, from.z, from.yaw)(across, 0);
     const [bx, bz] = localFrame(to.x, to.z, to.yaw)(across, 0);
-    const point = (t) => [ax + (bx - ax) * t, height - Math.sin(t * Math.PI) * sag, az + (bz - az) * t];
+    const point = (t) => [ax + (bx - ax) * t, start + (end - start) * t + height - Math.sin(t * Math.PI) * sag, az + (bz - az) * t];
     return Array.from({ length: 8 }, (_, i) => [...point(i / 8), ...point((i + 1) / 8)]).flat();
   });
 }
@@ -281,7 +285,7 @@ export function buildCulverts(scene, { culler, materials, colliders }, key) {
         const px = x + rx * side * (lane.width / 2 + 0.4);
         const pz = z + rz * side * (lane.width / 2 + 0.4);
         if (roadClearance(px, pz, lane) < 0.3) return;
-        parapets.add(px, 0.45, pz, 0.28, 0.9, 11, yaw, 0xd8d4c8);
+        parapets.add(px, -0.05, pz, 0.28, 1.9, 11, yaw, 0xd8d4c8);
         colliders.add({ x: px, z: pz, hw: 0.14, hd: 5.5, r: yaw });
       });
     });
