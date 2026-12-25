@@ -7,7 +7,7 @@ const GRASS_TILE = 90;
 const GRASS_COUNT = 34000;
 
 function loadLandcover() {
-  const texture = new THREE.TextureLoader().load('/textures/landcover.jpg');
+  const texture = new THREE.TextureLoader().load('textures/landcover.jpg');
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;

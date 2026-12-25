@@ -2,7 +2,15 @@
 
 A 3D drive through Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Walk around or drive along NH 544, under the Kochi Metro line. The map loads in grid squares around you as you move.
 
+**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
+
+![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
+
+**Want to help build Kerala in 3D?** Read [how to contribute](CONTRIBUTING.md). Local knowledge counts as much as code.
+
 ## Run it
+
+You need [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io).
 
 ```bash
 pnpm install
@@ -29,7 +37,9 @@ pnpm dev
 
 Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
 
-## Credits
+## Licence and credits
+
+The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json` and `public/tiles/`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.

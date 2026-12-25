@@ -289,7 +289,7 @@ scene.add(playerAuto);
 
 function createBmwMaterials() {
   const texLoader = new THREE.TextureLoader();
-  const base = '/models/bmw-e30/textures/';
+  const base = 'models/bmw-e30/textures/';
   const plateTex = texLoader.load(base + 'license_albedo.png');
   plateTex.colorSpace = THREE.SRGBColorSpace;
   const plateBump = texLoader.load(base + 'license_bump.png');
@@ -449,7 +449,7 @@ class SolidOBJLoader extends OBJLoader {
 
 const objLoader = new SolidOBJLoader();
 objLoader.load(
-  '/models/bmw-e30/m3-e30.obj',
+  'models/bmw-e30/m3-e30.obj',
   (obj) => {
     if (!obj.children.length) throw new Error('The BMW model file is missing');
     const mats = createBmwMaterials();
@@ -603,7 +603,7 @@ function getAudioCtx() {
 }
 
 const engine = createEngine();
-const starterRecording = fetch('/sounds/bmw-start.mp3').then((response) => response.arrayBuffer());
+const starterRecording = fetch('sounds/bmw-start.mp3').then((response) => response.arrayBuffer());
 let engineSound = null;
 let starterTime = 0;
 let crashQuietTime = 0;
@@ -996,7 +996,7 @@ function isCarBlocking(v, tanX, tanZ) {
 }
 
 const mapImage = new Image();
-mapImage.src = '/textures/minimap.jpg';
+mapImage.src = 'textures/minimap.jpg';
 const MINIMAP_METERS = 190;
 const MINIMAP_EDGE_INSET = 16;
 

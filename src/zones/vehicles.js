@@ -307,7 +307,7 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
 }
 
 function upgradeAutos(autos) {
-  new GLTFLoader().load('/models/tuktuk/indian-auto-rickshaw.glb', ({ scene: model }) => {
+  new GLTFLoader().load('models/tuktuk/indian-auto-rickshaw.glb', ({ scene: model }) => {
     const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
     model.scale.setScalar(2.65 / Math.max(size.x, size.z));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;

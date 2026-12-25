@@ -820,7 +820,7 @@ let _svLoader = null;
 
 export function loadStreetViewTexture(filename, { repeatX = 1, repeatY = 1, srgb = true, clamp = false } = {}) {
   if (!_svLoader) _svLoader = new THREE.TextureLoader();
-  const tex = _svLoader.load(`/textures/streetview/${filename}`);
+  const tex = _svLoader.load(`textures/streetview/${filename}`);
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const wrap = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;

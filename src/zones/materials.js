@@ -74,7 +74,7 @@ const loaded = new Map();
 
 function loadPhoto(file, colorSpace) {
   if (!loaded.has(file)) {
-    const texture = loader.load(`/textures/surfaces/${file}.jpg`);
+    const texture = loader.load(`textures/surfaces/${file}.jpg`);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = colorSpace;
