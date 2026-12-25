@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt, HOME } from '../mapData.js';
+import { geo, heightAt, HOME, inPocket } from '../mapData.js';
 import { localFrame } from '../batch.js';
+import { closestOnLine, frames, resample } from '../polyline.js';
 import { createRandom, hash } from '../shapes.js';
 import { SPECIES, TILE, tileKey } from '../tiles.js';
 import { createTexture } from './materials.js';
-import { roadClearance } from './roads.js';
+import { lanesInTile, roadClearance } from './roads.js';
 
 const CHUNK = TILE / 3;
 const NEAR = 150;
@@ -57,6 +58,7 @@ function paintVertices(geometry, color) {
 
 const SHADE_LOBES = [[0, 7.6, 0, 2.9], [1.9, 6.6, 0.7, 2.2], [-1.7, 6.9, 1, 2.3], [0.3, 6.4, -1.9, 2.2], [-0.6, 5.6, 1.9, 1.7]];
 const JACKFRUIT_LOBES = [[0, 9.6, 0, 1.7], [0.5, 8, 0.4, 2.1], [-0.6, 6.6, -0.3, 2.3], [0.5, 5.2, 0.6, 2.1], [-0.3, 4.3, -0.7, 1.7]];
+const SHRUB_LOBES = [[0, 1.5, 0, 1.05], [0.75, 0.9, 0.3, 0.85], [-0.7, 0.85, -0.3, 0.9]];
 const MANGO_LOBES = [[0, 5.6, 0, 2.8], [2.4, 4.7, 0.6, 2.2], [-2.3, 4.8, 0.9, 2.2], [0.5, 4.6, -2.4, 2.2], [-0.4, 4.4, 2.5, 2.1]];
 
 function canopyGeometry(lobes, cardsPerLobe) {
@@ -221,6 +223,12 @@ export function createSpecies(uTime) {
       farTint: 0.5,
       farSpread: [1, 1],
     },
+    shrub: {
+      near: [[canopyGeometry(SHRUB_LOBES, 9), canopy, true]],
+      far: [],
+      tints: [0x7f9a4a, 0x6c8a3e, 0x92a654, 0x5f7c38, 0x88934a],
+      farTint: 1,
+    },
     banana: {
       near: [[bananaLeaves(), banana, true], [bananaStem, new THREE.MeshStandardMaterial({ color: 0x7f8a4a, roughness: 0.9 }), false]],
       far: [],
@@ -292,6 +300,19 @@ function bananaClumps(buildings, colliders) {
   }).filter(({ x, z }) => roadClearance(x, z) > 0.8 && !colliders.blocks(x, z, 0.4));
 }
 
+const isOvergrown = (x, z) => inPocket(x, z) || closestOnLine(x, z, geo.yardWall).distance < 14;
+const HEDGE_STEP = 2.2;
+const HEDGE_OFFSET = 2.4;
+function laneHedges(key, colliders) {
+  return lanesInTile(key).filter(({ lane }) => lane.width < 5.7).flatMap(({ lane, points }) => (
+    frames(resample(points, HEDGE_STEP)).flatMap(({ x, z, rx, rz }) => [-1, 1].map((side) => {
+      const reach = side * (lane.width / 2 + HEDGE_OFFSET + hash(z, x + side) * 0.7);
+      return { x: x + rx * reach, z: z + rz * reach, scale: 0.6 + hash(x, z + side) * 0.5, species: 'shrub' };
+    }))
+  )).filter(({ x, z }) => isOvergrown(x, z) && hash(x + 3, z) > 0.22 && Math.hypot(x - HOME.x, z - HOME.z) > 8.5
+    && roadClearance(x, z) > 1.9 && !colliders.blocks(x, z, 0.5));
+}
+
 function homeGarden() {
   const at = localFrame(HOME.x, HOME.z, HOME.yaw);
   return [[6.9, -7], [7.4, -9], [6.8, -11.5], [7.6, -13.5]].map(([across, along], i) => {
@@ -315,6 +336,6 @@ export function* buildNearPlants(scene, context, { key, trees, buildings }) {
   const rooted = trees.map(toPlant).filter((plant) => clearOfRoads(plant) && !colliders.blocks(plant.x, plant.z, TRUNK_ROOM[plant.species]));
   const garden = tileKey(HOME.x, HOME.z) === key ? homeGarden() : [];
   yield;
-  yield* buildLevel(scene, context, [...rooted, ...bananaClumps(buildings, colliders), ...garden], 'near');
+  yield* buildLevel(scene, context, [...rooted, ...bananaClumps(buildings, colliders), ...laneHedges(key, colliders), ...garden], 'near');
   rooted.forEach(({ x, z }) => colliders.add({ x, z, hw: 0.22, hd: 0.22 }));
 }

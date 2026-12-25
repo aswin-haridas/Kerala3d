@@ -1,7 +1,7 @@
 import survey from './elevation.json' with { type: 'json' };
 import geo from './geo.json' with { type: 'json' };
 import { flyoverHeight } from './elevation.js';
-import { closestOnLine, resample, smooth } from './polyline.js';
+import { closestOnLine, insidePolygon, resample, smooth } from './polyline.js';
 import { createTerrain } from './terrain.js';
 
 export { geo };
@@ -78,6 +78,7 @@ const homeRoad = geo.roads.find((road) => road.name === 'Ambattukavu-Kunnathery 
 const homeGate = closestOnLine(landmark('home-pocket').x, landmark('home-pocket').z, homeRoad.points);
 export const HOME = { x: homeGate.x, z: homeGate.z, yaw: homeGate.yaw + Math.PI / 2, roadWidth: homeRoad.width };
 export const HOME_ROAD = homeRoad;
+export const inPocket = (x, z) => insidePolygon(x, z, geo.pocket);
 
 export const SPAWN = { x: homeGate.x + 9, z: homeGate.z + 0.6, yaw: Math.PI / 2 };
 

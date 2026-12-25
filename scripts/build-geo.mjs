@@ -8,6 +8,7 @@ import {
   densify, H, insidePolygon, joinLines, longest, METERS_PER_PX, midline, orientedBox, pxToWorld, round, segmentDistance, simplify, toWorld, W, worldToPx,
 } from './geometry.mjs';
 import { flyoverHeight } from '../src/elevation.js';
+import { insidePolygon as isInside, offsetLine } from '../src/polyline.js';
 import { tileCentre, TILE, tileKey, tileNeighbours } from '../src/tiles.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -243,6 +244,10 @@ const lanes = unmappedLanes()
   .filter(({ line, points }) => points.length > line.length)
   .map(({ points }) => ({ name: '', width: 3.4, pavers: false, points }));
 const roads = [...osmRoads, ...lanes];
+const pocket = readJson('references/ambattukavu-pocket.json');
+const passes = (line, p, reach) => line.slice(1).some((b, i) => segmentDistance(p, line[i], b).d < reach);
+const pocketLanes = pocket.lanes.map((points) => ({ name: '', width: 3.4, pavers: false, points }));
+const correctedRoads = [...roads.filter((road) => !lanes.includes(road) || !pocket.wrongLanes.some((p) => passes(road.points, p, 3))), ...pocketLanes];
 const homeRoads = roads.filter((r) => r.points.some((p) => inWorld(p, 160)));
 
 const quadPx = (...corners) => corners.map(pxToWorld);
@@ -261,6 +266,14 @@ const SOLAR_FARMS = [
 ];
 
 const yard = byId(400400209);
+const YARD_WALL_OFFSET = -5;
+function yardBehindWall() {
+  const wall = offsetLine(pocket.serviceRoad, YARD_WALL_OFFSET);
+  const isReplaced = ([x, z]) => x > pocket.serviceRoad.at(-1)[0] && passes(pocket.serviceRoad, [x, z], 40);
+  const start = yard.findIndex(isReplaced);
+  return { wall, outline: [...yard.slice(0, start), ...wall, ...yard.slice(start).filter((p) => !isReplaced(p))] };
+}
+const walledYard = yardBehindWall();
 const water = ways
   .filter((w) => w.tags.natural === 'water' && w.pts.length > 3 && w.pts.some(inTiles))
   .map((w) => simplify(w.pts, 0.5));
@@ -317,9 +330,9 @@ const openLotPx = new Uint8Array(W * H);
 OPEN_LOTS.forEach((lot) => stampPolygon(openLotPx, lot));
 openLotPx.forEach((v, i) => { if (v) roofPx[i] = 0; });
 
+const segmentsOf = ({ points, half }) => points.slice(1).map((b, i) => ({ a: points[i], b, half }));
 const roadSegments = [...homeRoads.map((r) => ({ points: r.points, half: r.width / 2 })),
-  { points: highwayEast, half: 7 }, { points: highwayWest, half: 7 }]
-  .flatMap(({ points, half }) => points.slice(1).map((b, i) => ({ a: points[i], b, half })));
+  { points: highwayEast, half: 7 }, { points: highwayWest, half: 7 }].flatMap(segmentsOf);
 
 function nearestRoad(p) {
   let best = { gap: Infinity, angle: 0 };
@@ -571,8 +584,8 @@ function homeLand() {
   const waterPx = new Uint8Array(W * H);
   water.forEach((poly) => stampPolygon(waterPx, poly));
   const lanePx = new Uint8Array(W * H);
-  homeRoads.forEach((road) => stampLines(lanePx, [road.points], Math.round((road.width / 2 + 1.3) / METERS_PER_PX)));
-  stampPolygon(lanePx, yard);
+  correctedRoads.filter((road) => road.points.some((p) => inWorld(p, 160))).forEach((road) => stampLines(lanePx, [road.points], Math.round((road.width / 2 + 1.3) / METERS_PER_PX)));
+  stampPolygon(lanePx, walledYard.outline);
   stampLines(lanePx, [highwayEast, highwayWest], 12);
   return (i) => (lanePx[i] ? LAND.paved : landClass(i, waterPx));
 }
@@ -588,13 +601,33 @@ const corridor = createCorridor({
   },
   describeUse,
 });
-corridor.writeImages(execFileSync, at);
+
+function addPocketBuildings() {
+  roadSegments.push(...pocketLanes.flatMap(({ points, width }) => segmentsOf({ points, half: width / 2 })));
+  const place = ([x, z, w, d], extra) => {
+    const box = { x, z, w, d, r: nearestRoad([x, z]).angle };
+    claim(box);
+    return finishBuilding({ ...describe(box), ...extra });
+  };
+  const nearest = ([x, z]) => buildings.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
+  const landmarks = pocket.landmarks.flatMap(({ near, at: spot, ...look }) => {
+    if (spot) return [place(spot, look)];
+    Object.assign(nearest(near), look);
+    return [];
+  });
+  const added = [...pocket.houses.map(([x, z, w, d, roof]) => place([x, z, w, d], { roof })), ...landmarks];
+  buildings.push(...added);
+  return added;
+}
+const pocketBuildings = addPocketBuildings();
+corridor.writeImages(execFileSync, at, correctedRoads);
 
 const roundLine = (line) => line.map((p) => p.map((v) => round(v)));
 const platforms = ways
   .filter((w) => w.tags.railway === 'platform' && w.pts.every(inTiles))
   .map((w) => orientedBox(w.pts))
   .map(({ x, z, w, d, r }) => ({ x: round(x), z: round(z), w: round(w), d: round(d), r: round(r, 3) }));
+const powerLine = ways.find((w) => w.tags.power === 'line').pts.filter(inTiles);
 const LANE_BLOCKING_AREA = 180;
 const geo = {
   width: round(W * METERS_PER_PX), depth: round(H * METERS_PER_PX), bounds: corridor.bounds,
@@ -602,8 +635,9 @@ const geo = {
   highwayEast: roundLine(highwayEast), highwayWest: roundLine(highwayWest),
   metroMain: roundLine(simplify(metroMain, 0.3)), metroBranch: roundLine(simplify(metroBranch, 0.2)),
   railTracks: railTracks.map(roundLine), railSidings: railSidings.map(roundLine), platforms,
-  yardTracks: yardTracks.map(roundLine), yard: roundLine(yard),
-  roads: raiseRoads(roads).map((r) => ({ ...r, points: roundLine(r.points) })),
+  yardTracks: yardTracks.map(roundLine), yard: roundLine(walledYard.outline), yardWall: roundLine(walledYard.wall), pocket: pocket.outline,
+  pylons: roundLine(powerLine),
+  roads: raiseRoads(correctedRoads).map((r) => ({ ...r, points: roundLine(r.points) })),
   water: water.map(roundLine), streams: streams.map(roundLine),
   sheds: SHEDS.map(({ quad, ...s }) => {
     const { x, z, w, d, r } = orientedBox([...quad, quad[0]]);
@@ -615,15 +649,30 @@ const geo = {
 fs.writeFileSync(at('src/geo.json'), JSON.stringify(geo));
 
 const contents = new Map([...tiles].map((key) => [key, { buildings: [], trees: [] }]));
-[...buildings, ...corridor.buildings].forEach((b) => contents.get(tileKey(b.x, b.z))?.buildings.push(b));
+const PYLON_ROOM = 9;
+const clearOfPylons = (b) => !powerLine.some(([x, z]) => Math.hypot(b.x - x, b.z - z) < PYLON_ROOM);
+[...buildings, ...corridor.buildings].filter(clearOfPylons).forEach((b) => contents.get(tileKey(b.x, b.z))?.buildings.push(b));
 const homeTrees = trees.map(([x, z, size, roll]) => [x, z, size, speciesFor(corridor.placeAt([x, z]), roll)]);
-[...homeTrees, ...corridor.trees].forEach((tree) => contents.get(tileKey(tree[0], tree[1]))?.trees.push(tree));
+const inPocketBuilding = ([x, z]) => pocketBuildings.some((b) => Math.hypot(b.x - x, b.z - z) < Math.max(b.w, b.d) / 2 + 1);
+function roadsideTrees() {
+  const planted = [];
+  const [xs, zs] = [0, 1].map((axis) => yard.map((p) => p[axis]));
+  for (let x = Math.min(...xs); x < Math.max(...xs); x += 5) {
+    for (let z = Math.min(...zs); z < Math.max(...zs); z += 5) {
+      const p = [x + random() * 4, z + random() * 4];
+      const leftOutside = isInside(...p, yard) && !isInside(...p, walledYard.outline) && !passes(walledYard.wall, p, 1.2);
+      if (leftOutside) planted.push([round(p[0]), round(p[1]), round(0.6 + random() * 0.5, 2), speciesFor('homes', random())]);
+    }
+  }
+  return planted;
+}
+[...homeTrees.filter((tree) => !inPocketBuilding(tree)), ...roadsideTrees(), ...corridor.trees].forEach((tree) => contents.get(tileKey(tree[0], tree[1]))?.trees.push(tree));
 fs.rmSync(at('public/tiles'), { recursive: true, force: true });
 fs.mkdirSync(at('public/tiles'), { recursive: true });
 contents.forEach((content, key) => fs.writeFileSync(at(`public/tiles/${key}.json`), JSON.stringify(content)));
 
 console.log({
-  tiles: tiles.size, playable: playable.size, crossings, roads: roads.length, extraLanes: lanes.length, homeBuildings: buildings.length,
+  tiles: tiles.size, playable: playable.size, crossings, roads: correctedRoads.length, extraLanes: lanes.length, homeBuildings: buildings.length,
   mapped: corridor.mapped, infill: corridor.buildings.length - corridor.mapped, trees: trees.length + corridor.trees.length,
   coreKb: Math.round(fs.statSync(at('src/geo.json')).size / 1024),
 });

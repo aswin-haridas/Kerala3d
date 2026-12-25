@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, HIGHWAY, HOME } from '../mapData.js';
+import { heightAt, HIGHWAY, HOME, inPocket } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid } from '../grid.js';
 import { closestOnLine, frames, resample } from '../polyline.js';
@@ -217,8 +217,8 @@ function addFlatRoof(put, house, top, trim, roofs, seed) {
   });
   put('walls', -width * 0.22, top + 1.3, -depth * 0.24, 2.6, 2.4, 3, 0xe9e4d6);
   put('slabs', -width * 0.22, top + 2.55, -depth * 0.24, 3, 0.12, 3.4, 0xa9a598);
-  if (seed > 0.55 && Math.min(width, depth) > 6) {
-    const color = pick([0x7f9db8, 0xa24b3c, 0x9aa3a6, 0x4f7a68, 0xb0b5b8], hash(seed, 2));
+  if (house.canopy || (seed > 0.55 && Math.min(width, depth) > 6)) {
+    const color = house.canopy ?? pick([0x7f9db8, 0xa24b3c, 0x9aa3a6, 0x4f7a68, 0xb0b5b8], hash(seed, 2));
     [-1, 1].forEach((a) => [-1, 0, 1].forEach((b) => put('steel', a * (width / 2 - 0.1), top + 1.6, b * (depth / 2 - 0.1), 0.1, 3, 0.1, 0x8d9498)));
     roofs.sheet.push(pitchedRoof(house, width + 1.6, depth + 1.6, top + 3, Math.min(width, depth) * 0.16, false, color));
     return;
@@ -240,7 +240,7 @@ function addHouse(house, kit) {
   const put = placer(kit.batches, house);
   const { seed, width, depth } = house;
   const floors = houseFloors(house);
-  const paint = pick(WALL_PAINTS, hash(house.x, seed));
+  const paint = house.paint ?? pick(WALL_PAINTS, hash(house.x, seed));
   const trim = pick(TRIMS, hash(seed, house.z));
   const top = 0.45 + floors * FLOOR;
   const slots = Math.max(2, Math.floor(width / 3.4));
@@ -308,7 +308,7 @@ function addShop(shop, kit, sign) {
   for (let i = 0; i < units; i++) {
     const across = (i + 0.5) * unit - width / 2;
     if (showroom) put('glass', across, 1.75, front + 0.05, unit - 0.25, 3, 0.14, 0x3d5866);
-    else put('steel', across, 1.5, front + 0.05, unit - 0.5, 2.6, 0.14, hash(across, seed) > 0.4 ? 0x7f8a92 : 0x3a5f85);
+    else put('steel', across, 1.5, front + 0.05, unit - 0.5, 2.6, 0.14, shop.shutters ? shop.shutters[i % 2] : hash(across, seed) > 0.4 ? 0x7f8a92 : 0x3a5f85);
     for (let floor = 1; floor < floors; floor++) {
       put('glass', across, 4 + (floor - 1) * 3.4 + 1.7, front + 0.04, unit - 0.7, 1.7, 0.12, 0x32505f);
       put('trim', across, 4 + (floor - 1) * 3.4 + 2.7, front + 0.35, unit - 0.4, 0.09, 0.7, 0xe9e6dd);
@@ -367,6 +367,19 @@ function addWarehouse(shed, kit) {
   put('walls', 0, 2.6, 0, width, 5.2, depth, 0xc9c3b4);
   put('steel', 0, 1.9, depth / 2 + 0.05, Math.min(4.5, width * 0.5), 3.8, 0.15, 0x5b6a75);
   kit.roofs.sheet.push(pitchedRoof(shed, width + 1.2, depth + 1.2, 5.1, Math.min(width, depth) * 0.15, false, pick([0xa24b3c, 0x9aa3a6, 0x4f7fae], seed)));
+}
+
+function addTinShop(shop, kit) {
+  const put = placer(kit.batches, shop);
+  const { width, depth } = shop;
+  const [blue, faded, rust] = [0x2c4a78, 0x9db0c4, 0xa8452f];
+  put('steel', 0, 1.5, 0, width, 3, depth, blue);
+  put('steel', 0, 4.3, 0, width - 0.6, 2.6, depth - 0.6, faded);
+  const posts = Math.round(width / 1.2);
+  for (let i = 0; i <= posts; i++) put('steel', (i / posts - 0.5) * width, 1.5, depth / 2 + 0.03, 0.06, 3, 0.06, 0x223a5e);
+  [0.4, 1.1].forEach((out, i) => put('steel', 0, 3.2 - i * 0.28, depth / 2 + out, width + 0.8, 0.07, 0.86, rust));
+  put('compound', -width * 0.3, 0.9, depth / 2 + 1.4, width * 0.3, 1.8, 0.2, 0xe9e5da);
+  kit.roofs.sheet.push(pitchedRoof(shop, width + 1.6, depth + 1.6, 5.5, 1.5, false, 0x7a5a48));
 }
 
 const BLOCK_PAINTS = [0xefe6cf, 0xe9d9b6, 0xf1efe8, 0xd9dfe2, 0xe6c9b0, 0xd5dccb];
@@ -445,7 +458,8 @@ function addBuilding(building, kit, sign, scene, materials) {
   } else if (building.use === 'industrial') {
     addWarehouse(building, kit);
     if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[4], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 0.2), building.base + 4.5, building.yaw, Math.min(building.width, 10), 1.2);
-  } else if (isShop(building)) addShop(building, kit, sign);
+  } else if (building.use === 'tinshop') addTinShop(building, kit);
+  else if (isShop(building)) addShop(building, kit, sign);
   else if (building.width * building.depth > 260 && building.roof !== 'flat') addWarehouse(building, kit);
   else {
     addHouse(building, kit);
@@ -467,6 +481,12 @@ function addGate(put, across, along, seed) {
 }
 
 const WALL_FOOTING = 0.5;
+const OPEN_STRETCH = 14;
+const WALLED_SHARE = 0.55;
+function openPlot(x, z) {
+  const [px, pz] = [Math.floor(x / OPEN_STRETCH), Math.floor(z / OPEN_STRETCH)];
+  return inPocket(x, z) && hash(px, pz) < WALLED_SHARE ? { x: px, z: pz, seed: 0 } : undefined;
+}
 const crowdsRoad = (x, z, yaw, lane) => [-2, 0, 2].some((along) => {
   const [px, pz] = localFrame(x, z, yaw)(0, along);
   return roadClearance(px, pz, lane) < 1.2 || closestOnLine(px, pz, lane.points).distance < lane.width / 2 + 0.5;
@@ -499,10 +519,11 @@ function* buildCompoundWalls(houses, kit, colliders, key) {
       const px = x + rx * offset;
       const pz = z + rz * offset;
       if (Math.hypot(px - HOME.x, pz - HOME.z) < 8.5 || crowdsRoad(px, pz, yaw, lane) || colliders.blocks(px, pz, 0.6)) return;
-      const house = houseBehind(px, pz, rx * side, rz * side);
+      const owner = houseBehind(px, pz, rx * side, rz * side);
+      const house = owner ?? openPlot(px, pz);
       if (!house || (isShop(house) && Math.hypot(house.x - px, house.z - pz) < 14)) return;
       const put = placer(kit.batches, { x: px, z: pz, yaw });
-      if (!gated.has(house) && facesGate(house, px, pz)) {
+      if (owner && !gated.has(house) && facesGate(house, px, pz)) {
         gated.add(house);
         addGate(put, 0, 0, house.seed);
         colliders.add({ x: px, z: pz, hw: 0.2, hd: 2.1, r: yaw });
@@ -540,7 +561,7 @@ function outlineOf(building) {
   const { use, width, depth } = building;
   if (use === 'worship' || use === 'church') return 6;
   if (use === 'block') return 0.5 + blockFloors(building) * STOREY;
-  if (use === 'industrial') return 5.6;
+  if (use === 'industrial' || use === 'tinshop') return 5.6;
   if (isShop(building)) return 4 + (shopFloors(building) - 1) * 3.4;
   if (width * depth > 260 && building.roof !== 'flat') return 5.6;
   return 0.45 + houseFloors(building) * FLOOR;

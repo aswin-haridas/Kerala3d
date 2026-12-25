@@ -351,12 +351,28 @@ function buildShed({ x, z, w, d, r, height, open }, { panels, structure, roofs, 
   colliders.add({ x, z, hw: w / 2, hd: d / 2, r });
 }
 
-function buildFence(scene, { culler, materials }) {
-  const posts = createBatch(boxGeometry, materials.oldWall, { far: 300 });
+function addPanelWall(panels, colliders) {
+  const PANEL = 2.4;
+  frames(resample(geo.yardWall, PANEL)).forEach(({ x, z, yaw }) => {
+    if (roadClearance(x, z) < 0.4) return;
+    panels.add(x, 1.3, z, 0.12, 2.6, PANEL, yaw, 0xb9bdba);
+    panels.add(x, 1.4, z, 0.26, 2.8, 0.26, yaw, 0xd3d5d0);
+    colliders.add({ x, z, hw: 0.15, hd: PANEL / 2, r: yaw });
+  });
+}
+
+function buildFence(scene, { culler, materials, colliders }) {
+  const posts = createBatch(boxGeometry, materials.oldWall, { castShadow: true, far: 300 });
+  const panels = createBatch(boxGeometry, materials.concrete, { castShadow: true });
+  addPanelWall(panels, colliders);
+  panels.build(scene, culler);
+  const followsPanels = (x, z) => closestOnLine(x, z, geo.yardWall).distance < 1.5;
   frames(resample([...geo.yard, geo.yard[0]], 6)).forEach(({ x, z, yaw }, i, all) => {
     if (i === 0) return;
     const before = all[i - 1];
-    posts.add((x + before.x) / 2, 1, (z + before.z) / 2, 0.16, 2, 6.05, Math.atan2(x - before.x, z - before.z) || yaw, 0xb8b2a2);
+    const [px, pz] = [(x + before.x) / 2, (z + before.z) / 2];
+    if (followsPanels(px, pz) || roadClearance(px, pz) < 2) return;
+    posts.add(px, 1, pz, 0.16, 2, 6.05, Math.atan2(x - before.x, z - before.z) || yaw, 0xb8b2a2);
   });
   posts.build(scene, culler);
 }

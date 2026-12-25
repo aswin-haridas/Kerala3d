@@ -8,6 +8,7 @@ import { buildGround } from './zones/ground.js';
 import { createMaterials } from './zones/materials.js';
 import { buildMetro } from './zones/metro.js';
 import { createSpecies } from './zones/plants.js';
+import { buildPylons } from './zones/pylons.js';
 import { buildRoads } from './zones/roads.js';
 import { buildTraffic } from './zones/vehicles.js';
 
@@ -37,6 +38,7 @@ export function buildAmbattukavuWorld(scene) {
 
   buildGround(scene, context);
   buildRoads(scene, context);
+  buildPylons(scene, context);
   const curves = buildMetro(scene, context);
   buildTraffic(scene, animatables.traffic, {
     ...HIGHWAY,

@@ -295,7 +295,7 @@ export function createCorridor(source) {
     return pixels;
   }
 
-  function writeImages(run, at) {
+  function writeImages(run, at, drawnRoads) {
     const size = ['-size', `${raster.width}x${raster.height}`, '-depth', '8', 'rgb:-'];
     run('magick', [...size, '-blur', '0x0.9', '-quality', '88', at('public/textures/landcover.webp')], { input: groundPixels(photographedGroundAt) });
 
@@ -304,7 +304,7 @@ export function createCorridor(source) {
     const roofs = layer();
     [...homeBuildings, ...buildings].forEach((b) => boxSamples(b, 0, CELL * 0.7).forEach((p) => { roofs[cell(p)] = 1; }));
     const tarmac = layer();
-    roads.forEach((road) => brush(tarmac, road.points, road.width / 2 + 0.4));
+    drawnRoads.forEach((road) => brush(tarmac, road.points, road.width / 2 + 0.4));
     const trunk = layer();
     highway.forEach((line) => brush(trunk, line, 5));
     const rails = layer();
