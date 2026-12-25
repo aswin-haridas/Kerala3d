@@ -182,14 +182,13 @@ body {
 }
 
 .loading-screen {
+  --share: 0;
+  --road: max(24vh, 168px);
   position: fixed;
   inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 16px;
-  background: #0d161c;
-  transition: opacity 0.5s ease;
+  overflow: hidden;
+  background: linear-gradient(#0b2b33, #17555a 38%, #d99a4a 72%, #f4c56a 78%);
+  transition: opacity 0.5s ease 0.4s;
   z-index: 40;
 }
 
@@ -198,37 +197,165 @@ body {
   pointer-events: none;
 }
 
+.loading-screen header {
+  position: absolute;
+  inset: 11vh 0 auto;
+  text-align: center;
+}
+
+.loading-screen header p {
+  color: var(--kerala-gold);
+  font-size: clamp(18px, 2.4vw, 26px);
+}
+
 .loading-screen h1 {
-  font-size: 32px;
-  letter-spacing: -0.02em;
+  font-size: clamp(44px, 8vw, 96px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
-.loading-screen progress {
+.loading-sun {
+  position: absolute;
+  bottom: calc(var(--road) + 4vh);
+  left: 62%;
+  width: 24vh;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ffe3a1;
+  transform: translateY(calc((1 - var(--share)) * 16vh));
+  transition: transform 1s ease-out;
+}
+
+.loading-viaduct {
+  position: absolute;
+  inset: auto 0 var(--road);
+  height: 17vh;
+  border-top: 1.4vh solid #24535a;
+  background: repeating-linear-gradient(90deg, #24535a 0 2.2vh, transparent 0 34vh);
+}
+
+.loading-metro {
+  position: absolute;
+  bottom: calc(100% + 1.4vh);
+  height: 5.4vh;
+  animation: loading-metro 7s linear infinite;
+}
+
+.loading-palms {
+  position: absolute;
+  bottom: calc(var(--road) - 1px);
+  left: -6vw;
+  width: 112vw;
+  height: 34vh;
+  overflow: visible;
+  transform: translateX(calc((0.5 - var(--share)) * 10vw));
+  transition: transform 1s ease-out;
+}
+
+.loading-road {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--road);
+  border-top: 5px solid #8a5a3a;
+  background: #22292c;
+  text-align: center;
+}
+
+.loading-road progress {
+  position: absolute;
+  inset: 44px 0 auto;
   appearance: none;
-  width: min(280px, 70vw);
-  height: 6px;
+  width: 100%;
+  height: 5px;
   border: 0;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--border);
+  background: rgba(255, 255, 255, 0.2);
+  mask-image: repeating-linear-gradient(90deg, #000 0 34px, transparent 0 58px);
 }
 
-.loading-screen progress::-webkit-progress-bar {
+.loading-road progress::-webkit-progress-bar {
   background: transparent;
 }
 
-.loading-screen progress::-webkit-progress-value {
-  background: var(--metro-cyan);
+.loading-road progress::-webkit-progress-value {
+  background: var(--kerala-gold);
 }
 
-.loading-screen progress::-moz-progress-bar {
-  background: var(--metro-cyan);
+.loading-road progress::-moz-progress-bar {
+  background: var(--kerala-gold);
 }
 
-.loading-screen p {
+.loading-car {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  width: clamp(120px, 15vw, 200px);
+  overflow: visible;
+  transform: translateX(calc(var(--share) * (100vw - 100%)));
+  transition: transform 0.8s ease-out;
+}
+
+.done .loading-car {
+  transform: translateX(110vw);
+  transition: transform 0.8s ease-in;
+}
+
+.loading-wheel {
+  animation: loading-wheel 0.5s linear infinite;
+}
+
+#loading-note {
+  margin-top: 78px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.loading-keys {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 12px;
   color: var(--muted);
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
+}
+
+.loading-keys kbd {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--border);
+  color: var(--text);
+  font: inherit;
+}
+
+@keyframes loading-metro {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100vw); }
+}
+
+@keyframes loading-wheel {
+  to { transform: rotate(1turn); }
+}
+
+@media (pointer: coarse) {
+  .loading-keys {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-metro,
+  .loading-wheel {
+    animation: none;
+  }
+
+  .loading-sun,
+  .loading-palms,
+  .loading-car,
+  .done .loading-car {
+    transition: none;
+  }
 }
 
 .overlay {

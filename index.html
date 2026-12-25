@@ -9,9 +9,72 @@
   </head>
   <body>
     <div class="loading-screen" id="loading-screen">
-      <h1>Kerala 3D</h1>
-      <progress id="loading-bar" max="1" value="0" aria-label="Loading the game"></progress>
-      <p id="loading-note">Loading…</p>
+      <header>
+        <p lang="ml">കേരളം</p>
+        <h1>Kerala 3D</h1>
+      </header>
+      <div class="loading-sun"></div>
+      <div class="loading-viaduct">
+        <svg class="loading-metro" viewBox="0 0 640 60" aria-hidden="true">
+          <defs>
+            <g id="coach">
+              <rect width="204" height="50" rx="7" fill="#eef3f2" />
+              <rect y="33" width="204" height="9" fill="#00a896" />
+              <path d="M14 11h40v16H14zM82 11h40v16H82zM150 11h40v16h-40z" fill="#12343b" />
+            </g>
+          </defs>
+          <use href="#coach" x="4" y="6" />
+          <use href="#coach" x="216" y="6" />
+          <use href="#coach" x="428" y="6" />
+        </svg>
+      </div>
+      <svg class="loading-palms" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <path id="frond" d="M0 0Q48 -34 112 10Q100 8 96 20Q84 6 78 16Q66 0 58 12Q46 -4 38 8Q24 -6 0 0Z" />
+          <g id="palm">
+            <path d="M-7 0Q2 -130 12 -252L20 -252Q14 -120 9 0Z" />
+            <use href="#frond" transform="translate(16 -250) scale(1 1) rotate(-62)" /><use href="#frond" transform="translate(16 -250) scale(1 1) rotate(-28)" /><use href="#frond" transform="translate(16 -250) scale(1 1) rotate(6)" /><use href="#frond" transform="translate(16 -250) scale(1 1) rotate(40)" /><use href="#frond" transform="translate(16 -250) scale(-1 1) rotate(-62)" /><use href="#frond" transform="translate(16 -250) scale(-1 1) rotate(-28)" /><use href="#frond" transform="translate(16 -250) scale(-1 1) rotate(6)" /><use href="#frond" transform="translate(16 -250) scale(-1 1) rotate(40)" />
+          </g>
+        </defs>
+        <g fill="#0c2f2b">
+          <use href="#palm" transform="translate(40 400) scale(1.15 1.15)" />
+          <use href="#palm" transform="translate(150 400) scale(-0.8 0.8)" />
+          <use href="#palm" transform="translate(250 400) scale(0.95 0.95)" />
+          <use href="#palm" transform="translate(430 400) scale(0.7 0.7)" />
+          <use href="#palm" transform="translate(520 400) scale(-1.05 1.05)" />
+          <use href="#palm" transform="translate(760 400) scale(0.75 0.75)" />
+          <use href="#palm" transform="translate(900 400) scale(1.1 1.1)" />
+          <use href="#palm" transform="translate(985 400) scale(-0.8 0.8)" />
+          <use href="#palm" transform="translate(1150 400) scale(-0.95 0.95)" />
+          <use href="#palm" transform="translate(1290 400) scale(0.7 0.7)" />
+          <use href="#palm" transform="translate(1370 400) scale(-1.2 1.2)" />
+          <use href="#palm" transform="translate(1530 400) scale(0.9 0.9)" />
+          <path d="M0 400V372Q90 340 190 366T400 362T620 368T850 356T1080 368T1310 358T1600 366V400Z" />
+        </g>
+      </svg>
+      <div class="loading-road">
+        <progress id="loading-bar" max="1" value="0" aria-label="Loading the game"></progress>
+        <svg class="loading-car" viewBox="0 0 220 68" aria-hidden="true">
+          <path d="M6 46L8 32Q9 28 16 27L52 25L74 8Q77 5 84 5H128Q134 5 138 9L158 26L204 30Q212 31 213 38L214 48Q214 53 208 53H12Q6 53 6 46Z" fill="#c81e2b" />
+          <path d="M60 25L78 10H102V25ZM107 25V10H127Q131 10 134 13L148 26Z" fill="#10252b" />
+          <path d="M4 22H34V26H4ZM6 45H214V48H6Z" fill="#7d101a" />
+          <path d="M6 33H13V40H6Z" fill="#ff6a4d" />
+          <path d="M205 33H213V40H205Z" fill="#fff3c4" />
+          <g class="loading-wheel" style="transform-origin: 46px 53px">
+            <circle cx="46" cy="53" r="13" fill="#15191b" /><path d="M46 45V61M38 53H54" stroke="#cfd6d8" stroke-width="4" />
+          </g>
+          <g class="loading-wheel" style="transform-origin: 173px 53px">
+            <circle cx="173" cy="53" r="13" fill="#15191b" /><path d="M173 45V61M165 53H181" stroke="#cfd6d8" stroke-width="4" />
+          </g>
+        </svg>
+        <p id="loading-note">Starting in Ambattukavu</p>
+        <p class="loading-keys">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</span>
+          <span><kbd>Space</kbd> handbrake</span>
+          <span><kbd>E</kbd> engine</span>
+          <span><kbd>M</kbd> map</span>
+        </p>
+      </div>
     </div>
     <canvas id="scene" aria-label="Interactive 3D recreation of Ambattukavu, Kochi"></canvas>
 
