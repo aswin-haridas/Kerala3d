@@ -1,8 +1,8 @@
 # Kerala3D
 
-A 3D drive through Ambattukavu, Muttom, Kalamassery and Thrikkakara in Kochi, Kerala, built with Three.js. Drive along NH 544 under the Kochi Metro line, or take Seaport Airport Road, Pipeline Road and North Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
+A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544 and Aluva town roads with live traffic, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. Switch between Morning, Sunset, Evening and **Kerala Monsoon** rain, toggle **Maha Shivaratri festive lights** along Aluva Manappuram and the Mahadeva Temple ghats, or swap vehicles on the fly. Take Seaport Airport Road and Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
 
-**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
+**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
 
 ![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
 
@@ -19,18 +19,19 @@ pnpm dev
 
 | Key | Action |
 |---|---|
-| W / S, A / D | Drive, steer |
+| W / S, A / D | Drive, steer (or on-screen touch controls on mobile) |
 | Space | Handbrake |
 | E | Start or stop the engine |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
 | Click the full map or choose a destination | Set a waypoint. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
-| L | Lighting |
-| N, H | Sound, horn |
+| L | Cycle lighting (Morning / Sunset / Evening / Monsoon) |
+| N, H | Sound, horn (nearby traffic reacts) |
+| Lights button | Toggle Maha Shivaratri festive lights at Aluva |
+| Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
 
 ## Not in this repository
 
-- **The auto rickshaw model used in traffic.** Its source is unconfirmed, so simpler built-in rickshaws drive instead. It belongs at `public/models/tuktuk/indian-auto-rickshaw.glb`.
 - **The map images used to trace the original area.** `scripts/build-geo.mjs` needs `references/map.png` and `references/road-mask.png` to regenerate the map. The generated map is included, so the game runs without them.
 
 ## Rebuild the Thrikkakara extension
@@ -58,3 +59,5 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.
+- Articulated traffic models (Tuk-Tuk, 1980s Hatchback, Moped, Off-Road 4x4) from [Grab3D](https://grab3d.com/), CC0 1.0.
+- Articulated City Bus and 6-Wheel Cargo Truck from [kayquer/kit-cidade-lowpoly](https://github.com/kayquer/kit-cidade-lowpoly), CC0 1.0.

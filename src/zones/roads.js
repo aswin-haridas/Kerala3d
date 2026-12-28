@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, MEDIAN } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, MEDIAN, U_TURNS } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid, overlapsBox } from '../grid.js';
 import { tileKey } from '../tiles.js';
 import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, roadHeight, smooth } from '../polyline.js';
 import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../shapes.js';
-import { createTexture } from './materials.js';
+import { createTexture, normalMapFromCanvas } from './materials.js';
+import { createSignTexture } from '../textures.js';
 
 const LANE_STEP = 3;
 
@@ -58,6 +59,29 @@ export function surfaceHeight(x, z) {
     .reduce((height, { owner }) => Math.max(height, owner === HIGHWAY ? HIGHWAY_SURFACE : LANE_SURFACE), onPavedCorner(x, z) ? LANE_SURFACE : 0);
 }
 
+const BRIDGE_ZONES = (geo.bridges ?? []).filter((bridge) => bridge.pts?.length >= 2).map((bridge) => {
+  const [xs, zs] = [0, 1].map((axis) => bridge.pts.map((p) => p[axis]));
+  const pad = Math.max(12, (bridge.width ?? 8) + 6);
+  return {
+    name: bridge.name ?? '',
+    kind: bridge.kind ?? 'road',
+    isMajorRiver: /marthanda varma|mangalapuzha/i.test(bridge.name ?? ''),
+    pts: bridge.pts,
+    pad,
+    x0: Math.min(...xs) - pad,
+    x1: Math.max(...xs) + pad,
+    z0: Math.min(...zs) - pad,
+    z1: Math.max(...zs) + pad,
+  };
+});
+const nearBridge = (x, z, onlyMajor = false) => BRIDGE_ZONES.some((zone) => (
+  (!onlyMajor || zone.isMajorRiver)
+  && x >= zone.x0 && x <= zone.x1 && z >= zone.z0 && z <= zone.z1
+  && closestOnLine(x, z, zone.pts).distance < zone.pad
+));
+const onMajorRiverBridge = (x, z) => nearBridge(x, z, true);
+const onAnyBridge = (x, z) => nearBridge(x, z, false);
+
 const RAISED = 0.35;
 const DECK_THICKNESS = 0.9;
 const RAIL_CLEARANCE = 6;
@@ -84,11 +108,11 @@ function buildFlyovers(scene, { materials, colliders }) {
   const raised = [{ points: HIGHWAY.centre, halfWidth: HIGHWAY.halfWidth + 0.6, owner: HIGHWAY }, ...LANES.map((lane) => ({ points: lane.points, halfWidth: lane.width / 2 + 0.3, owner: lane }))]
     .flatMap(({ points, ...road }) => runsWhere(points, (p) => p[2] > RAISED).map((run) => ({ run, ...road })));
   const pieces = raised.flatMap(({ run, halfWidth, owner }) => {
-    const spans = (p) => p[2] > DECK_THICKNESS && nearRailway(p, halfWidth + RAIL_CLEARANCE);
+    const spans = (p) => p[2] > DECK_THICKNESS && (nearRailway(p, halfWidth + RAIL_CLEARANCE) || onMajorRiverBridge(p[0], p[1]));
     const deck = sweep(run, [[halfWidth, -DECK_THICKNESS], [-halfWidth, -DECK_THICKNESS]]);
     const sides = [-1, 1].flatMap((side) => {
       const edge = offsetLine(run, side * halfWidth);
-      const free = (p) => roadClearance(p[0], p[1], owner) > 0.4;
+      const free = (p) => roadClearance(p[0], p[1], owner) > 0.4 && !onMajorRiverBridge(p[0], p[1]);
       const barriers = runsWhere(edge, free);
       barriers.forEach((barrier) => frames(barrier).slice(1).forEach(({ x, z, yaw }, i) => {
         const before = barrier[i];
@@ -160,7 +184,16 @@ function buildHighway(scene, materials) {
   addSpread(scene, [...edgeLines, ...laneLines], materials.marking);
 
   const half = medianWidth / 2;
-  const kerbMaterial = new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.85 });
+  const kerbMap = kerbTexture();
+  const kerbNormal = normalMapFromCanvas(kerbMap.image, 3.0);
+  const kerbMaterial = new THREE.MeshStandardMaterial({
+    map: kerbMap,
+    normalMap: kerbNormal,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    bumpMap: kerbMap,
+    bumpScale: 0.025,
+    roughness: 0.85,
+  });
   const kerbs = [
     [[-half, 0.05], [-half, 0.38], [-half + 0.25, 0.38]],
     [[half - 0.25, 0.38], [half, 0.38], [half, 0.05]],
@@ -169,12 +202,91 @@ function buildHighway(scene, materials) {
   addSpread(scene, MEDIAN.solids.flatMap((run) => sweepInPieces(run, [[-half + 0.25, 0.36], [0, 0.52], [half - 0.25, 0.36]], { planar: 4 })), materials.dirt);
 }
 
+function uTurnArrowTexture() {
+  return createTexture(128, 256, (ctx) => {
+    ctx.clearRect(0, 0, 128, 256);
+    ctx.strokeStyle = 'rgba(235, 232, 222, 0.92)';
+    ctx.fillStyle = 'rgba(235, 232, 222, 0.92)';
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(86, 236);
+    ctx.lineTo(86, 92);
+    ctx.arc(60, 92, 26, 0, Math.PI, true);
+    ctx.lineTo(34, 152);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(34, 186);
+    ctx.lineTo(10, 138);
+    ctx.lineTo(58, 138);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+function buildUTurns(scene, { animatables, culler, materials, colliders }) {
+  if (!U_TURNS.length) return;
+  const half = HIGHWAY.medianWidth / 2;
+  const bullnose = createBatch(new THREE.CylinderGeometry(half, half, 0.36, 16), materials.concrete, { castShadow: true, far: 420 });
+  const posts = createBatch(new THREE.CylinderGeometry(0.06, 0.06, 2.8, 8), materials.metal, { far: 360 });
+  const arrowMap = uTurnArrowTexture();
+  const arrowMat = new THREE.MeshStandardMaterial({
+    map: arrowMap,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.85,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -20,
+  });
+  const arrowGeo = new THREE.PlaneGeometry(2.8, 5.6).rotateX(-Math.PI / 2);
+
+  const signMap = createSignTexture({ bg: '#0f4c81', fg: '#ffffff', accent: '#ffd34d', title: 'U-TURN', sub: 'യു-ടേൺ', w: 512, h: 256 });
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signMap,
+    emissive: 0xffffff,
+    emissiveMap: signMap,
+    emissiveIntensity: animatables.signGlow ?? 0.25,
+    roughness: 0.45,
+  });
+  animatables.signMats.add(signMat);
+  const signGeo = new THREE.PlaneGeometry(1.5, 0.75);
+
+  U_TURNS.forEach((turn) => {
+    const at = localFrame(turn.x, turn.z, turn.yaw);
+    [-1, 1].forEach((end) => {
+      const [bx, bz] = at(0, end * (turn.halfLength + 0.2));
+      bullnose.add(bx, turn.y + 0.2, bz, 1, 1, 1, turn.yaw, 0xd9b43a);
+      colliders.add({ x: bx, z: bz, hw: half * 0.9, hd: 0.9, r: turn.yaw });
+
+      const [sx, sz] = at(0, end * (turn.halfLength + 1.8));
+      posts.add(sx, turn.y + 1.4, sz, 1, 1, 1, turn.yaw, 0x9aa2a8);
+      const board = new THREE.Mesh(signGeo, signMat);
+      board.position.set(sx, heightAt(sx, sz) + turn.y + 2.75, sz);
+      board.rotation.y = turn.yaw + (end > 0 ? 0 : Math.PI);
+      scene.add(board);
+      culler.add(board, sx, sz, 0, 340);
+
+      const [ax, az] = at(end * (HIGHWAY.medianWidth / 2 + 2.4), -end * (turn.halfLength + 14));
+      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      arrow.position.set(ax, heightAt(ax, az) + turn.y + 0.11, az);
+      arrow.rotation.y = turn.yaw + (end > 0 ? 0 : Math.PI);
+      scene.add(arrow);
+      culler.add(arrow, ax, az, 0, 320);
+    });
+  });
+
+  [bullnose, posts].forEach((batch) => batch.build(scene, culler));
+}
+
 function addMedianColliders(colliders) {
   MEDIAN.solids.forEach((run) => resample(run, 7).slice(1).forEach((b, i, ends) => {
     const a = i === 0 ? run[0] : ends[i - 1];
+    const mx = (a[0] + b[0]) / 2;
+    const mz = (a[1] + b[1]) / 2;
     colliders.add({
-      x: (a[0] + b[0]) / 2,
-      z: (a[1] + b[1]) / 2,
+      x: mx,
+      z: mz,
       hw: HIGHWAY.medianWidth / 2,
       hd: Math.hypot(b[0] - a[0], b[1] - a[1]) / 2,
       r: Math.atan2(b[0] - a[0], b[1] - a[1]),
@@ -187,7 +299,7 @@ function buildStreetLamps(scene, culler, materials, colliders) {
   const arms = createBatch(new THREE.BoxGeometry(1, 1, 1), materials.metal, { far: 420 });
   const heads = createBatch(new THREE.BoxGeometry(1, 1, 1), materials.lampGlow, { far: 420 });
   frames(resample(HIGHWAY.centre, 32)).forEach(({ x, z, y, rx, rz, yaw }, i) => [-1, 1].forEach((side) => {
-    if (i % 2 === (side + 1) / 2) return;
+    if (i % 2 === (side + 1) / 2 || onMajorRiverBridge(x, z)) return;
     const px = x + rx * side * (HIGHWAY.halfWidth + 1.1);
     const pz = z + rz * side * (HIGHWAY.halfWidth + 1.1);
     steel.add(px, y + 4.6, pz, 0.2, 9.2, 0.2, 0, 0x3f7a58);
@@ -301,12 +413,12 @@ export function buildCulverts(scene, { culler, materials, colliders }, key) {
   lanesInTile(key).filter(({ lane }) => lane.width >= 3.8).forEach(({ lane, points }) => {
     let lastPlaced = -Infinity;
     frames(points).forEach(({ x, z, y, rx, rz, yaw, along }) => {
-      if (y > RAISED || along - lastPlaced < 12 || !crossesWater(x, z, yaw)) return;
+      if (y > RAISED || along - lastPlaced < 12 || onAnyBridge(x, z) || !crossesWater(x, z, yaw)) return;
       lastPlaced = along;
       [-1, 1].forEach((side) => {
         const px = x + rx * side * (lane.width / 2 + 0.4);
         const pz = z + rz * side * (lane.width / 2 + 0.4);
-        if (roadClearance(px, pz, lane) < 0.3) return;
+        if (roadClearance(px, pz, lane) < 0.3 || onAnyBridge(px, pz)) return;
         parapets.add(px, -0.05, pz, 0.28, 1.9, 11, yaw, 0xd8d4c8);
         colliders.add({ x: px, z: pz, hw: 0.14, hd: 5.5, r: yaw });
       });
@@ -318,6 +430,7 @@ export function buildCulverts(scene, { culler, materials, colliders }, key) {
 export function buildRoads(scene, context) {
   const { colliders, culler, materials } = context;
   buildHighway(scene, materials);
+  buildUTurns(scene, context);
   buildFlyovers(scene, context);
   addMedianColliders(colliders);
   buildStreetLamps(scene, culler, materials, colliders);

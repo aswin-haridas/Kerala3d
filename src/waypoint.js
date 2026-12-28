@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, LANDMARKS } from './mapData.js';
+import { geo, heightAt, HIGHWAY, LANDMARKS, TURN_POINTS } from './mapData.js';
 import { offsetLine } from './polyline.js';
 import { LANES } from './zones/roads.js';
 import { createRouteOverlay } from './routeOverlay.js';
@@ -73,7 +73,7 @@ export function createWaypoint(scene, camera, state, toast) {
     for (const side of [-1, 1]) {
       lines.push({ side, points: offsetLine(HIGHWAY.centre, side * HIGHWAY.carriagewayOffset) });
     }
-    worker.postMessage({ lines, playable: geo.playable, openings: geo.medianOpenings });
+    worker.postMessage({ lines, playable: geo.playable, openings: TURN_POINTS });
   }
 
   function request(origin, changed) {

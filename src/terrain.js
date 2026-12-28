@@ -128,7 +128,7 @@ export function createTerrain({ bounds, survey, railways, roads, lakes, level, f
   joinNeighbours(lakes, LAKE_BLEND).forEach((group) => {
     const distances = distanceToAreas(group, LAKE_BLEND);
     const shore = heightsWithin(distances, CELL);
-    if (shore.length > 0) settle(distances, 30, LAKE_BLEND, shore.sort()[Math.floor(shore.length * WATERLINE_SHARE)]);
+    if (shore.length > 0) settle(distances, 30, LAKE_BLEND, shore.sort((a, b) => a - b)[Math.floor(shore.length * WATERLINE_SHARE)]);
   });
   heights = blur(heights, columns, rows);
 
