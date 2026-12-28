@@ -24,6 +24,7 @@ pnpm dev
 | E | Start or stop the engine |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
+| Click the full map or choose a destination | Set a waypoint. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
 | L | Lighting |
 | N, H | Sound, horn |
 

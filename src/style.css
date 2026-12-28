@@ -456,3 +456,45 @@ body {
 .map-credit:focus-visible {
   text-decoration: underline;
 }
+
+#route-map, #route-gpu, #waypoint-pin {
+  position: fixed;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+}
+
+#waypoint-pin {
+  width: 22px;
+  height: 28px;
+  border: 3px solid white;
+  border-radius: 50% 50% 50% 0;
+  background: #08caff;
+  box-shadow: 0 2px 6px #0008;
+}
+
+#navigation:not([hidden]) {
+  position: fixed;
+  z-index: 11;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: calc(100vw - 28px);
+  padding: 8px 12px;
+  background: #0d2029eb;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+#navigation select {
+  max-width: min(240px, 75vw);
+  padding: 7px;
+  color: white;
+  background: #20414b;
+  border: 1px solid #ffffff40;
+  border-radius: 6px;
+}
+
+#navigation [hidden] { display: none; }

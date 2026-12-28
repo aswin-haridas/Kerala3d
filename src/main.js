@@ -1,3 +1,4 @@
+import { createWaypoint } from './waypoint.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -778,6 +779,7 @@ const keys = {};
 const PEDAL_KEYS = new Set(['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown']);
 const DRIVE_SCROLL_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLSelectElement && e.code !== 'KeyM') return;
   if (DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
@@ -815,11 +817,14 @@ window.addEventListener('pointermove', (e) => {
   state.mapPanZ = THREE.MathUtils.clamp(state.mapPanZ - e.movementY * scale, BOUNDS.z0, BOUNDS.z1);
 });
 
+let mapPress;
 let dragging = false;
 let lastX = 0;
 let lastY = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  mapPress = state.mapView ? [e.clientX, e.clientY] : null;
   dragging = true;
   lastX = e.clientX;
   lastY = e.clientY;
@@ -827,6 +832,10 @@ canvas.addEventListener('pointerdown', (e) => {
 
 window.addEventListener('pointermove', (e) => {
   if (!dragging) return;
+  if (state.mapView) {
+    if (mapPress && Math.hypot(e.clientX - mapPress[0], e.clientY - mapPress[1]) > 5) mapPress = null;
+    return;
+  }
   const dx = e.clientX - lastX;
   const dy = e.clientY - lastY;
   lastX = e.clientX;
@@ -841,7 +850,16 @@ window.addEventListener('pointermove', (e) => {
   }
 });
 
-window.addEventListener('pointerup', () => { dragging = false; });
+function cancelDrag() {
+  dragging = false;
+  mapPress = null;
+}
+window.addEventListener('pointercancel', cancelDrag);
+window.addEventListener('blur', cancelDrag);
+window.addEventListener('pointerup', (e) => {
+  if (state.mapView && mapPress && e.target === canvas) waypoint.pick(e.clientX, e.clientY);
+  cancelDrag();
+});
 engineBtn.addEventListener('click', toggleIgnition);
 viewBtn.addEventListener('click', toggleDriverView);
 window.addEventListener('pointerup', startEngineSound);
@@ -1035,11 +1053,12 @@ function drawMinimap() {
   LANDMARKS.filter((lm) => lm !== nextTarget).forEach((lm) => {
     drawMinimapDot(toMapX(lm.x), toMapY(lm.z), 7, collected.has(lm.id) ? '#22c55e' : '#f4b942');
   });
-  if (nextTarget) {
+  if (nextTarget && !waypoint.active()) {
     const keepInside = (value) => clamp(value, MINIMAP_EDGE_INSET, size - MINIMAP_EDGE_INSET);
     drawMinimapDot(keepInside(toMapX(nextTarget.x)), keepInside(toMapY(nextTarget.z)), 10, '#00d4c8');
   }
 
+  waypoint.minimap(mmCtx, toMapX, toMapY, car.ground);
   drawMinimapArrow(toMapX(state.x), toMapY(state.z), car.heading);
 }
 
@@ -1212,6 +1231,7 @@ function animate() {
   });
 
   placeMapMarker();
+  waypoint.frame();
   if (t - lastMinimapTime >= 0.06) {
     drawMinimap();
     showNeighbourhood();
@@ -1273,5 +1293,6 @@ state.x = car.x;
 state.z = car.z;
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
+const waypoint = createWaypoint(scene, camera, state, showToast);
 showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Ambattukavu! Free Roam.');
 animate();
