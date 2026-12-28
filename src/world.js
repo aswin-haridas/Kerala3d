@@ -5,6 +5,7 @@ import { geo, HIGHWAY, HOME_ROAD } from './mapData.js';
 import { createTileStream } from './streaming.js';
 import { TILE, tileCentre, tileNeighbours } from './tiles.js';
 import { buildAluva } from './zones/aluva.js';
+import { buildAluvaDetails } from './zones/aluvaDetails.js';
 import { buildGround } from './zones/ground.js';
 import { buildJunction } from './zones/junction.js';
 import { createMaterials } from './zones/materials.js';
@@ -19,6 +20,44 @@ function groundCurve(points) {
   const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, y + 0.08, z)));
   curve.arcLengthDivisions = points.length * 2;
   return curve;
+}
+
+function polylineLength(points) {
+  let len = 0;
+  for (let i = 1; i < points.length; i++) {
+    len += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  }
+  return len;
+}
+
+function longestRoadCurve(name) {
+  let best = null;
+  let bestLen = 0;
+  for (const r of geo.roads) {
+    if (r.name !== name || !r.points || r.points.length < 3) continue;
+    const len = polylineLength(r.points);
+    if (len > bestLen) {
+      best = r;
+      bestLen = len;
+    }
+  }
+  return best ? groundCurve(best.points) : null;
+}
+
+function buildTownRoutes() {
+  const specs = [
+    { name: 'Aluva-Perumbavoor Road', laneOffset: 1.5, kinds: ['auto', 'bike', 'car', 'bus'], count: 6 },
+    { name: 'Aluva - Munnar Road', laneOffset: 1.9, kinds: ['car', 'auto', 'bus', 'bike'], count: 4 },
+    { name: 'Aluva Bypass Road', laneOffset: 1.9, kinds: ['auto', 'car', 'bike'], count: 3 },
+    { name: 'Railway Station Road', laneOffset: 1.6, kinds: ['auto', 'bike', 'auto'], count: 3 },
+  ];
+  return specs
+    .map((spec) => {
+      const curve = longestRoadCurve(spec.name);
+      if (!curve) return null;
+      return { curve, laneOffset: spec.laneOffset, kinds: spec.kinds, count: spec.count };
+    })
+    .filter(Boolean);
 }
 
 function closeOffEdges(colliders) {
@@ -46,15 +85,17 @@ export function buildAmbattukavuWorld(scene) {
   buildRoadside(scene, context);
   const curves = buildMetro(scene, context);
   buildAluva(scene, context);
+  const aluvaDetails = buildAluvaDetails(scene, context);
   buildTraffic(scene, animatables.traffic, {
     ...HIGHWAY,
     highway: groundCurve(HIGHWAY.centre),
     homeRoad: groundCurve(HOME_ROAD.points),
+    townRoutes: buildTownRoutes(),
   });
   closeOffEdges(fixed);
 
   const stream = createTileStream(scene, context, geo.tiles);
   const near = (x, z) => [...fixed.near(x, z), ...stream.near(x, z)];
   const colliders = { near, blocks: (x, z, radius) => near(x, z).some((box) => overlapsBox(x, z, radius, box)) };
-  return { ...context, ...curves, colliders, stream };
+  return { ...context, ...curves, ...aluvaDetails, colliders, stream };
 }

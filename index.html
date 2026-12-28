@@ -105,11 +105,29 @@
         <button id="btn-view" type="button" class="pill" aria-pressed="false" title="Switch between chase camera and driver's view (C)">
           Chase View
         </button>
+        <button id="btn-festival" type="button" class="pill" aria-pressed="false" title="Toggle Maha Shivaratri festive lights at Aluva Manappuram &amp; Temple ghats">
+          Lights
+        </button>
+        <button id="btn-vehicle" type="button" class="pill" title="Switch player vehicle">
+          BMW E30
+        </button>
         <button id="btn-time" type="button" class="pill" title="Cycle lighting (L)">
           Morning
         </button>
       </div>
     </footer>
+
+    <div id="touch-controls" class="touch-controls" aria-label="Touch driving controls">
+      <div class="touch-group touch-steer">
+        <button type="button" class="touch-btn" data-key="KeyA" aria-label="Steer left">◀</button>
+        <button type="button" class="touch-btn" data-key="KeyD" aria-label="Steer right">▶</button>
+      </div>
+      <div class="touch-group touch-pedals">
+        <button type="button" class="touch-btn touch-hb" data-key="Space" aria-label="Handbrake">HB</button>
+        <button type="button" class="touch-btn touch-brake" data-key="KeyS" aria-label="Brake or reverse">▼</button>
+        <button type="button" class="touch-btn touch-gas" data-key="KeyW" aria-label="Accelerate">▲</button>
+      </div>
+    </div>
 
     <button id="btn-minimap" type="button" class="minimap-wrap" aria-label="Full map" aria-pressed="false" title="Open or close the full map (M)">
       <canvas id="minimap" width="400" height="400"></canvas>

@@ -349,12 +349,136 @@ const HIGHWAY_MIX = ['car', 'bike', 'truck', 'car', 'bus', 'auto', 'car', 'bike'
 const HIGHWAY_SPEEDS = { car: 16, bike: 13, truck: 10.5, bus: 11.5, auto: 9 };
 const BUS_PAINTS = [0xb8232c, 0x1c6fb0, 0xf0efe8, 0x16866a];
 
-export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOffset, homeRoad }) {
+const LIGHT_LAYOUT = {
+  car: {
+    head: [[-0.57, 0.72, 1.88], [0.57, 0.72, 1.88]],
+    headSize: [0.3, 0.14, 0.1],
+    tail: [[-0.6, 0.82, -1.88], [0.6, 0.82, -1.88]],
+    tailSize: [0.28, 0.16, 0.1],
+  },
+  bus: {
+    head: [[-0.86, 0.98, 4.78], [0.86, 0.98, 4.78]],
+    headSize: [0.36, 0.24, 0.12],
+    tail: [[-0.96, 1.05, -4.78], [0.96, 1.05, -4.78]],
+    tailSize: [0.24, 0.36, 0.12],
+  },
+  truck: {
+    head: [[-0.86, 1.22, 4.02], [0.86, 1.22, 4.02]],
+    headSize: [0.32, 0.22, 0.12],
+    tail: [[-0.98, 0.86, -3.96], [0.98, 0.86, -3.96]],
+    tailSize: [0.24, 0.18, 0.1],
+  },
+  bike: {
+    head: [[0, 0.95, 0.82]],
+    headSize: [0.16, 0.14, 0.1],
+    tail: [[0, 0.86, -0.84]],
+    tailSize: [0.14, 0.1, 0.08],
+  },
+  auto: {
+    head: [[0, 0.72, 1.28]],
+    headSize: [0.22, 0.18, 0.1],
+    tail: [[-0.46, 0.64, -1.32], [0.46, 0.64, -1.32]],
+    tailSize: [0.18, 0.12, 0.09],
+  },
+};
+
+const trafficHeadLightMat = new THREE.MeshStandardMaterial({
+  color: 0xfff8dc,
+  emissive: 0xffe8a3,
+  emissiveIntensity: 0,
+  roughness: 0.15,
+  metalness: 0.1,
+});
+const trafficTailLightMat = new THREE.MeshStandardMaterial({
+  color: 0xef4444,
+  emissive: 0xdc2626,
+  emissiveIntensity: 0,
+  roughness: 0.2,
+  metalness: 0.05,
+});
+
+function attachLightMeshes(entry) {
+  const layout = LIGHT_LAYOUT[entry.kind] || LIGHT_LAYOUT.car;
+  const headGeo = new THREE.BoxGeometry(...layout.headSize);
+  const tailGeo = new THREE.BoxGeometry(...layout.tailSize);
+  const headLights = layout.head.map(([x, y, z]) => {
+    const m = new THREE.Mesh(headGeo, trafficHeadLightMat);
+    m.position.set(x, y, z);
+    entry.mesh.add(m);
+    return m;
+  });
+  const tailLights = layout.tail.map(([x, y, z]) => {
+    const m = new THREE.Mesh(tailGeo, trafficTailLightMat);
+    m.position.set(x, y, z);
+    entry.mesh.add(m);
+    return m;
+  });
+  entry.headLights = headLights;
+  entry.tailLights = tailLights;
+}
+
+export function setTrafficLightGlow(traffic = [], headlightIntensity = 0, taillightIntensity = 0) {
+  trafficHeadLightMat.emissiveIntensity = headlightIntensity;
+  trafficTailLightMat.emissiveIntensity = taillightIntensity;
+  const seenHead = new Set([trafficHeadLightMat]);
+  const seenTail = new Set([trafficTailLightMat]);
+  for (let i = 0; i < traffic.length; i++) {
+    const entry = traffic[i];
+    if (entry.headLights) {
+      for (let j = 0; j < entry.headLights.length; j++) {
+        const mat = entry.headLights[j]?.material;
+        if (mat && !seenHead.has(mat)) {
+          mat.emissiveIntensity = headlightIntensity;
+          seenHead.add(mat);
+        }
+      }
+    }
+    if (entry.tailLights) {
+      for (let j = 0; j < entry.tailLights.length; j++) {
+        const mat = entry.tailLights[j]?.material;
+        if (mat && !seenTail.has(mat)) {
+          mat.emissiveIntensity = taillightIntensity;
+          seenTail.add(mat);
+        }
+      }
+    }
+  }
+}
+
+export function reactToHorn(traffic = [], x = 0, z = 0, radius = 26) {
+  const r2 = radius * radius;
+  let count = 0;
+  for (let i = 0; i < traffic.length; i++) {
+    const entry = traffic[i];
+    const ex = entry.box ? entry.box.x : entry.mesh.position.x;
+    const ez = entry.box ? entry.box.z : entry.mesh.position.z;
+    const dx = ex - x;
+    const dz = ez - z;
+    if (dx * dx + dz * dz <= r2) {
+      entry.hornYield = Math.max(entry.hornYield || 0, 1.6);
+      count++;
+    }
+  }
+  return count;
+}
+
+export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOffset, homeRoad, townRoutes = [] }) {
   const byKind = { auto: [], car: [], bus: [], truck: [], bike: [] };
   const add = (kind, paint, route) => {
     const { hw, hd } = VEHICLES[kind];
     const mesh = new THREE.Group().add(createParkedVehicle(kind, paint));
-    const entry = { mesh, kind, wheels: [], wheelRadius: kind === 'bus' ? 0.5 : kind === 'truck' ? 0.5 : 0.32, ...route, box: { x: 0, z: 0, hw, hd, vx: 0, vz: 0 } };
+    const entry = {
+      mesh,
+      kind,
+      wheels: [],
+      headLights: [],
+      tailLights: [],
+      hornYield: 0,
+      wheelRadius: kind === 'bus' ? 0.5 : kind === 'truck' ? 0.5 : 0.32,
+      ...route,
+      box: { x: 0, z: 0, hw, hd, vx: 0, vz: 0 },
+    };
+    attachLightMeshes(entry);
     byKind[kind].push(entry);
     scene.add(mesh);
     traffic.push(entry);
@@ -373,6 +497,29 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
   }));
   [['auto', 0xf5be14, 0.2, 1], ['bike', 0x8f1d1d, 0.42, -1], ['auto', 0xf5be14, 0.7, -1], ['bike', 0x24344d, 0.9, 1]]
     .forEach(([kind, paint, t, dir]) => add(kind, paint, { curve: homeRoad, t, speed: 5.5, dir, laneOffset: -dir * 1.35 }));
+
+  townRoutes.forEach((route, rIdx) => {
+    if (!route?.curve) return;
+    const kinds = Array.isArray(route.kinds) && route.kinds.length ? route.kinds : ['auto', 'bike', 'car', 'bus'];
+    const count = Math.max(1, route.count ?? kinds.length);
+    const baseOffset = route.laneOffset ?? 1.8;
+    for (let i = 0; i < count; i++) {
+      const kind = VEHICLES[kinds[i % kinds.length]] ? kinds[i % kinds.length] : 'auto';
+      const dir = route.dir ?? (i % 2 === 0 ? 1 : -1);
+      const paint = kind === 'auto'
+        ? 0xf5be14
+        : kind === 'bus'
+          ? BUS_PAINTS[(i + rIdx) % BUS_PAINTS.length]
+          : PAINTS[(i * 2 + rIdx * 3) % PAINTS.length];
+      add(kind, paint, {
+        curve: route.curve,
+        t: ((i + 0.15) / count + rIdx * 0.13) % 1,
+        speed: route.speed ?? Math.round((HIGHWAY_SPEEDS[kind] || 10) * 0.55 * 10) / 10,
+        dir,
+        laneOffset: route.dir != null ? baseOffset : -dir * Math.abs(baseOffset),
+      });
+    }
+  });
 
   upgradeTrafficModels(byKind);
 }
@@ -406,6 +553,7 @@ function attachVehicleClone(entry, template, addRiders = false) {
   entry.mesh.clear();
   entry.mesh.add(clone);
   if (addRiders) addAutoRiders(entry.mesh);
+  attachLightMeshes(entry);
   entry.wheels = wheels;
 }
 

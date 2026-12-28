@@ -1,8 +1,8 @@
 # Kerala3D
 
-A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. The map loads in grid squares around you as you move.
+A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544 and Aluva town roads with live traffic, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. Switch between Morning, Sunset, Evening and **Kerala Monsoon** rain, toggle **Maha Shivaratri festive lights** along Aluva Manappuram and the Mahadeva Temple ghats, or swap vehicles on the fly. The map loads in grid squares around you as you move.
 
-**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
+**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
 
 ![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
 
@@ -19,13 +19,15 @@ pnpm dev
 
 | Key | Action |
 |---|---|
-| W / S, A / D | Drive, steer |
+| W / S, A / D | Drive, steer (or on-screen touch controls on mobile) |
 | Space | Handbrake |
 | E | Start or stop the engine |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
-| L | Lighting |
-| N, H | Sound, horn |
+| L | Cycle lighting (Morning / Sunset / Evening / Monsoon) |
+| N, H | Sound, horn (nearby traffic reacts) |
+| Lights button | Toggle Maha Shivaratri festive lights at Aluva |
+| Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
 
 ## Not in this repository
 

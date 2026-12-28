@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildAmbattukavuWorld } from './world.js';
-import { createAutoMesh } from './zones/vehicles.js';
+import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
 import {
   LANDMARKS,
@@ -35,7 +36,10 @@ const toastEl = document.getElementById('toast');
 const jumpSelect = document.getElementById('btn-jump');
 const engineBtn = document.getElementById('btn-engine');
 const viewBtn = document.getElementById('btn-view');
+const festivalBtn = document.getElementById('btn-festival');
+const vehicleBtn = document.getElementById('btn-vehicle');
 const timeBtn = document.getElementById('btn-time');
+const touchButtons = document.querySelectorAll('#touch-controls .touch-btn');
 const winOverlay = document.getElementById('win-overlay');
 
 const MAX_DPR = 1.5;
@@ -88,7 +92,17 @@ scene.add(sky);
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT = null;
 
-const { animatables, colliders, culler, metroCurve, railCurve, stream } = buildAmbattukavuWorld(scene);
+const {
+  animatables,
+  colliders,
+  culler,
+  metroCurve,
+  railCurve,
+  stream,
+  updateSignals,
+  updateBoats,
+  setFestival,
+} = buildAmbattukavuWorld(scene);
 
 const METRO_SAMPLES = 1000;
 const METRO_STOPS = LANDMARKS.filter(({ id }) => id.endsWith('-metro')).map(({ x, z }) => {
@@ -115,6 +129,8 @@ const TIMES = [
     signGlow: 0.25,
     areaLightScale: 0.0,
     headlightIntensity: 0.0,
+    trafficHeadGlow: 0.0,
+    trafficTailGlow: 0.12,
   },
   {
     name: 'Sunset',
@@ -133,6 +149,8 @@ const TIMES = [
     signGlow: 1.0,
     areaLightScale: 0.85,
     headlightIntensity: 32,
+    trafficHeadGlow: 1.5,
+    trafficTailGlow: 1.0,
   },
   {
     name: 'Evening',
@@ -152,9 +170,88 @@ const TIMES = [
     signGlow: 1.85,
     areaLightScale: 1.35,
     headlightIntensity: 55,
+    trafficHeadGlow: 2.3,
+    trafficTailGlow: 1.6,
+  },
+  {
+    name: 'Monsoon',
+    elevation: 28,
+    azimuth: 112,
+    turbidity: 14,
+    rayleigh: 0.45,
+    fog: 0x5c6f7e,
+    fogDensity: 0.0036,
+    exposure: 0.56,
+    balance: [0.88, 0.96, 1.08],
+    sunColor: 0xaec4d8,
+    sunIntensity: 1.9,
+    hemiIntensity: 1.15,
+    hemiSky: 0x8ea4b8,
+    lampGlow: 1.15,
+    signGlow: 1.3,
+    areaLightScale: 0.75,
+    headlightIntensity: 38,
+    trafficHeadGlow: 1.75,
+    trafficTailGlow: 1.3,
   },
 ];
 let timeIdx = 0;
+
+// GPU-friendly rain streak system (LineSegments following camera, visible only in Monsoon)
+const RAIN_COUNT = 1200;
+const RAIN_SPAN_X = 48;
+const RAIN_SPAN_Y = 26;
+const RAIN_STREAK = 0.85;
+const rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
+const rainSpeeds = new Float32Array(RAIN_COUNT);
+for (let i = 0; i < RAIN_COUNT; i++) {
+  const rx = (Math.random() - 0.5) * RAIN_SPAN_X;
+  const ry = Math.random() * RAIN_SPAN_Y;
+  const rz = (Math.random() - 0.5) * RAIN_SPAN_X;
+  const idx = i * 6;
+  rainPositions[idx] = rx;
+  rainPositions[idx + 1] = ry;
+  rainPositions[idx + 2] = rz;
+  rainPositions[idx + 3] = rx - 0.14;
+  rainPositions[idx + 4] = ry - RAIN_STREAK;
+  rainPositions[idx + 5] = rz + 0.06;
+  rainSpeeds[i] = 22 + Math.random() * 14;
+}
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+const rainMat = new THREE.LineBasicMaterial({
+  color: 0xcfe2f3,
+  transparent: true,
+  opacity: 0.36,
+  depthWrite: false,
+});
+const rain = new THREE.LineSegments(rainGeo, rainMat);
+rain.frustumCulled = false;
+rain.visible = false;
+scene.add(rain);
+
+function updateRain(dt) {
+  rain.visible = timeIdx === 3 && !state.mapView;
+  if (!rain.visible) return;
+  rain.position.set(camera.position.x, camera.position.y - 6, camera.position.z);
+  const attr = rainGeo.attributes.position;
+  const arr = attr.array;
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    const idx = i * 6;
+    const dy = rainSpeeds[i] * dt;
+    let y = arr[idx + 1] - dy;
+    if (y < -4) {
+      y += RAIN_SPAN_Y;
+      arr[idx] = (Math.random() - 0.5) * RAIN_SPAN_X;
+      arr[idx + 2] = (Math.random() - 0.5) * RAIN_SPAN_X;
+    }
+    arr[idx + 1] = y;
+    arr[idx + 3] = arr[idx] - 0.14;
+    arr[idx + 4] = y - RAIN_STREAK;
+    arr[idx + 5] = arr[idx + 2] + 0.06;
+  }
+  attr.needsUpdate = true;
+}
 
 const AREA_LIGHT_SPECS = [
   { id: 'ambattukavu-metro', y: 8.8, color: 0xe0f4ff, base: 160, dist: 70 },
@@ -275,6 +372,8 @@ function applyTime(idx) {
   if (bmwHeadMat) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
   }
+  setTrafficLightGlow(animatables.traffic, t.trafficHeadGlow ?? 0, t.trafficTailGlow ?? 0);
+  rain.visible = idx === 3 && (typeof state === 'undefined' ? true : !state.mapView);
   timeBtn.textContent = t.name;
 }
 applyTime(0);
@@ -503,6 +602,20 @@ function showCarProgress({ lengthComputable, loaded, total }) {
   if (lengthComputable) loadedShares.car = (loaded / total) * 0.9;
 }
 
+let bmwModel = null;
+let bmwWheelRig = null;
+let activeVehicleIdx = 0;
+const altVehicleCache = new Map();
+const gltfLoader = new GLTFLoader();
+const VEHICLE_SPECS = [
+  { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
+  { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
+  { id: 'jeep', label: '4x4 Jeep', url: 'models/vehicles/off-road-4x4.glb', targetLen: 4.2, eye: [0.34, 1.38, -0.1], wheelRadius: 0.38 },
+  { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
+];
+let activeAltWheels = [];
+let activeAltWheelRadius = 0.3;
+
 const objLoader = new PackedOBJLoader();
 objLoader.load(
   'models/bmw-e30/m3-e30.obj.gzip',
@@ -613,6 +726,8 @@ objLoader.load(
     obj.position.y -= scaledBox.min.y;
 
     chassis.add(obj);
+    bmwModel = obj;
+    bmwWheelRig = wheelRig;
     bmwContactShadow.visible = true;
     playerAuto.updateWorldMatrix(true, true);
     playerAuto.attach(wheelRig);
@@ -630,6 +745,79 @@ objLoader.load(
     chassis.add(createAutoMesh());
   }
 );
+
+function showActiveVehicle(spec) {
+  const isBmw = spec.id === 'bmw';
+  if (bmwModel) bmwModel.visible = isBmw;
+  if (bmwWheelRig) bmwWheelRig.visible = isBmw;
+  bmwContactShadow.visible = isBmw && bmwReady;
+  altVehicleCache.forEach(({ group }, id) => {
+    group.visible = id === spec.id;
+  });
+  DRIVER_EYE.set(spec.eye[0], spec.eye[1], spec.eye[2]);
+  if (isBmw) {
+    activeAltWheels = [];
+    activeAltWheelRadius = bmwWheelRadius;
+  } else {
+    const entry = altVehicleCache.get(spec.id);
+    activeAltWheels = entry ? entry.wheels : [];
+    activeAltWheelRadius = spec.wheelRadius || 0.3;
+  }
+  if (vehicleBtn) vehicleBtn.textContent = spec.label;
+}
+
+function cycleVehicle() {
+  const nextIdx = (activeVehicleIdx + 1) % VEHICLE_SPECS.length;
+  const spec = VEHICLE_SPECS[nextIdx];
+  activeVehicleIdx = nextIdx;
+  if (spec.id === 'bmw' || altVehicleCache.has(spec.id)) {
+    showActiveVehicle(spec);
+    showToast(`Vehicle: ${spec.label}`);
+    return;
+  }
+  if (vehicleBtn) vehicleBtn.textContent = `Loading ${spec.label}…`;
+  gltfLoader.load(
+    spec.url,
+    (gltf) => {
+      const root = gltf.scene;
+      const wheels = [];
+      root.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+        if (/wheel/i.test(child.name || '') && (child.isMesh || child.isGroup)) {
+          wheels.push(child);
+        }
+      });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const maxHoriz = Math.max(size.x, size.z) || 1;
+      const scale = spec.targetLen / maxHoriz;
+      root.scale.setScalar(scale);
+      if (size.x > size.z) root.rotation.y = Math.PI / 2;
+      const scaledBox = new THREE.Box3().setFromObject(root);
+      const center = scaledBox.getCenter(new THREE.Vector3());
+      root.position.set(-center.x, -scaledBox.min.y, -center.z);
+      const wrap = new THREE.Group();
+      wrap.add(root);
+      wrap.visible = false;
+      chassis.add(wrap);
+      altVehicleCache.set(spec.id, { group: wrap, wheels });
+      if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
+        showActiveVehicle(spec);
+        showToast(`Vehicle: ${spec.label}`);
+      }
+    },
+    undefined,
+    (err) => {
+      console.warn('Vehicle load error:', err);
+      showToast(`Could not load ${spec.label}`);
+      activeVehicleIdx = 0;
+      showActiveVehicle(VEHICLE_SPECS[0]);
+    }
+  );
+}
 
 const DRIVER_EYE = new THREE.Vector3(0.34, 1.13, -0.22);
 const DRIVER_PITCH = -0.05;
@@ -894,7 +1082,11 @@ window.addEventListener('keydown', (e) => {
   if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyN') toggleSound();
-  if (e.code === 'KeyH') playAutoHorn();
+  if (e.code === 'KeyH') {
+    playAutoHorn();
+    const yielded = reactToHorn(animatables.traffic, car.x, car.z);
+    if (yielded > 0) showToast(`Honked — ${yielded} nearby vehicle${yielded > 1 ? 's' : ''} yielding`);
+  }
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') e.preventDefault();
@@ -956,9 +1148,39 @@ viewBtn.addEventListener('click', toggleDriverView);
 window.addEventListener('pointerup', startEngineSound);
 document.addEventListener('visibilitychange', () => engineSound?.update(engine, false));
 minimapBtn.addEventListener('click', () => toggleMapView());
+let festivalOn = false;
+festivalBtn?.addEventListener('click', () => {
+  festivalOn = !festivalOn;
+  setFestival?.(festivalOn);
+  festivalBtn.setAttribute('aria-pressed', String(festivalOn));
+  festivalBtn.classList.toggle('active', festivalOn);
+  showToast(festivalOn ? 'Maha Shivaratri lights ON at Aluva Manappuram!' : 'Festive lights off');
+});
+vehicleBtn?.addEventListener('click', cycleVehicle);
 timeBtn.addEventListener('click', () => {
   timeIdx = (timeIdx + 1) % TIMES.length;
   applyTime(timeIdx);
+});
+touchButtons.forEach((btn) => {
+  const code = btn.dataset.key;
+  if (!code) return;
+  const press = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    keys[code] = true;
+    btn.classList.add('pressed');
+    startEngineSound();
+    if (PEDAL_KEYS.has(code)) startIgnition();
+  };
+  const release = (e) => {
+    e.preventDefault();
+    keys[code] = false;
+    btn.classList.remove('pressed');
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('pointerleave', release);
 });
 document.getElementById('btn-replay').addEventListener('click', resetGame);
 document.getElementById('btn-freeroam').addEventListener('click', () => {
@@ -1014,9 +1236,12 @@ function poseCar(handbrake, dt) {
   playerAuto.position.set(car.x, car.y + car.surface, car.z);
   playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
-  const spin = (car.speed * dt) / bmwWheelRadius;
+  const spin = (car.speed * dt) / (activeVehicleIdx === 0 ? bmwWheelRadius : activeAltWheelRadius);
   bmwFrontWheels.forEach((wheel) => { wheel.rotation.x += spin; });
   if (!handbrake) bmwRearWheels.forEach((wheel) => { wheel.rotation.x += spin; });
+  if (activeAltWheels.length) {
+    activeAltWheels.forEach((wheel) => { wheel.rotation.x += spin; });
+  }
   bmwSteerPivots.forEach((pivot) => { pivot.rotation.y = car.steer; });
   if (bmwSteeringWheel) bmwSteeringWheel.rotation.z = -car.steer * STEERING_WHEEL.steerRatio;
 
@@ -1252,8 +1477,9 @@ function animate() {
     if (tmpTan.lengthSq() > 1e-8) tmpTan.normalize();
     else tmpTan.set(0, 0, 1);
 
+    if (v.hornYield > 0) v.hornYield = Math.max(0, v.hornYield - dt);
     const blocked = isCarBlocking(v, tmpTan.x, tmpTan.z);
-    const curSpeed = blocked ? 0 : v.speed;
+    const curSpeed = blocked ? 0 : (v.hornYield > 0 ? v.speed * 0.35 : v.speed);
     v.t += (v.dir * curSpeed * dt) / len;
     v.t = v.roams ? keepAround(v.t, playerAlong, TRAFFIC_REACH / len) : THREE.MathUtils.euclideanModulo(v.t, 1);
 
@@ -1287,6 +1513,9 @@ function animate() {
     }
   });
 
+  updateSignals?.(t);
+  updateBoats?.(t);
+  updateRain(dt);
   animatables.shaderUniforms.forEach(({ uTime }) => { uTime.value = t; });
   const { grass } = animatables;
   sky.position.set(camera.position.x, 0, camera.position.z);
@@ -1337,14 +1566,14 @@ function animate() {
 
   const curTime = TIMES[timeIdx];
   if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity;
-  pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.14 : 0.07);
+  pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.14 : timeIdx === 3 ? 0.09 : 0.07);
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);
   look.uBalance.value.fromArray(curTime.balance);
   const sunWorld = tmpPt.copy(sunDirVec).multiplyScalar(500).add(camera.position).project(camera);
   look.uSunScreen.value.set(sunWorld.x * 0.5 + 0.5, sunWorld.y * 0.5 + 0.5);
   const facingSun = Math.max(0, camera.getWorldDirection(tmpAhead).dot(sunDirVec));
-  look.uSunStrength.value = (timeIdx === 1 ? 0.28 : timeIdx === 0 ? 0.05 : 0.04) * facingSun;
+  look.uSunStrength.value = (timeIdx === 1 ? 0.28 : timeIdx === 0 ? 0.05 : timeIdx === 3 ? 0.02 : 0.04) * facingSun;
   look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : 1.0, 8, dt);
 
   pipeline.render();

@@ -35,7 +35,7 @@ const GROUND_COLOR = `
   diffuseColor.rgb = cover * clumpsAt(spot) * (0.82 + worldNoise(spot * 52.0) * 0.36);
 `;
 
-const PATCH = 40;
+const PATCH = 120;
 function landPatch(firstColumn, firstRow) {
   const { heights, columns, rows } = terrain;
   const across = Math.min(PATCH, columns - 1 - firstColumn) + 1;
