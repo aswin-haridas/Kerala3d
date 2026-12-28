@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BOUNDS, geo, terrain } from '../mapData.js';
 import { resample } from '../polyline.js';
-import { addMerged, createRandom, drape, polygonGeometry, strip, sweep } from '../shapes.js';
+import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, sweep } from '../shapes.js';
 import { CELL } from '../terrain.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, shadeByWorld, SOIL } from './materials.js';
 
