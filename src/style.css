@@ -92,6 +92,16 @@ body {
   color: #051414;
 }
 
+.jump-select {
+  padding-right: 12px;
+  max-width: 170px;
+}
+
+.jump-select option {
+  background: #0d161c;
+  color: var(--text);
+}
+
 .minimap-wrap {
   position: fixed;
   right: 14px;

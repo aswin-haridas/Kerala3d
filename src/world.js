@@ -4,6 +4,7 @@ import { createColliders, overlapsBox } from './grid.js';
 import { geo, HIGHWAY, HOME_ROAD } from './mapData.js';
 import { createTileStream } from './streaming.js';
 import { TILE, tileCentre, tileNeighbours } from './tiles.js';
+import { buildAluva } from './zones/aluva.js';
 import { buildGround } from './zones/ground.js';
 import { buildJunction } from './zones/junction.js';
 import { createMaterials } from './zones/materials.js';
@@ -44,6 +45,7 @@ export function buildAmbattukavuWorld(scene) {
   buildJunction(scene, context);
   buildRoadside(scene, context);
   const curves = buildMetro(scene, context);
+  buildAluva(scene, context);
   buildTraffic(scene, animatables.traffic, {
     ...HIGHWAY,
     highway: groundCurve(HIGHWAY.centre),

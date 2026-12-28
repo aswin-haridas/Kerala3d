@@ -1,6 +1,6 @@
 # Kerala3D
 
-A 3D drive through Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544, under the Kochi Metro line. The map loads in grid squares around you as you move.
+A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. The map loads in grid squares around you as you move.
 
 **[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
 

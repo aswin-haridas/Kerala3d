@@ -21,11 +21,22 @@ const STATIONS = [
   { id: 'ambattukavu-metro', title: 'AMBATTUKAVU', local: 'അമ്പാട്ടുകാവ്' },
   { id: 'muttom-metro', title: 'MUTTOM', local: 'മുട്ടം' },
   { id: 'kalamassery-metro', title: 'KALAMASSERY', local: 'കളമശ്ശേരി' },
-];
+  { id: 'companypadi-metro', title: 'COMPANYPADY', local: 'കമ്പനിപ്പടി' },
+  { id: 'pulinchodu-metro', title: 'PULINCHODU', local: 'പുളിഞ്ചോട്' },
+  { id: 'aluva-metro', title: 'ALUVA', local: 'ആലുവ' },
+].filter(({ id }) => Boolean(landmark(id)));
+
+const WATER_BOXES = geo.water.map((polygon) => {
+  const [xs, zs] = [0, 1].map((axis) => polygon.map((p) => p[axis]));
+  return { polygon, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+});
+const inWater = (x, z) => WATER_BOXES.some(({ polygon, x0, x1, z0, z1 }) => (
+  x >= x0 && x <= x1 && z >= z0 && z <= z1 && insidePolygon(x, z, polygon)
+));
 
 const curveThrough = (points) => {
   const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, heightAt(x, z) + y, z)), false, 'centripetal');
-  curve.arcLengthDivisions = 1200;
+  curve.arcLengthDivisions = 2400;
   return curve;
 };
 
@@ -68,6 +79,7 @@ function buildPiers(scene, { colliders, culler, materials }) {
     const inMedian = closestOnLine(x, z, HIGHWAY.centre).distance < 0.8;
     const base = inMedian ? y : 0;
     if (STATIONS.some(({ id }) => Math.hypot(x - landmark(id).x, z - landmark(id).z) < STATION.length / 2)) return;
+    if (inWater(x, z)) return;
     if (geo.railTracks.some((track) => closestOnLine(x, z, track).distance < 5) || (!inMedian && roadClearance(x, z) < 1.3)) return;
     columns.add(x, (base + y + 7.9) / 2, z, 0.95, y + 7.9 - base, 0.95, yaw, 0xffffff);
     plinths.add(x, base + 0.75, z, 1.12, 1.1, 1.12, yaw, 0xd6ae35);
@@ -221,7 +233,9 @@ function buildRailway(scene, { culler, materials, colliders }) {
   tracks.forEach((points) => frames(resample(points, 0.7)).forEach(({ x, z, yaw }) => sleepers.add(x, 0.68, z, 2.6, 0.2, 0.26, yaw, 0xd0ccc2)));
   const contact = [];
   const above = ({ x, z }, y) => [x, heightAt(x, z) + y, z];
+  const aluvaRail = landmark('aluva-railway');
   tracks.forEach((points, t) => frames(resample(points, 45)).forEach(({ x, z, rx, rz, yaw }) => {
+    if (aluvaRail && Math.hypot(x - aluvaRail.x, z - aluvaRail.z) < 120) return;
     const side = t === 0 ? -1 : 1;
     const px = x + rx * side * 3.1;
     const pz = z + rz * side * 3.1;
@@ -441,8 +455,8 @@ export function buildMetro(scene, context) {
   buildSolarFarm(scene, context);
   const railTracks = buildRailway(scene, context);
 
-  context.animatables.metroTrains = [0.02, 0.35, 0.68].map((t) => ({ train: createMetroTrain(), t, wait: 0 }));
-  context.animatables.railTrains = [0.05, 0.55].map((t) => ({ train: createRailTrain(), t }));
+  context.animatables.metroTrains = [0.02, 0.22, 0.42, 0.62, 0.82].map((t) => ({ train: createMetroTrain(), t, wait: 0 }));
+  context.animatables.railTrains = [0.05, 0.38, 0.72].map((t) => ({ train: createRailTrain(), t }));
   [...context.animatables.metroTrains, ...context.animatables.railTrains].forEach(({ train }) => scene.add(train));
   return {
     metroCurve: curveThrough(offsetLine(METRO_LINE, -TRACK_OFFSET).map(([x, z, y]) => [x, z, y + RAIL_TOP])),

@@ -19,7 +19,7 @@ import { createLoadingScreen } from './loading.js';
 import { createPipeline } from './render.js';
 import { createSharpness } from './sharpness.js';
 import { closestOnLine } from './polyline.js';
-import { groundHeight, surfaceHeight } from './zones/roads.js';
+import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
 import { gunzipText } from './gunzip.js';
 import { sharpenPhotos } from './zones/materials.js';
@@ -32,6 +32,7 @@ const mmCtx = minimapCanvas.getContext('2d');
 
 const nextTargetEl = document.getElementById('next-target');
 const toastEl = document.getElementById('toast');
+const jumpSelect = document.getElementById('btn-jump');
 const engineBtn = document.getElementById('btn-engine');
 const viewBtn = document.getElementById('btn-view');
 const timeBtn = document.getElementById('btn-time');
@@ -50,7 +51,9 @@ renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const NEAREST_VIEW = 0.15;
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, 2600);
+const DRIVE_FAR = 4200;
+const MAP_FAR = 16000;
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, DRIVE_FAR);
 
 const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x8a7a55, 0.95);
 scene.add(hemiLight);
@@ -80,18 +83,19 @@ scene.add(sunLight.target);
 const pipeline = createPipeline(renderer, scene, camera);
 
 const sky = new Sky();
-sky.scale.setScalar(2400);
+sky.scale.setScalar(3800);
 scene.add(sky);
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT = null;
 
 const { animatables, colliders, culler, metroCurve, railCurve, stream } = buildAmbattukavuWorld(scene);
 
+const METRO_SAMPLES = 1000;
 const METRO_STOPS = LANDMARKS.filter(({ id }) => id.endsWith('-metro')).map(({ x, z }) => {
-  const samples = metroCurve.getSpacedPoints(600);
+  const samples = metroCurve.getSpacedPoints(METRO_SAMPLES);
   const distances = samples.map((p) => Math.hypot(p.x - x, p.z - z));
-  return distances.indexOf(Math.min(...distances)) / 600;
-});
+  return distances.indexOf(Math.min(...distances)) / METRO_SAMPLES;
+}).sort((a, b) => a - b);
 
 const TIMES = [
   {
@@ -152,7 +156,7 @@ const TIMES = [
 ];
 let timeIdx = 0;
 
-const AREA_LIGHTS = [
+const AREA_LIGHT_SPECS = [
   { id: 'ambattukavu-metro', y: 8.8, color: 0xe0f4ff, base: 160, dist: 70 },
   { id: 'home-pocket', y: 6.4, color: 0xffd082, base: 60, dist: 36 },
   { id: 'muttom-yard', y: 14, color: 0xdff0ff, base: 160, dist: 90 },
@@ -160,13 +164,57 @@ const AREA_LIGHTS = [
   { id: 'hotel-hanata', y: 9, color: 0xffd89c, base: 80, dist: 46 },
   { id: 'ar-hardware', y: 7.5, color: 0xffd28a, base: 70, dist: 42 },
   { id: 'alikunjikkante', y: 6.2, color: 0xffbb66, base: 70, dist: 40 },
+  { id: 'companypadi-metro', y: 8.8, color: 0xe0f4ff, base: 140, dist: 70 },
+  { id: 'pulinchodu-metro', y: 8.8, color: 0xe0f4ff, base: 140, dist: 70 },
+  { id: 'aluva-metro', y: 9.2, color: 0xdcf7ff, base: 200, dist: 95 },
+  { id: 'aluva-railway', y: 8.0, color: 0xffe1a8, base: 170, dist: 90 },
+  { id: 'aluva-mahadeva-temple', y: 7.5, color: 0xffc068, base: 220, dist: 110 },
+  { id: 'aluva-manappuram', y: 8.5, color: 0xffd080, base: 150, dist: 95 },
+  { id: 'marthanda-varma-bridge', y: 11.5, color: 0xffcc78, base: 190, dist: 110 },
+  { id: 'mangalapuzha-bridge', y: 12.0, color: 0xffcf82, base: 180, dist: 105 },
+  { id: 'aluva-palace', y: 8.0, color: 0xffdaa0, base: 165, dist: 85 },
+  { id: 'advaita-ashram', y: 6.5, color: 0xffd496, base: 120, dist: 70 },
 ].map((spec) => {
-  const light = new THREE.PointLight(spec.color, 0, spec.dist, 1.7);
-  const { x, z } = landmark(spec.id);
-  light.position.set(x, heightAt(x, z) + spec.y, z);
+  const place = landmark(spec.id);
+  if (!place) return null;
+  return { ...spec, x: place.x, y: heightAt(place.x, place.z) + spec.y, z: place.z };
+}).filter(Boolean);
+
+const AREA_LIGHT_POOL_SIZE = 4;
+const AREA_LIGHTS = Array.from({ length: AREA_LIGHT_POOL_SIZE }, () => {
+  const light = new THREE.PointLight(0xffffff, 0, 80, 1.7);
+  light.visible = false;
   scene.add(light);
-  return { light, base: spec.base };
+  return light;
 });
+
+function updateAreaLights(x, z, scale) {
+  if (scale <= 0) {
+    AREA_LIGHTS.forEach((light) => {
+      light.intensity = 0;
+      light.visible = false;
+    });
+    return;
+  }
+  const nearest = AREA_LIGHT_SPECS
+    .map((spec) => ({ spec, d: Math.hypot(spec.x - x, spec.z - z) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, AREA_LIGHTS.length);
+  AREA_LIGHTS.forEach((light, i) => {
+    const entry = nearest[i];
+    if (!entry) {
+      light.intensity = 0;
+      light.visible = false;
+      return;
+    }
+    const { spec } = entry;
+    light.color.setHex(spec.color);
+    light.distance = spec.dist;
+    light.position.set(spec.x, spec.y, spec.z);
+    light.intensity = spec.base * scale;
+    light.visible = true;
+  });
+}
 
 let bmwHeadMat = null;
 const bmwHeadlights = [];
@@ -216,10 +264,9 @@ function applyTime(idx) {
       b.material.emissiveIntensity = lit ? t.lampGlow * 1.4 : 0;
     }
   });
-  AREA_LIGHTS.forEach(({ light, base }) => {
-    light.intensity = base * t.areaLightScale;
-    light.visible = light.intensity > 0;
-  });
+  const lx = typeof state === 'undefined' ? SPAWN.x : state.x;
+  const lz = typeof state === 'undefined' ? SPAWN.z : state.z;
+  updateAreaLights(lx, lz, t.areaLightScale);
   bmwHeadlights.forEach((hl) => {
     hl.intensity = t.headlightIntensity;
     hl.visible = hl.intensity > 0;
@@ -586,7 +633,8 @@ objLoader.load(
 const DRIVER_EYE = new THREE.Vector3(0.34, 1.13, -0.22);
 const DRIVER_PITCH = -0.05;
 const CAMERA_SETTLE_SECONDS = 10;
-const MAP_ZOOM = { start: 1150, min: 90, max: 2300 };
+const WORLD_SPAN = Math.max(BOUNDS.x1 - BOUNDS.x0, BOUNDS.z1 - BOUNDS.z0);
+const MAP_ZOOM = { start: 1800, min: 90, max: Math.max(4500, Math.ceil(WORLD_SPAN * 0.92)) };
 const state = {
   mapView: false,
   mapZoom: MAP_ZOOM.start,
@@ -733,7 +781,8 @@ function showToast(msg) {
 function toggleMapView(forceState) {
   state.mapView = typeof forceState === 'boolean' ? forceState : !state.mapView;
   minimapBtn.setAttribute('aria-pressed', String(state.mapView));
-  camera.near = state.mapView ? 20 : NEAREST_VIEW;
+  camera.near = state.mapView ? 40 : NEAREST_VIEW;
+  camera.far = state.mapView ? MAP_FAR : DRIVE_FAR;
   camera.updateProjectionMatrix();
   if (!state.mapView) {
     camera.up.set(0, 1, 0);
@@ -742,6 +791,58 @@ function toggleMapView(forceState) {
     state.mapPanX = state.x;
     state.mapPanZ = state.z;
   }
+}
+
+function nearestDrivePoint(x, z) {
+  const hw = closestOnLine(x, z, HIGHWAY.centre);
+  let best = { x: hw.x, z: hw.z, yaw: hw.yaw, distance: hw.distance, onHighway: true };
+  for (const lane of LANES) {
+    if (lane.width < 3.6) continue;
+    const hit = closestOnLine(x, z, lane.points);
+    if (hit.distance < best.distance) best = { x: hit.x, z: hit.z, yaw: hit.yaw, distance: hit.distance, onHighway: false };
+  }
+  return best;
+}
+
+function jumpToLocation(id) {
+  if (!id) return;
+  let target;
+  if (id === 'ambattukavu-home') {
+    target = { x: SPAWN.x, z: SPAWN.z, heading: SPAWN.heading, label: 'Ambattukavu (Home)' };
+  } else {
+    const place = landmark(id);
+    if (!place) return;
+    if (id === 'marthanda-varma-bridge' || id === 'mangalapuzha-bridge') {
+      const hit = closestOnLine(place.x, place.z, HIGHWAY.centre);
+      const backX = hit.x - Math.sin(hit.yaw) * 45;
+      const backZ = hit.z - Math.cos(hit.yaw) * 45;
+      const start = closestOnLine(backX, backZ, HIGHWAY.centre);
+      const off = HIGHWAY.carriagewayOffset;
+      target = {
+        x: start.x + Math.cos(start.yaw) * off,
+        z: start.z - Math.sin(start.yaw) * off,
+        heading: start.yaw,
+        label: place.name,
+      };
+    } else if (id === 'aluva-manappuram' || id === 'aluva-mahadeva-temple') {
+      target = { x: place.x + 12, z: place.z + 18, heading: Math.PI, label: place.name };
+    } else {
+      const road = nearestDrivePoint(place.x, place.z);
+      const shift = road.onHighway ? HIGHWAY.carriagewayOffset : 0;
+      const px = road.x + Math.cos(road.yaw) * shift;
+      const pz = road.z - Math.sin(road.yaw) * shift;
+      const heading = road.distance > 12 ? Math.atan2(place.x - px, place.z - pz) : road.yaw;
+      target = { x: px, z: pz, heading, label: place.name };
+    }
+  }
+  if (state.mapView) toggleMapView(false);
+  putCar(target.x, target.z, target.heading);
+  state.x = car.x;
+  state.z = car.z;
+  state.chaseYawOffset = 0;
+  poseCar(false, 0.016);
+  placeCarCamera(CAMERA_SETTLE_SECONDS);
+  showToast(`Jumped to ${target.label}`);
 }
 
 function applyDriverView() {
@@ -771,13 +872,14 @@ function resetGame() {
   state.won = false;
   if (state.mapView) toggleMapView(false);
   winOverlay.classList.add('hidden');
-  showToast('Welcome to Ambattukavu! Explore all ' + LANDMARKS.length + ' landmarks.');
+  showToast('Welcome to Kochi & Aluva! Explore all ' + LANDMARKS.length + ' landmarks.');
 }
 
 const keys = {};
 const PEDAL_KEYS = new Set(['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown']);
 const DRIVE_SCROLL_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (e) => {
+  if (/^(SELECT|INPUT|TEXTAREA)$/.test(e.target?.tagName)) return;
   if (DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
@@ -842,6 +944,12 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', () => { dragging = false; });
+jumpSelect?.addEventListener('change', () => {
+  const id = jumpSelect.value;
+  jumpToLocation(id);
+  jumpSelect.value = '';
+  jumpSelect.blur();
+});
 engineBtn.addEventListener('click', toggleIgnition);
 viewBtn.addEventListener('click', toggleDriverView);
 window.addEventListener('pointerup', startEngineSound);
@@ -1273,5 +1381,5 @@ state.x = car.x;
 state.z = car.z;
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
-showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Ambattukavu! Free Roam.');
+showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Kochi & Aluva! Free Roam.');
 animate();

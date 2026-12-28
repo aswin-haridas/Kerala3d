@@ -79,18 +79,54 @@ function buildSurface(scene, cover) {
   }
 
   const beyond = new THREE.Mesh(
-    new THREE.CircleGeometry(7000, 48).rotateX(-Math.PI / 2),
+    new THREE.CircleGeometry(Math.max(14000, Math.hypot(WORLD_W, WORLD_D) * 1.4), 48).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x4a5a30, roughness: 1 }),
   );
   beyond.position.set((BOUNDS.x0 + BOUNDS.x1) / 2, -0.6, (BOUNDS.z0 + BOUNDS.z1) / 2);
   scene.add(beyond);
 }
 
-function buildWater(scene) {
-  const material = new THREE.MeshStandardMaterial({ color: 0x4d5f48, roughness: 0.08, metalness: 0.25, envMapIntensity: 1.4 });
-  const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.06, 20));
-  const streams = geo.streams.map((points) => sweep(resample(points, 5), strip(6, 0.05), { planar: 20 }));
+function buildWater(scene, animatables) {
+  const uTime = animatables.shaderUniforms?.[0]?.uTime ?? { value: 0 };
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x265458,
+    roughness: 0.14,
+    metalness: 0.3,
+    envMapIntensity: 1.5,
+    side: THREE.DoubleSide,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vWaterWorld;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float waveA = sin(vWaterWorld.x * 0.085 + vWaterWorld.z * 0.04 + uTime * 1.25);
+        float waveB = sin(vWaterWorld.z * 0.11 - vWaterWorld.x * 0.055 + uTime * 0.9);
+        float ripple = (waveA + waveB) * 0.5;
+        diffuseColor.rgb = mix(diffuseColor.rgb * 0.88, vec3(0.22, 0.44, 0.46), ripple * 0.5 + 0.5);`);
+  };
+  material.customProgramCacheKey = () => 'periyar-water';
+  const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.08, 28));
+  const streams = geo.streams.map((points) => sweep(resample(points, 5), strip(6, 0.06), { planar: 20 }));
   addMerged(scene, [...bodies, ...streams].map(drape), material);
+}
+
+function buildSandbanks(scene) {
+  if (!geo.sandbanks?.length) return;
+  const material = shadeByWorld(
+    new THREE.MeshStandardMaterial({ color: 0xcfb27c, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
+    `
+      float grain = worldNoise(vWorld.xz * 2.8) * 0.12 + worldNoise(vWorld.xz * 12.0) * 0.08;
+      float damp = smoothstep(0.35, 0.85, worldNoise(vWorld.xz * 0.18 + 11.0));
+      diffuseColor.rgb = mix(vec3(0.84, 0.72, 0.48), vec3(0.68, 0.56, 0.36), damp * 0.45) * (0.9 + grain);
+    `,
+    { relief: 'float relief = worldNoise(vWorld.xz * 6.0) * 0.015;' },
+  );
+  const banks = geo.sandbanks.filter((poly) => poly.length >= 3).map((polygon) => drapeArea(polygonGeometry(polygon, 0.09, 14)));
+  addMerged(scene, banks, material);
 }
 
 export function bladeTuft() {
@@ -165,6 +201,7 @@ function buildGrass(scene, cover, animatables) {
 export function buildGround(scene, { animatables }) {
   const cover = loadLandcover();
   buildSurface(scene, cover);
-  buildWater(scene);
+  buildWater(scene, animatables);
+  buildSandbanks(scene);
   buildGrass(scene, cover, animatables);
 }

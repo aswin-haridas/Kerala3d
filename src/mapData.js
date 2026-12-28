@@ -18,8 +18,28 @@ function middleOf(line, other) {
   });
 }
 
+function bridgeDeckHeight(x, z, bridges = []) {
+  return bridges.reduce((highest, bridge) => {
+    if (!/marthanda varma|mangalapuzha/i.test(bridge.name ?? '') || !bridge.pts?.length) return highest;
+    const target = /mangalapuzha/i.test(bridge.name) ? 5.8 : 5.4;
+    const a = bridge.pts[0];
+    const b = bridge.pts.at(-1);
+    const cx = (a[0] + b[0]) / 2;
+    const cz = (a[1] + b[1]) / 2;
+    const halfLen = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+    const ramp = 115;
+    const away = Math.hypot(x - cx, z - cz);
+    const climb = Math.max(0, Math.min(1, (halfLen + 8 + ramp - away) / ramp));
+    return Math.max(highest, target * climb * climb * (3 - 2 * climb));
+  }, 0);
+}
+
 export const HIGHWAY = {
-  centre: resample(smooth(middleOf(geo.highwayWest, geo.highwayEast), 14), HIGHWAY_STEP).map(([x, z]) => [x, z, flyoverHeight(x, z, geo.crossings)]),
+  centre: resample(smooth(middleOf(geo.highwayWest, geo.highwayEast), 14), HIGHWAY_STEP).map(([x, z]) => [
+    x,
+    z,
+    Math.max(flyoverHeight(x, z, geo.crossings), bridgeDeckHeight(x, z, geo.bridges)),
+  ]),
   laneWidth: 3.75,
   carriagewayWidth: 8.6,
   medianWidth: 4.2,
@@ -37,6 +57,12 @@ export const METRO_LINE = smooth(resample(geo.metroMain, HIGHWAY_STEP).map(follo
 
 const placeAt = (id, name, ml, x, z) => ({ id, name, ml, x, z });
 const makeLandmark = (id, name, ml, u, v) => ({ id, name, ml, ...uvToWorld(u, v) });
+const fromAluva = (id, name, ml) => {
+  const item = geo.aluvaLandmarks?.[id];
+  return item && Number.isFinite(item.x) && Number.isFinite(item.z)
+    ? { id, name: name ?? item.name, ml: ml ?? item.ml, x: item.x, z: item.z }
+    : null;
+};
 
 export const LANDMARKS = [
   makeLandmark('ambattukavu-metro', 'Ambattukavu Metro Station', 'അമ്പാട്ടുകാവ്', 0.393, 0.480),
@@ -53,13 +79,48 @@ export const LANDMARKS = [
   placeAt('kalamassery-metro', 'Kalamassery Metro Station', 'കളമശ്ശേരി', -1997, 2269),
   placeAt('kalamassery-railway', 'Kalamassery Railway Station', 'കളമശ്ശേരി റെയിൽവേ സ്റ്റേഷൻ', -1444, 1846),
   placeAt('bismi', 'Bismi Hypermarket', 'ബിസ്മി ഹൈപ്പർമാർക്കറ്റ്', -2360, 3105),
-];
+  fromAluva('companypadi-metro', 'Companypadi Metro Station', 'കമ്പനിപ്പടി'),
+  fromAluva('pulinchodu-metro', 'Pulinchodu Metro Station', 'പുളിഞ്ചോട്'),
+  fromAluva('aluva-metro', 'Aluva Metro Station', 'ആലുവ മെട്രോ'),
+  fromAluva('aluva-railway', 'Aluva Railway Station', 'ആലുവ റെയിൽവേ സ്റ്റേഷൻ'),
+  fromAluva('aluva-ksrtc', 'Aluva KSRTC Bus Stand', 'ആലുവ കെ.എസ്.ആർ.ടി.സി'),
+  fromAluva('bank-junction', 'Bank Junction', 'ബാങ്ക് ജംഗ്ഷൻ'),
+  fromAluva('federal-bank-hq', 'Federal Bank HQ', 'ഫെഡറൽ ബാങ്ക് ആസ്ഥാനം'),
+  fromAluva('aluva-town-hall', 'Aluva Town Hall', 'ആലുവ ടൗൺ ഹാൾ'),
+  fromAluva('subash-maidan', 'Subash Maidan', 'സുഭാഷ് മൈതാനം'),
+  fromAluva('aluva-sreekrishna-temple', 'Aluva Sreekrishna Swamy Temple', 'ആലുവ ശ്രീകൃഷ്ണ ക്ഷേത്രം'),
+  fromAluva('aluva-palace', 'Aluva Palace', 'ആലുവ കൊട്ടാരം'),
+  fromAluva('advaita-ashram', 'Advaita Ashram', 'അദ്വൈതാശ്രമം'),
+  fromAluva('manappuram-footbridge', 'Manappuram Foot Overbridge', 'മണപ്പുറം നടപ്പാലം'),
+  fromAluva('aluva-mahadeva-temple', 'Aluva Mahadeva Temple', 'ആലുവ മഹാദേവ ക്ഷേത്രം'),
+  fromAluva('aluva-manappuram', 'Aluva Manappuram', 'ആലുവ മണപ്പുറം'),
+  fromAluva('marthanda-varma-bridge', 'Marthanda Varma Bridge', 'മാർത്താണ്ഡവർമ പാലം'),
+  fromAluva('aluva-railway-bridge', 'Aluva Railway Bridge', 'ആലുവ റെയിൽവേ പാലം'),
+  fromAluva('mangalapuzha-bridge', 'Mangalapuzha Bridge', 'മംഗലപ്പുഴ പാലം'),
+  fromAluva('st-joseph-seminary', "St. Joseph's Pontifical Seminary", 'സെന്റ് ജോസഫ് സെമിനാരി'),
+  fromAluva('thrikkunnathu-seminary', 'Thrikkunnathu Seminary', 'തൃക്കുന്നത്തു സെമിനാരി'),
+  fromAluva('aluva-juma-masjid', 'Aluva Juma Masjid', 'ആലുവ ജുമാ മസ്ജിദ്'),
+].filter(Boolean);
+
+const aluvaAt = (id, name, fallbackX, fallbackZ) => {
+  const item = geo.aluvaLandmarks?.[id];
+  return { name, x: item?.x ?? fallbackX, z: item?.z ?? fallbackZ };
+};
 
 const NEIGHBOURHOODS = [
   { name: 'Ambattukavu', x: -180, z: -30 },
   { name: 'Muttom', x: -731, z: 700 },
   { name: 'Kalamassery', x: -1750, z: 1850 },
   { name: 'Kalamassery', x: -2245, z: 2973 },
+  aluvaAt('companypadi-metro', 'Companypadi', 239, -913),
+  aluvaAt('pulinchodu-metro', 'Pulinchodu', 701, -1769),
+  aluvaAt('aluva-town-hall', 'Aluva Town', 2099, -3589),
+  aluvaAt('aluva-railway', 'Aluva Town', 1788, -3230),
+  aluvaAt('aluva-manappuram', 'Aluva Manappuram', 1555, -4180),
+  aluvaAt('aluva-palace', 'Periyar Nagar', 1664, -3866),
+  aluvaAt('bank-junction', 'Bank Junction', 1415, -3736),
+  { name: 'Thottakkattukara', x: 580, z: -3100 },
+  aluvaAt('mangalapuzha-bridge', 'Mangalapuzha', 80, -5221),
 ];
 export const neighbourhoodAt = (x, z) => NEIGHBOURHOODS
   .reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a)).name;
@@ -74,7 +135,10 @@ export const inPocket = (x, z) => insidePolygon(x, z, geo.pocket);
 
 export const SPAWN = { x: homeGate.x + 9, z: homeGate.z + 0.6, heading: Math.PI * 1.5 };
 
-const levelAround = (id, radius) => ({ ...landmark(id), radius, blend: 260 });
+const levelAround = (id, radius, blend = 260) => {
+  const spot = landmark(id);
+  return spot ? { x: spot.x, z: spot.z, radius, blend } : null;
+};
 export const terrain = createTerrain({
   bounds: BOUNDS,
   survey,
@@ -87,7 +151,12 @@ export const terrain = createTerrain({
     levelAround('muttom-metro', 110),
     levelAround('kalamassery-metro', 110),
     levelAround('kalamassery-railway', 170),
+    levelAround('companypadi-metro', 110),
+    levelAround('pulinchodu-metro', 110),
+    levelAround('aluva-metro', 120),
+    levelAround('aluva-railway', 180),
+    levelAround('aluva-palace', 95, 180),
     { x: HOME.x, z: HOME.z, radius: 45, blend: 90 },
-  ],
+  ].filter(Boolean),
 });
 export const { heightAt } = terrain;

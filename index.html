@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Kerala 3D — Drive Through Kochi</title>
+    <title>Kerala 3D — Drive Through Kochi &amp; Aluva</title>
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj.gzip" crossorigin />
   </head>
@@ -67,7 +67,7 @@
             <circle cx="173" cy="53" r="13" fill="#15191b" /><path d="M173 45V61M165 53H181" stroke="#cfd6d8" stroke-width="4" />
           </g>
         </svg>
-        <p id="loading-note">Starting in Ambattukavu</p>
+        <p id="loading-note">Starting in Kochi &amp; Aluva</p>
         <p class="loading-keys">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</span>
           <span><kbd>Space</kbd> handbrake</span>
@@ -76,7 +76,7 @@
         </p>
       </div>
     </div>
-    <canvas id="scene" aria-label="Interactive 3D recreation of Ambattukavu, Kochi"></canvas>
+    <canvas id="scene" aria-label="Interactive 3D recreation of Aluva and Ambattukavu, Kochi"></canvas>
 
     <svg class="map-marker" id="map-marker" viewBox="-20 -20 40 40" role="img" aria-label="Your location" hidden>
       <circle r="18" />
@@ -87,6 +87,19 @@
 
     <footer class="hud hud-bottom">
       <div class="toolbar">
+        <select id="btn-jump" class="pill jump-select" aria-label="Jump to location" title="Quick travel to a Kochi or Aluva landmark">
+          <option value="">Jump to…</option>
+          <option value="aluva-mahadeva-temple">Mahadeva Temple</option>
+          <option value="aluva-manappuram">Aluva Manappuram</option>
+          <option value="marthanda-varma-bridge">Marthanda Varma Bridge</option>
+          <option value="aluva-palace">Aluva Palace</option>
+          <option value="aluva-metro">Aluva Metro</option>
+          <option value="aluva-railway">Aluva Railway (AWY)</option>
+          <option value="advaita-ashram">Advaita Ashram</option>
+          <option value="mangalapuzha-bridge">Mangalapuzha Bridge</option>
+          <option value="st-joseph-seminary">St. Joseph's Seminary</option>
+          <option value="ambattukavu-home">Ambattukavu (Home)</option>
+        </select>
         <button id="btn-engine" type="button" class="pill active" title="Start or stop the engine (E)">Engine off · E</button>
         <button id="btn-view" type="button" class="pill" aria-pressed="false" title="Switch between chase camera and driver's view (C)">
           Chase View
@@ -107,9 +120,9 @@
     <div class="overlay hidden" id="win-overlay" role="dialog" aria-modal="true" aria-labelledby="win-title">
       <div class="overlay-card">
         <p class="eyebrow">KOCHI METRO EXPLORER</p>
-        <h2 id="win-title">Ambattukavu Explored!</h2>
+        <h2 id="win-title">Kochi &amp; Aluva Explored!</h2>
         <p class="overlay-sub">
-          You visited all 14 landmarks from Ambattukavu to Kalamassery.
+          You visited every landmark from Kalamassery to Aluva and the Periyar River.
         </p>
         <div class="overlay-actions">
           <button id="btn-replay" type="button" class="btn-primary">Play Again</button>

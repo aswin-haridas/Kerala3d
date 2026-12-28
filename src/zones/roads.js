@@ -58,6 +58,29 @@ export function surfaceHeight(x, z) {
     .reduce((height, { owner }) => Math.max(height, owner === HIGHWAY ? HIGHWAY_SURFACE : LANE_SURFACE), onPavedCorner(x, z) ? LANE_SURFACE : 0);
 }
 
+const BRIDGE_ZONES = (geo.bridges ?? []).filter((bridge) => bridge.pts?.length >= 2).map((bridge) => {
+  const [xs, zs] = [0, 1].map((axis) => bridge.pts.map((p) => p[axis]));
+  const pad = Math.max(12, (bridge.width ?? 8) + 6);
+  return {
+    name: bridge.name ?? '',
+    kind: bridge.kind ?? 'road',
+    isMajorRiver: /marthanda varma|mangalapuzha/i.test(bridge.name ?? ''),
+    pts: bridge.pts,
+    pad,
+    x0: Math.min(...xs) - pad,
+    x1: Math.max(...xs) + pad,
+    z0: Math.min(...zs) - pad,
+    z1: Math.max(...zs) + pad,
+  };
+});
+const nearBridge = (x, z, onlyMajor = false) => BRIDGE_ZONES.some((zone) => (
+  (!onlyMajor || zone.isMajorRiver)
+  && x >= zone.x0 && x <= zone.x1 && z >= zone.z0 && z <= zone.z1
+  && closestOnLine(x, z, zone.pts).distance < zone.pad
+));
+const onMajorRiverBridge = (x, z) => nearBridge(x, z, true);
+const onAnyBridge = (x, z) => nearBridge(x, z, false);
+
 const RAISED = 0.35;
 const DECK_THICKNESS = 0.9;
 const RAIL_CLEARANCE = 6;
@@ -84,11 +107,11 @@ function buildFlyovers(scene, { materials, colliders }) {
   const raised = [{ points: HIGHWAY.centre, halfWidth: HIGHWAY.halfWidth + 0.6, owner: HIGHWAY }, ...LANES.map((lane) => ({ points: lane.points, halfWidth: lane.width / 2 + 0.3, owner: lane }))]
     .flatMap(({ points, ...road }) => runsWhere(points, (p) => p[2] > RAISED).map((run) => ({ run, ...road })));
   const pieces = raised.flatMap(({ run, halfWidth, owner }) => {
-    const spans = (p) => p[2] > DECK_THICKNESS && nearRailway(p, halfWidth + RAIL_CLEARANCE);
+    const spans = (p) => p[2] > DECK_THICKNESS && (nearRailway(p, halfWidth + RAIL_CLEARANCE) || onMajorRiverBridge(p[0], p[1]));
     const deck = sweep(run, [[halfWidth, -DECK_THICKNESS], [-halfWidth, -DECK_THICKNESS]]);
     const sides = [-1, 1].flatMap((side) => {
       const edge = offsetLine(run, side * halfWidth);
-      const free = (p) => roadClearance(p[0], p[1], owner) > 0.4;
+      const free = (p) => roadClearance(p[0], p[1], owner) > 0.4 && !onMajorRiverBridge(p[0], p[1]);
       const barriers = runsWhere(edge, free);
       barriers.forEach((barrier) => frames(barrier).slice(1).forEach(({ x, z, yaw }, i) => {
         const before = barrier[i];
@@ -182,7 +205,7 @@ function buildStreetLamps(scene, culler, materials, colliders) {
   const arms = createBatch(new THREE.BoxGeometry(1, 1, 1), materials.metal, { far: 420 });
   const heads = createBatch(new THREE.BoxGeometry(1, 1, 1), materials.lampGlow, { far: 420 });
   frames(resample(HIGHWAY.centre, 32)).forEach(({ x, z, y, rx, rz, yaw }, i) => [-1, 1].forEach((side) => {
-    if (i % 2 === (side + 1) / 2) return;
+    if (i % 2 === (side + 1) / 2 || onMajorRiverBridge(x, z)) return;
     const px = x + rx * side * (HIGHWAY.halfWidth + 1.1);
     const pz = z + rz * side * (HIGHWAY.halfWidth + 1.1);
     steel.add(px, y + 4.6, pz, 0.2, 9.2, 0.2, 0, 0x3f7a58);
@@ -296,12 +319,12 @@ export function buildCulverts(scene, { culler, materials, colliders }, key) {
   lanesInTile(key).filter(({ lane }) => lane.width >= 3.8).forEach(({ lane, points }) => {
     let lastPlaced = -Infinity;
     frames(points).forEach(({ x, z, y, rx, rz, yaw, along }) => {
-      if (y > RAISED || along - lastPlaced < 12 || !crossesWater(x, z, yaw)) return;
+      if (y > RAISED || along - lastPlaced < 12 || onAnyBridge(x, z) || !crossesWater(x, z, yaw)) return;
       lastPlaced = along;
       [-1, 1].forEach((side) => {
         const px = x + rx * side * (lane.width / 2 + 0.4);
         const pz = z + rz * side * (lane.width / 2 + 0.4);
-        if (roadClearance(px, pz, lane) < 0.3) return;
+        if (roadClearance(px, pz, lane) < 0.3 || onAnyBridge(px, pz)) return;
         parapets.add(px, -0.05, pz, 0.28, 1.9, 11, yaw, 0xd8d4c8);
         colliders.add({ x: px, z: pz, hw: 0.14, hd: 5.5, r: yaw });
       });
