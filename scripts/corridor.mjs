@@ -295,11 +295,11 @@ export function createCorridor(source) {
     return pixels;
   }
 
-  function writeImages(run, at, drawnRoads) {
+  function writeImages(run, at, drawnRoads, existingMapAt) {
     const size = ['-size', `${raster.width}x${raster.height}`, '-depth', '8', 'rgb:-'];
     run('magick', [...size, '-blur', '0x0.9', '-quality', '88', at('public/textures/landcover.webp')], { input: groundPixels(photographedGroundAt) });
 
-    const pixels = groundPixels(drawnGroundAt);
+    const pixels = groundPixels((i) => existingMapAt?.(raster.centre(i)) ?? drawnGroundAt(i));
     const paint = (mask, color) => mask.forEach((v, i) => { if (v) color.forEach((c, k) => { pixels[i * 3 + k] = c; }); });
     const roofs = layer();
     [...homeBuildings, ...buildings].forEach((b) => boxSamples(b, 0, CELL * 0.7).forEach((p) => { roofs[cell(p)] = 1; }));
@@ -317,3 +317,29 @@ export function createCorridor(source) {
 
   return { bounds, buildings, trees, placeAt, mapped: mapped.length, writeImages };
 }
+
+const BLOCK_KINDS = /school|college|university|hospital|hotel|office|dormitory|stadium/;
+const PRIVATE_HOME = /house$|residential/;
+
+function buildingUse(tags, area) {
+  if (tags.amenity === 'place_of_worship' || /church|temple|mosque/.test(tags.building)) return tags.religion === 'christian' || tags.building === 'church' ? 'church' : 'worship';
+  if (tags.shop || /commercial|retail|restaurant/.test(tags.building)) return 'shop';
+  if (/industrial|warehouse/.test(tags.building)) return 'industrial';
+  if (tags.building === 'apartments') return 'apartments';
+  if (BLOCK_KINDS.test(tags.building) || tags.office || /hostel|hotel/.test(tags.tourism) || area > 420) return 'block';
+  return tags.building;
+}
+
+export function describeUse(tags, area = 0) {
+  const isHome = PRIVATE_HOME.test(tags.building) || / (House|Bhavan)$/.test(tags.name);
+  return {
+    name: (!isHome && tags.name) || '',
+    use: buildingUse(tags, area),
+    ...(Number(tags['building:levels']) > 0 && { levels: Number(tags['building:levels']) }),
+  };
+}
+
+export const LAND = {
+  water: [52, 74, 66], paddy: [104, 142, 56], scrub: [74, 98, 42], shade: [62, 74, 40],
+  earth: [150, 118, 86], paved: [140, 135, 124],
+};

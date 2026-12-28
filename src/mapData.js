@@ -2,6 +2,7 @@ import survey from './elevation.json' with { type: 'json' };
 import geo from './geo.json' with { type: 'json' };
 import { flyoverHeight } from './elevation.js';
 import { closestOnLine, insidePolygon, resample, smooth } from './polyline.js';
+import { splitMedian } from './median.js';
 import { createTerrain } from './terrain.js';
 
 export { geo };
@@ -26,6 +27,11 @@ export const HIGHWAY = {
 };
 HIGHWAY.carriagewayOffset = (HIGHWAY.medianWidth + HIGHWAY.carriagewayWidth) / 2;
 HIGHWAY.halfWidth = HIGHWAY.medianWidth / 2 + HIGHWAY.carriagewayWidth;
+
+export const MEDIAN = splitMedian(HIGHWAY.centre, geo.medianOpenings ?? []);
+export const isMedianOpening = (x, z, padding = 0) => MEDIAN.gaps.some((gap) => (
+  closestOnLine(x, z, gap).distance < HIGHWAY.medianWidth / 2 + padding
+));
 
 const MEDIAN_REACH = [6, 14];
 function followMedian([x, z]) {
@@ -52,10 +58,17 @@ export const LANDMARKS = [
   placeAt('muttom-metro', 'Muttom Metro Station', 'മുട്ടം', -731, 700),
   placeAt('kalamassery-metro', 'Kalamassery Metro Station', 'കളമശ്ശേരി', -1997, 2269),
   placeAt('kalamassery-railway', 'Kalamassery Railway Station', 'കളമശ്ശേരി റെയിൽവേ സ്റ്റേഷൻ', -1444, 1846),
+  ...(geo.corridorLandmarks ? [
+    placeAt('bmc-college', 'Bharata Mata College, Thrikkakara', 'ഭാരത മാതാ കോളേജ്', ...geo.corridorLandmarks[0]),
+    placeAt('kunnatheri', 'Kunnatheri Junction', 'കുന്നത്തേരി ജംഗ്ഷൻ', ...geo.corridorLandmarks[1]),
+  ] : []),
   placeAt('bismi', 'Bismi Hypermarket', 'ബിസ്മി ഹൈപ്പർമാർക്കറ്റ്', -2360, 3105),
 ];
 
 const NEIGHBOURHOODS = [
+  { name: 'Thrikkakara', x: -450, z: 5100 },
+  { name: 'Kunnatheri', x: 850, z: -230 },
+  { name: 'North Pipeline Road', x: 350, z: 1200 },
   { name: 'Ambattukavu', x: -180, z: -30 },
   { name: 'Muttom', x: -731, z: 700 },
   { name: 'Kalamassery', x: -1750, z: 1850 },

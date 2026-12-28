@@ -1,6 +1,6 @@
 # Kerala3D
 
-A 3D drive through Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544, under the Kochi Metro line. The map loads in grid squares around you as you move.
+A 3D drive through Ambattukavu, Muttom, Kalamassery and Thrikkakara in Kochi, Kerala, built with Three.js. Drive along NH 544 under the Kochi Metro line, or take Seaport Airport Road, Pipeline Road and North Pipeline Road between Bharata Mata College and Kunnatheri. The map loads in grid squares around you as you move.
 
 **[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
 
@@ -31,6 +31,16 @@ pnpm dev
 
 - **The auto rickshaw model used in traffic.** Its source is unconfirmed, so simpler built-in rickshaws drive instead. It belongs at `public/models/tuktuk/indian-auto-rickshaw.glb`.
 - **The map images used to trace the original area.** `scripts/build-geo.mjs` needs `references/map.png` and `references/road-mask.png` to regenerate the map. The generated map is included, so the game runs without them.
+
+## Rebuild the Thrikkakara extension
+
+The extension uses `references/osm-bmc.json` and the generated Ambattukavu map from the preceding revision. It can be rebuilt without the original map images. ImageMagick is required.
+
+```bash
+git worktree add --detach ../kerala3d-base 7011775
+node scripts/build-bmc.mjs ../kerala3d-base
+node scripts/build-elevation.mjs
+```
 
 ## What is real
 

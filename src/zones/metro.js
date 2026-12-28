@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, landmark, METRO_LINE } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, isMedianOpening, landmark, METRO_LINE } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { branchPath } from '../branch.js';
 import { pierFeet } from '../piers.js';
@@ -65,6 +65,7 @@ function buildPiers(scene, { colliders, culler, materials }) {
   const bands = createBatch(round, new THREE.MeshStandardMaterial({ map: pierBandTexture(), roughness: 0.8 }), { far: 500 });
   const caps = createBatch(capGeometry(), materials.concrete, { castShadow: true });
   frames(resample(METRO_LINE, PIER_SPACING)).forEach(({ x, z, y, yaw }) => {
+    if (isMedianOpening(x, z, 1.2)) return;
     const inMedian = closestOnLine(x, z, HIGHWAY.centre).distance < 0.8;
     const base = inMedian ? y : 0;
     if (STATIONS.some(({ id }) => Math.hypot(x - landmark(id).x, z - landmark(id).z) < STATION.length / 2)) return;

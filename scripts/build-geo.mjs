@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { speciesFor } from './planting.mjs';
-import { createCorridor } from './corridor.mjs';
+import { createCorridor, describeUse, LAND } from './corridor.mjs';
 import {
   densify, H, insidePolygon, joinLines, longest, METERS_PER_PX, midline, orientedBox, pxToWorld, round, segmentDistance, simplify, toWorld, W, worldToPx,
 } from './geometry.mjs';
@@ -413,27 +413,6 @@ function describe(box, extra = {}) {
   };
 }
 
-const BLOCK_KINDS = /school|college|university|hospital|hotel|office|dormitory|stadium/;
-const PRIVATE_HOME = /house$|residential/;
-
-function buildingUse(tags, area) {
-  if (tags.amenity === 'place_of_worship' || /church|temple|mosque/.test(tags.building)) return tags.religion === 'christian' || tags.building === 'church' ? 'church' : 'worship';
-  if (tags.shop || /commercial|retail|restaurant/.test(tags.building)) return 'shop';
-  if (/industrial|warehouse/.test(tags.building)) return 'industrial';
-  if (tags.building === 'apartments') return 'apartments';
-  if (BLOCK_KINDS.test(tags.building) || tags.office || /hostel|hotel/.test(tags.tourism) || area > 420) return 'block';
-  return tags.building;
-}
-
-function describeUse(tags, area = 0) {
-  const isHome = PRIVATE_HOME.test(tags.building) || / (House|Bhavan)$/.test(tags.name);
-  return {
-    name: (!isHome && tags.name) || '',
-    use: buildingUse(tags, area),
-    ...(Number(tags['building:levels']) > 0 && { levels: Number(tags['building:levels']) }),
-  };
-}
-
 const landmarkBuildings = ways
   .filter((w) => w.tags.building && w.pts.every((p) => inWorld(p)) && w.pts.length > 3)
   .map((w) => ({ box: orientedBox(w.pts), tags: w.tags }))
@@ -525,11 +504,6 @@ function textureAt(px, py) {
   const mean = sum / 49;
   return { mean, spread: Math.sqrt(Math.max(0, squares / 49 - mean * mean)) };
 }
-
-const LAND = {
-  water: [52, 74, 66], paddy: [104, 142, 56], scrub: [74, 98, 42], shade: [62, 74, 40],
-  earth: [150, 118, 86], paved: [140, 135, 124],
-};
 
 function smoothShare([x0, y0, x1, y1]) {
   const rim = [];

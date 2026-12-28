@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, MEDIAN } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid, overlapsBox } from '../grid.js';
 import { tileKey } from '../tiles.js';
@@ -147,8 +147,12 @@ function buildHighway(scene, materials) {
   addSpread(scene, sweepInPieces(centre, strip(halfWidth * 2 + 2.4, 0.045), { planar: 4 }), materials.dirt);
   addSpread(scene, [-1, 1].flatMap((side) => sweepInPieces(centre, strip(carriagewayWidth, 0.08, side * carriagewayOffset), { planar: 4 })), materials.asphalt);
 
+  addSpread(scene, MEDIAN.gaps.flatMap((gap) => sweepInPieces(gap, strip(medianWidth + 0.15, HIGHWAY_SURFACE + 0.002), { planar: 4 })), materials.asphalt);
+
   const edgeLines = [-1, 1].flatMap((side) => [-1, 1].flatMap((edge) => (
-    sweepInPieces(centre, strip(0.14, 0.095, side * carriagewayOffset + edge * (carriagewayWidth / 2 - 0.45)))
+    (side === edge ? [centre] : MEDIAN.solids).flatMap((run) => (
+      sweepInPieces(run, strip(0.14, 0.095, side * carriagewayOffset + edge * (carriagewayWidth / 2 - 0.45)))
+    ))
   )));
   const laneLines = [-1, 1].flatMap((side) => dashes(offsetLine(centre, side * carriagewayOffset), 3, 6))
     .map((dash) => sweep(dash, strip(0.14, 0.095)));
@@ -160,13 +164,13 @@ function buildHighway(scene, materials) {
     [[-half, 0.05], [-half, 0.38], [-half + 0.25, 0.38]],
     [[half - 0.25, 0.38], [half, 0.38], [half, 0.05]],
   ];
-  addSpread(scene, kerbs.flatMap((profile) => sweepInPieces(centre, profile, { vScale: 2 })), kerbMaterial);
-  addSpread(scene, sweepInPieces(centre, [[-half + 0.25, 0.36], [0, 0.52], [half - 0.25, 0.36]], { planar: 4 }), materials.dirt);
+  addSpread(scene, MEDIAN.solids.flatMap((run) => kerbs.flatMap((profile) => sweepInPieces(run, profile, { vScale: 2 }))), kerbMaterial);
+  addSpread(scene, MEDIAN.solids.flatMap((run) => sweepInPieces(run, [[-half + 0.25, 0.36], [0, 0.52], [half - 0.25, 0.36]], { planar: 4 })), materials.dirt);
 }
 
 function addMedianColliders(colliders) {
-  resample(HIGHWAY.centre, 14).slice(1).forEach((b, i, ends) => {
-    const a = i === 0 ? HIGHWAY.centre[0] : ends[i - 1];
+  MEDIAN.solids.forEach((run) => resample(run, 7).slice(1).forEach((b, i, ends) => {
+    const a = i === 0 ? run[0] : ends[i - 1];
     colliders.add({
       x: (a[0] + b[0]) / 2,
       z: (a[1] + b[1]) / 2,
@@ -174,7 +178,7 @@ function addMedianColliders(colliders) {
       hd: Math.hypot(b[0] - a[0], b[1] - a[1]) / 2,
       r: Math.atan2(b[0] - a[0], b[1] - a[1]),
     });
-  });
+  }));
 }
 
 function buildStreetLamps(scene, culler, materials, colliders) {
