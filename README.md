@@ -1,6 +1,6 @@
 # Kerala3D
 
-A 3D drive through Ambattukavu, Muttom, Kalamassery and Thrikkakara in Kochi, Kerala, built with Three.js. Drive along NH 544 under the Kochi Metro line, or take Seaport Airport Road, Pipeline Road and North Pipeline Road between Bharata Mata College and Kunnatheri. The map loads in grid squares around you as you move.
+A 3D drive through Ambattukavu, Muttom, Kalamassery and Thrikkakara in Kochi, Kerala, built with Three.js. Drive along NH 544 under the Kochi Metro line, or take Seaport Airport Road, Pipeline Road and North Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
 
 **[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. You need a computer with a keyboard, as there are no touch controls yet.
 
@@ -35,7 +35,7 @@ pnpm dev
 
 ## Rebuild the Thrikkakara extension
 
-The extension uses `references/osm-bmc.json` and the generated Ambattukavu map from the preceding revision. It can be rebuilt without the original map images. ImageMagick is required.
+The extension uses `references/osm-bmc.json`, `references/osm-ombrulla.json` and the generated Ambattukavu map from the preceding revision. It can be rebuilt without the original map images. ImageMagick is required.
 
 ```bash
 git worktree add --detach ../kerala3d-base 7011775

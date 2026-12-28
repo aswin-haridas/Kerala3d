@@ -104,25 +104,26 @@ function buildFlyovers(scene, { materials, colliders }) {
   addSpread(scene, pieces, solid, { castShadow: true });
 }
 
-function buildLanes(scene, materials) {
-  const surfaces = (pavers) => LANES
-    .filter((lane) => lane.pavers === pavers)
-    .map((lane) => sweep(lane.points, strip(lane.width, 0.06), { planar: 4 }));
+export function buildTileRoads(scene, materials, key) {
+  const pieces = lanesInTile(key);
+  const surfaces = (pavers) => pieces
+    .filter(({ lane }) => lane.pavers === pavers)
+    .map(({ lane, points }) => sweep(points, strip(lane.width, 0.06), { planar: 4 }));
   addSpread(scene, surfaces(false), materials.asphalt);
   addSpread(scene, surfaces(true), materials.paver);
-  const shoulders = LANES.flatMap((lane) => (
-    runsWhere(lane.points, (p) => !p[2] || roadClearance(p[0], p[1], lane) > 0.5).map((run) => sweep(run, strip(lane.width + 0.9, 0.035), { planar: 4 }))
+  const shoulders = pieces.flatMap(({ lane, points }) => (
+    runsWhere(points, (p) => !p[2] || roadClearance(p[0], p[1], lane) > 0.5).map((run) => sweep(run, strip(lane.width + 0.9, 0.035), { planar: 4 }))
   ));
   addSpread(scene, shoulders, materials.dirt);
 
-  const verges = LANES.flatMap((lane) => (
-    runsWhere(lane.points, ([x, z]) => roadClearance(x, z, lane) > 0.3)
+  const verges = pieces.flatMap(({ lane, points }) => (
+    runsWhere(points, ([x, z]) => roadClearance(x, z, lane) > 0.3)
       .map((run) => sweep(run, strip(lane.width + 0.5, 0.068)))
   ));
   addSpread(scene, verges, materials.verge);
 
-  const lines = LANES.filter((lane) => lane.width > 5 && !lane.pavers && !lane.unmarked).flatMap((lane) => [-1, 1].flatMap((side) => {
-    const edge = offsetLine(lane.points, side * (lane.width / 2 - 0.22));
+  const lines = pieces.filter(({ lane }) => lane.width > 5 && !lane.pavers && !lane.unmarked).flatMap(({ lane, points }) => [-1, 1].flatMap((side) => {
+    const edge = offsetLine(points, side * (lane.width / 2 - 0.22));
     return runsWhere(edge, ([x, z]) => roadClearance(x, z, lane) > 0.3).map((run) => sweep(run, strip(0.1, 0.075)));
   }));
   addSpread(scene, lines, materials.marking);
@@ -316,7 +317,6 @@ export function buildCulverts(scene, { culler, materials, colliders }, key) {
 
 export function buildRoads(scene, context) {
   const { colliders, culler, materials } = context;
-  buildLanes(scene, materials);
   buildHighway(scene, materials);
   buildFlyovers(scene, context);
   addMedianColliders(colliders);

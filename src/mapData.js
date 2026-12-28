@@ -58,6 +58,7 @@ export const LANDMARKS = [
   placeAt('muttom-metro', 'Muttom Metro Station', 'മുട്ടം', -731, 700),
   placeAt('kalamassery-metro', 'Kalamassery Metro Station', 'കളമശ്ശേരി', -1997, 2269),
   placeAt('kalamassery-railway', 'Kalamassery Railway Station', 'കളമശ്ശേരി റെയിൽവേ സ്റ്റേഷൻ', -1444, 1846),
+  ...(geo.region ? [placeAt('ombrulla', 'Ombrulla Building', 'ഓംബ്രുള്ള', geo.region.x, geo.region.z)] : []),
   ...(geo.corridorLandmarks ? [
     placeAt('bmc-college', 'Bharata Mata College, Thrikkakara', 'ഭാരത മാതാ കോളേജ്', ...geo.corridorLandmarks[0]),
     placeAt('kunnatheri', 'Kunnatheri Junction', 'കുന്നത്തേരി ജംഗ്ഷൻ', ...geo.corridorLandmarks[1]),
@@ -66,6 +67,9 @@ export const LANDMARKS = [
 ];
 
 const NEIGHBOURHOODS = [
+  { name: 'Kakkanad', x: 1100, z: 7100 },
+  { name: 'Edappally', x: -3000, z: 5900 },
+  { name: 'CUSAT', x: -1100, z: 3960 },
   { name: 'Thrikkakara', x: -450, z: 5100 },
   { name: 'Kunnatheri', x: 850, z: -230 },
   { name: 'North Pipeline Road', x: 350, z: 1200 },

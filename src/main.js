@@ -1200,10 +1200,11 @@ function animate() {
   grass.uniforms.uCentre.value.set(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, state.mapView);
-  stream.update(state.x, state.z, state.mapView, buildBudget());
+  stream.update(state.x, state.z, state.mapView, buildBudget(), camera, car.vx, car.vz);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     loading.show(Object.values(loadedShares));
+    if (loading.isActive()) return;
   }
 
   if (false) beacons.forEach((b) => {
