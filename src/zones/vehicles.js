@@ -350,13 +350,14 @@ const HIGHWAY_SPEEDS = { car: 16, bike: 13, truck: 10.5, bus: 11.5, auto: 9 };
 const BUS_PAINTS = [0xb8232c, 0x1c6fb0, 0xf0efe8, 0x16866a];
 
 export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOffset, homeRoad }) {
-  const autos = [];
+  const byKind = { auto: [], car: [], bus: [], truck: [], bike: [] };
   const add = (kind, paint, route) => {
     const { hw, hd } = VEHICLES[kind];
-    const mesh = kind === 'auto' ? new THREE.Group().add(createParkedVehicle('auto', paint)) : createParkedVehicle(kind, paint);
-    if (kind === 'auto') autos.push(mesh);
+    const mesh = new THREE.Group().add(createParkedVehicle(kind, paint));
+    const entry = { mesh, kind, wheels: [], wheelRadius: kind === 'bus' ? 0.5 : kind === 'truck' ? 0.5 : 0.32, ...route, box: { x: 0, z: 0, hw, hd, vx: 0, vz: 0 } };
+    byKind[kind].push(entry);
     scene.add(mesh);
-    traffic.push({ mesh, ...route, box: { x: 0, z: 0, hw, hd, vx: 0, vz: 0 } });
+    traffic.push(entry);
   };
 
   [-1, 1].forEach((side) => HIGHWAY_MIX.forEach((kind, i) => {
@@ -373,22 +374,62 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
   [['auto', 0xf5be14, 0.2, 1], ['bike', 0x8f1d1d, 0.42, -1], ['auto', 0xf5be14, 0.7, -1], ['bike', 0x24344d, 0.9, 1]]
     .forEach(([kind, paint, t, dir]) => add(kind, paint, { curve: homeRoad, t, speed: 5.5, dir, laneOffset: -dir * 1.35 }));
 
-  upgradeAutos(autos);
+  upgradeTrafficModels(byKind);
 }
 
-function upgradeAutos(autos) {
-  new GLTFLoader().load('models/tuktuk/indian-auto-rickshaw.glb', ({ scene: model }) => {
+const loader = new GLTFLoader();
+
+function loadNormalizedModel(url, targetLength, onReady) {
+  loader.load(url, ({ scene: model }) => {
     const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-    model.scale.setScalar(2.65 / Math.max(size.x, size.z));
+    model.scale.setScalar(targetLength / Math.max(size.x, size.z, 0.001));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;
     const box = new THREE.Box3().setFromObject(model);
     const centre = box.getCenter(new THREE.Vector3());
     model.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
-    model.traverse((child) => { child.castShadow = child.isMesh; });
-    autos.forEach((auto) => {
-      auto.clear();
-      auto.add(model.clone(true));
-      addAutoRiders(auto);
+    model.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+    onReady(model);
+  }, undefined, () => {});
+}
+
+function attachVehicleClone(entry, template, addRiders = false) {
+  const clone = template.clone(true);
+  const wheels = [];
+  clone.traverse((child) => {
+    if (child.name && /wheel|roda_/i.test(child.name)) wheels.push(child);
+  });
+  entry.mesh.clear();
+  entry.mesh.add(clone);
+  if (addRiders) addAutoRiders(entry.mesh);
+  entry.wheels = wheels;
+}
+
+function upgradeTrafficModels(byKind) {
+  loadNormalizedModel('models/tuktuk/indian-auto-rickshaw.glb', 2.65, (model) => {
+    byKind.auto.forEach((entry) => attachVehicleClone(entry, model, true));
+  });
+  loadNormalizedModel('models/vehicles/city-bus.glb', 9.6, (model) => {
+    byKind.bus.forEach((entry) => attachVehicleClone(entry, model));
+  });
+  loadNormalizedModel('models/vehicles/cargo-truck.glb', 8.0, (model) => {
+    byKind.truck.forEach((entry) => attachVehicleClone(entry, model));
+  });
+  loadNormalizedModel('models/vehicles/moped.glb', 1.85, (model) => {
+    byKind.bike.forEach((entry) => attachVehicleClone(entry, model));
+  });
+  loadNormalizedModel('models/vehicles/1980s-hatchback.glb', 3.7, (model) => {
+    byKind.car.forEach((entry, i) => {
+      if (i % 3 !== 1) attachVehicleClone(entry, model);
+    });
+  });
+  loadNormalizedModel('models/vehicles/off-road-4x4.glb', 4.1, (model) => {
+    byKind.car.forEach((entry, i) => {
+      if (i % 3 === 1) attachVehicleClone(entry, model);
     });
   });
 }

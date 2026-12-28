@@ -1274,6 +1274,10 @@ function animate() {
     const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
     v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
     v.mesh.rotation.set(-climb - hill, Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir), 0, 'YXZ');
+    if (v.wheels?.length && curSpeed > 0) {
+      const spin = (curSpeed * dt) / (v.wheelRadius || 0.35);
+      v.wheels.forEach((wheel) => { wheel.rotation.x += spin; });
+    }
     v.box.r = v.mesh.rotation.y;
     if (v.box) {
       v.box.x = wx;
