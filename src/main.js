@@ -174,6 +174,7 @@ const AREA_LIGHT_SPECS = [
   { id: 'mangalapuzha-bridge', y: 12.0, color: 0xffcf82, base: 180, dist: 105 },
   { id: 'aluva-palace', y: 8.0, color: 0xffdaa0, base: 165, dist: 85 },
   { id: 'advaita-ashram', y: 6.5, color: 0xffd496, base: 120, dist: 70 },
+  { id: 'pump-junction', y: 7.5, color: 0xffe4b8, base: 190, dist: 95 },
 ].map((spec) => {
   const place = landmark(spec.id);
   if (!place) return null;

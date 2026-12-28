@@ -6,6 +6,7 @@ import { addMerged } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
 import { buildAdvaitaAshram, buildMahadevaTemple, buildManappuramFootbridge, buildManappuramProps } from './aluvaTemple.js';
 import { buildAluvaRailwayBridge, buildMangalapuzhaBridge, buildMarthandaVarmaTwinBridges, buildRiverJetty } from './aluvaBridges.js';
+import { buildPumpJunction } from './pumpJunction.js';
 
 const FALLBACKS = {
   'aluva-mahadeva-temple': { x: 1555.0, z: -4161.6, yaw: 0 },
@@ -813,4 +814,7 @@ export function buildAluva(scene, context) {
     buildRiverJetty(scene, context, { x: jettySpot[0], z: jettySpot[1], yaw: (temple.yaw ?? 0) + Math.PI / 2 });
     buildMooredBoats(scene, context, { x: jettySpot[0] - 8, z: jettySpot[1] - 6 });
   }
+
+  // 11. Detailed Pump Junction (10.1078618, 76.3597183)
+  buildPumpJunction(scene, context);
 }

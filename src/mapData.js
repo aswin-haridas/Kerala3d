@@ -87,6 +87,7 @@ export const LANDMARKS = [
   fromAluva('bank-junction', 'Bank Junction', 'ബാങ്ക് ജംഗ്ഷൻ'),
   fromAluva('federal-bank-hq', 'Federal Bank HQ', 'ഫെഡറൽ ബാങ്ക് ആസ്ഥാനം'),
   fromAluva('aluva-town-hall', 'Aluva Town Hall', 'ആലുവ ടൗൺ ഹാൾ'),
+  placeAt('pump-junction', 'Pump Junction', 'പമ്പ് ജംഗ്ഷൻ', 2118.7, -3186.3),
   fromAluva('subash-maidan', 'Subash Maidan', 'സുഭാഷ് മൈതാനം'),
   fromAluva('aluva-sreekrishna-temple', 'Aluva Sreekrishna Swamy Temple', 'ആലുവ ശ്രീകൃഷ്ണ ക്ഷേത്രം'),
   fromAluva('aluva-palace', 'Aluva Palace', 'ആലുവ കൊട്ടാരം'),
