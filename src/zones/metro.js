@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, landmark, METRO_LINE } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, inUTurn, landmark, METRO_LINE } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { branchPath } from '../branch.js';
 import { pierFeet } from '../piers.js';
@@ -79,7 +79,7 @@ function buildPiers(scene, { colliders, culler, materials }) {
     const inMedian = closestOnLine(x, z, HIGHWAY.centre).distance < 0.8;
     const base = inMedian ? y : 0;
     if (STATIONS.some(({ id }) => Math.hypot(x - landmark(id).x, z - landmark(id).z) < STATION.length / 2)) return;
-    if (inWater(x, z)) return;
+    if (inWater(x, z) || inUTurn(x, z, 4)) return;
     if (geo.railTracks.some((track) => closestOnLine(x, z, track).distance < 5) || (!inMedian && roadClearance(x, z) < 1.3)) return;
     columns.add(x, (base + y + 7.9) / 2, z, 0.95, y + 7.9 - base, 0.95, yaw, 0xffffff);
     plinths.add(x, base + 0.75, z, 1.12, 1.1, 1.12, yaw, 0xd6ae35);

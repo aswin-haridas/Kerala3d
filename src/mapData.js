@@ -160,3 +160,48 @@ export const terrain = createTerrain({
   ].filter(Boolean),
 });
 export const { heightAt } = terrain;
+
+const U_TURN_HALF_LENGTH = 9.5;
+const U_TURN_MIN_SPACING = 620;
+const U_TURN_STATION_CLEAR = 95;
+const U_TURN_BRIDGE_CLEAR = 45;
+
+function buildUTurns() {
+  const pts = HIGHWAY.centre;
+  const stationIds = ['ambattukavu-metro', 'muttom-metro', 'kalamassery-metro', 'companypadi-metro', 'pulinchodu-metro', 'aluva-metro'];
+  const stations = stationIds.map(landmark).filter(Boolean);
+  const riverBridges = (geo.bridges ?? []).filter((b) => /marthanda varma|mangalapuzha/i.test(b.name ?? '') && b.pts?.length);
+  const result = [];
+  let along = 0;
+  let lastPlaced = -U_TURN_MIN_SPACING;
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x, z, y = 0] = pts[i];
+    along += Math.hypot(x - pts[i - 1][0], z - pts[i - 1][1]);
+    if (along < 260 || along - lastPlaced < U_TURN_MIN_SPACING || y > 0.25) continue;
+    const prev = pts[Math.max(0, i - 3)];
+    const next = pts[Math.min(pts.length - 1, i + 3)];
+    if ((prev[2] ?? 0) > 0.35 || (next[2] ?? 0) > 0.35) continue;
+    if (stations.some((s) => Math.hypot(x - s.x, z - s.z) < U_TURN_STATION_CLEAR)) continue;
+    if (riverBridges.some((b) => closestOnLine(x, z, b.pts).distance < U_TURN_BRIDGE_CLEAR)) continue;
+    if (geo.railTracks.some((track) => closestOnLine(x, z, track).distance < 35)) continue;
+    const yaw = Math.atan2(next[0] - prev[0], next[1] - prev[1]);
+    result.push({ x, z, y, yaw, halfLength: U_TURN_HALF_LENGTH, along });
+    lastPlaced = along;
+  }
+  return result;
+}
+
+export const U_TURNS = buildUTurns();
+
+export function inUTurn(x, z, pad = 0) {
+  return U_TURNS.some((u) => {
+    const dx = x - u.x;
+    const dz = z - u.z;
+    const reach = u.halfLength + pad;
+    if (Math.abs(dx) > reach + 8 || Math.abs(dz) > reach + 8) return false;
+    const along = Math.abs(dx * Math.sin(u.yaw) + dz * Math.cos(u.yaw));
+    const across = Math.abs(dx * Math.cos(u.yaw) - dz * Math.sin(u.yaw));
+    return along < reach && across < HIGHWAY.halfWidth + 2;
+  });
+}

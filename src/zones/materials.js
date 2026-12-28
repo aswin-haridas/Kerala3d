@@ -36,14 +36,20 @@ const RELIEF_NORMAL = `
 const PHOTO_LOOKUP = `
   uniform sampler2D uPhoto;
   uniform sampler2D uPhotoNormal;
+  uniform sampler2D uPhotoDepth;
   uniform vec3 uPhotoMean;
   vec2 photoSpot;
   float photoBlend;
+  float photoHeight;
   vec3 photoAt(vec2 spot) {
-    photoSpot = spot;
-    photoBlend = smoothstep(0.42, 0.58, worldNoise(spot * 0.55 + 17.0));
-    vec3 near = texture2D(uPhoto, spot).rgb;
-    vec3 shifted = texture2D(uPhoto, spot.yx * 0.73 + 0.37).rgb;
+    vec2 viewXZ = normalize(cameraPosition - vWorld).xz;
+    float d0 = texture2D(uPhotoDepth, spot).r;
+    float fade = 1.0 - smoothstep(12.0, 55.0, length(vViewPosition));
+    photoSpot = spot + viewXZ * (d0 - 0.5) * 0.018 * fade;
+    photoHeight = texture2D(uPhotoDepth, photoSpot).r;
+    photoBlend = smoothstep(0.42, 0.58, worldNoise(photoSpot * 0.55 + 17.0));
+    vec3 near = texture2D(uPhoto, photoSpot).rgb;
+    vec3 shifted = texture2D(uPhoto, photoSpot.yx * 0.73 + 0.37).rgb;
     return mix(near, shifted, photoBlend) / uPhotoMean;
   }
   vec3 photoNormal(vec3 base, vec3 position, float strength) {
@@ -71,6 +77,8 @@ const PHOTO_MEANS = {
   laterite: [0.133, 0.050, 0.028],
 };
 
+const EXTRA_SURFACE_MAPS = ['sand-normal', 'sand-depth', 'gravel-normal', 'gravel-depth'];
+
 const loader = new THREE.TextureLoader();
 const loaded = new Map();
 
@@ -86,11 +94,16 @@ function loadPhoto(file, colorSpace) {
   return loaded.get(file);
 }
 
-const photoColor = (name) => loadPhoto(`${name}-color`, THREE.SRGBColorSpace);
-const photoBumps = (name) => loadPhoto(`${name}-normal`, THREE.NoColorSpace);
+export const photoColor = (name) => loadPhoto(`${name}-color`, THREE.SRGBColorSpace);
+export const photoBumps = (name) => loadPhoto(`${name}-normal`, THREE.NoColorSpace);
+export const photoDepth = (name) => loadPhoto(`${name}-depth`, THREE.NoColorSpace);
 
 export async function sharpenPhotos() {
-  for (const file of Object.keys(PHOTO_MEANS).flatMap((name) => [`${name}-color`, `${name}-normal`])) {
+  const files = [
+    ...Object.keys(PHOTO_MEANS).flatMap((name) => [`${name}-color`, `${name}-normal`, `${name}-depth`]),
+    ...EXTRA_SURFACE_MAPS,
+  ];
+  for (const file of files) {
     const texture = loaded.get(file);
     const sharp = texture && await loader.loadAsync(`textures/surfaces/${file}.webp`).catch(() => null);
     if (!sharp) continue;
@@ -103,6 +116,7 @@ export async function sharpenPhotos() {
 export const photoUniforms = (name) => ({
   uPhoto: { value: photoColor(name) },
   uPhotoNormal: { value: photoBumps(name) },
+  uPhotoDepth: { value: photoDepth(name) },
   uPhotoMean: { value: new THREE.Vector3(...PHOTO_MEANS[name]) },
 });
 
@@ -207,6 +221,39 @@ export function createTexture(width, height, draw) {
   return texture;
 }
 
+export function normalMapFromCanvas(source, strength = 2.5) {
+  const { width, height } = source;
+  const pixels = source.getContext('2d').getImageData(0, 0, width, height).data;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const out = ctx.createImageData(width, height);
+  const lum = (x, y) => {
+    const i = (((y + height) % height) * width + ((x + width) % width)) * 4;
+    return (pixels[i] * 0.3 + pixels[i + 1] * 0.59 + pixels[i + 2] * 0.11) / 255;
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength;
+      const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength;
+      const len = Math.hypot(dx, dy, 1);
+      const o = (y * width + x) * 4;
+      out.data[o] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
+      out.data[o + 1] = Math.round(((dy / len) * 0.5 + 0.5) * 255);
+      out.data[o + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
+      out.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
 const paverTexture = () => createTexture(256, 256, (ctx, random) => {
   ctx.fillStyle = '#6d665f';
   ctx.fillRect(0, 0, 256, 256);
@@ -246,7 +293,7 @@ export function createMaterials() {
     diffuseColor.rgb *= photoAt(vWorld.xz / 4.0);
   `;
   const aggregate = `
-    float relief = patches * 0.01 - crack * (1.0 - repair) * 0.006 + repair * 0.006;
+    float relief = patches * 0.01 + (photoHeight - 0.5) * 0.014 - crack * (1.0 - repair) * 0.006 + repair * 0.006;
     roughnessFactor = mix(0.93, 0.74, repair * 0.6 + smoothstep(0.55, 0.9, fine) * 0.3);
   `;
   const verge = `
@@ -259,6 +306,7 @@ export function createMaterials() {
   const faded = 'diffuseColor.rgb *= mix(0.32, 1.0, smoothstep(0.3, 0.52, worldNoise(vWorld.xz * 3.1) * 0.55 + worldNoise(vWorld.xz * 17.0) * 0.45));';
   const layered = (step) => ({ polygonOffset: true, polygonOffsetFactor: -step, polygonOffsetUnits: -step * 4 });
   const [sheet, pavers] = [sheetTexture(), paverTexture()];
+  const [sheetNormal, paverNormal] = [normalMapFromCanvas(sheet, 4.0), normalMapFromCanvas(pavers, 5.0)];
   const materials = {
     plaster: weatheredPlaster,
     oldWall,
@@ -266,14 +314,48 @@ export function createMaterials() {
     glass: new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, envMapIntensity: 2.2 }),
     paint: new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 }),
     metal: new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.55 }),
-    tile: new THREE.MeshStandardMaterial({ map: photoColor('rooftile'), normalMap: photoBumps('rooftile'), color: new THREE.Color(2.3, 3, 4), roughness: 0.86, side: THREE.DoubleSide }),
-    sheet: new THREE.MeshStandardMaterial({ map: sheet, bumpMap: sheet, bumpScale: 2, roughness: 0.5, metalness: 0.25, side: THREE.DoubleSide }),
-    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
-    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
-    paver: shadeByWorld(new THREE.MeshStandardMaterial({ map: pavers, bumpMap: pavers, bumpScale: 2, roughness: 0.92, ...layered(2) }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
-    dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite' }),
+    tile: new THREE.MeshStandardMaterial({
+      map: photoColor('rooftile'),
+      normalMap: photoBumps('rooftile'),
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      bumpMap: photoDepth('rooftile'),
+      bumpScale: 0.04,
+      color: new THREE.Color(2.3, 3, 4),
+      roughness: 0.86,
+      side: THREE.DoubleSide,
+    }),
+    sheet: new THREE.MeshStandardMaterial({
+      map: sheet,
+      normalMap: sheetNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      bumpMap: sheet,
+      bumpScale: 0.03,
+      roughness: 0.5,
+      metalness: 0.25,
+      side: THREE.DoubleSide,
+    }),
+    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.8 }),
+    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.8 }),
+    paver: shadeByWorld(new THREE.MeshStandardMaterial({
+      map: pavers,
+      normalMap: paverNormal,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      bumpMap: pavers,
+      bumpScale: 0.035,
+      roughness: 0.92,
+      ...layered(2),
+    }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
+    dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
     verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite' }),
-    gravel: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x8b8279, roughness: 1, ...layered(1) }), `
+    gravel: shadeByWorld(new THREE.MeshStandardMaterial({
+      color: 0x8b8279,
+      normalMap: photoBumps('gravel'),
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      bumpMap: photoDepth('gravel'),
+      bumpScale: 0.04,
+      roughness: 1,
+      ...layered(1),
+    }), `
       diffuseColor.rgb *= 0.4 + worldNoise(vWorld.xz * 26.0) * 0.6 + worldNoise(vWorld.xz * 11.0) * 0.3 + worldNoise(vWorld.xz * 0.4) * 0.2;`),
     lampGlow: new THREE.MeshBasicMaterial({ color: 0xe5e7eb }),
     rail: new THREE.MeshStandardMaterial({ color: 0x7a6455, roughness: 0.5, metalness: 0.6 }),

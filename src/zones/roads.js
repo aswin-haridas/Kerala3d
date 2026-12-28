@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, inUTurn, U_TURNS } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { createGrid, overlapsBox } from '../grid.js';
 import { tileKey } from '../tiles.js';
 import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, roadHeight, smooth } from '../polyline.js';
 import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../shapes.js';
-import { createTexture } from './materials.js';
+import { createTexture, normalMapFromCanvas } from './materials.js';
+import { createSignTexture } from '../textures.js';
 
 const LANE_STEP = 3;
 
@@ -178,21 +179,115 @@ function buildHighway(scene, materials) {
   addSpread(scene, [...edgeLines, ...laneLines], materials.marking);
 
   const half = medianWidth / 2;
-  const kerbMaterial = new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.85 });
+  const kerbMap = kerbTexture();
+  const kerbNormal = normalMapFromCanvas(kerbMap.image, 3.0);
+  const kerbMaterial = new THREE.MeshStandardMaterial({
+    map: kerbMap,
+    normalMap: kerbNormal,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    bumpMap: kerbMap,
+    bumpScale: 0.025,
+    roughness: 0.85,
+  });
   const kerbs = [
     [[-half, 0.05], [-half, 0.38], [-half + 0.25, 0.38]],
     [[half - 0.25, 0.38], [half, 0.38], [half, 0.05]],
   ];
-  addSpread(scene, kerbs.flatMap((profile) => sweepInPieces(centre, profile, { vScale: 2 })), kerbMaterial);
-  addSpread(scene, sweepInPieces(centre, [[-half + 0.25, 0.36], [0, 0.52], [half - 0.25, 0.36]], { planar: 4 }), materials.dirt);
+  const medianRuns = runsWhere(centre, ([x, z]) => !inUTurn(x, z));
+  addSpread(scene, medianRuns.flatMap((run) => kerbs.flatMap((profile) => sweepInPieces(run, profile, { vScale: 2 }))), kerbMaterial);
+  addSpread(scene, medianRuns.flatMap((run) => sweepInPieces(run, [[-half + 0.25, 0.36], [0, 0.52], [half - 0.25, 0.36]], { planar: 4 })), materials.dirt);
+
+  // Flush asphalt aprons filling each U-turn opening across the median
+  const turnRuns = runsWhere(centre, ([x, z]) => inUTurn(x, z, 0.8));
+  addSpread(scene, turnRuns.flatMap((run) => sweepInPieces(run, strip(medianWidth + 1.0, 0.082), { planar: 4 })), materials.asphalt);
+}
+
+function uTurnArrowTexture() {
+  return createTexture(128, 256, (ctx) => {
+    ctx.clearRect(0, 0, 128, 256);
+    ctx.strokeStyle = 'rgba(235, 232, 222, 0.92)';
+    ctx.fillStyle = 'rgba(235, 232, 222, 0.92)';
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(86, 236);
+    ctx.lineTo(86, 92);
+    ctx.arc(60, 92, 26, 0, Math.PI, true);
+    ctx.lineTo(34, 152);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(34, 186);
+    ctx.lineTo(10, 138);
+    ctx.lineTo(58, 138);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+function buildUTurns(scene, { animatables, culler, materials, colliders }) {
+  if (!U_TURNS.length) return;
+  const half = HIGHWAY.medianWidth / 2;
+  const bullnose = createBatch(new THREE.CylinderGeometry(half, half, 0.36, 16), materials.concrete, { castShadow: true, far: 420 });
+  const posts = createBatch(new THREE.CylinderGeometry(0.06, 0.06, 2.8, 8), materials.metal, { far: 360 });
+  const arrowMap = uTurnArrowTexture();
+  const arrowMat = new THREE.MeshStandardMaterial({
+    map: arrowMap,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.85,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -20,
+  });
+  const arrowGeo = new THREE.PlaneGeometry(2.8, 5.6).rotateX(-Math.PI / 2);
+
+  const signMap = createSignTexture({ bg: '#0f4c81', fg: '#ffffff', accent: '#ffd34d', title: 'U-TURN', sub: 'യു-ടേൺ', w: 512, h: 256 });
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signMap,
+    emissive: 0xffffff,
+    emissiveMap: signMap,
+    emissiveIntensity: animatables.signGlow ?? 0.25,
+    roughness: 0.45,
+  });
+  animatables.signMats.add(signMat);
+  const signGeo = new THREE.PlaneGeometry(1.5, 0.75);
+
+  U_TURNS.forEach((turn) => {
+    const at = localFrame(turn.x, turn.z, turn.yaw);
+    [-1, 1].forEach((end) => {
+      const [bx, bz] = at(0, end * (turn.halfLength + 0.2));
+      bullnose.add(bx, turn.y + 0.2, bz, 1, 1, 1, turn.yaw, 0xd9b43a);
+      colliders.add({ x: bx, z: bz, hw: half * 0.9, hd: 0.9, r: turn.yaw });
+
+      const [sx, sz] = at(0, end * (turn.halfLength + 1.8));
+      posts.add(sx, turn.y + 1.4, sz, 1, 1, 1, turn.yaw, 0x9aa2a8);
+      const board = new THREE.Mesh(signGeo, signMat);
+      board.position.set(sx, heightAt(sx, sz) + turn.y + 2.75, sz);
+      board.rotation.y = turn.yaw + (end > 0 ? 0 : Math.PI);
+      scene.add(board);
+      culler.add(board, sx, sz, 0, 340);
+
+      const [ax, az] = at(end * (HIGHWAY.medianWidth / 2 + 2.4), -end * (turn.halfLength + 14));
+      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      arrow.position.set(ax, heightAt(ax, az) + turn.y + 0.11, az);
+      arrow.rotation.y = turn.yaw + (end > 0 ? 0 : Math.PI);
+      scene.add(arrow);
+      culler.add(arrow, ax, az, 0, 320);
+    });
+  });
+
+  [bullnose, posts].forEach((batch) => batch.build(scene, culler));
 }
 
 function addMedianColliders(colliders) {
   resample(HIGHWAY.centre, 14).slice(1).forEach((b, i, ends) => {
     const a = i === 0 ? HIGHWAY.centre[0] : ends[i - 1];
+    const mx = (a[0] + b[0]) / 2;
+    const mz = (a[1] + b[1]) / 2;
+    if (inUTurn(mx, mz)) return;
     colliders.add({
-      x: (a[0] + b[0]) / 2,
-      z: (a[1] + b[1]) / 2,
+      x: mx,
+      z: mz,
       hw: HIGHWAY.medianWidth / 2,
       hd: Math.hypot(b[0] - a[0], b[1] - a[1]) / 2,
       r: Math.atan2(b[0] - a[0], b[1] - a[1]),
@@ -337,6 +432,7 @@ export function buildRoads(scene, context) {
   const { colliders, culler, materials } = context;
   buildLanes(scene, materials);
   buildHighway(scene, materials);
+  buildUTurns(scene, context);
   buildFlyovers(scene, context);
   addMedianColliders(colliders);
   buildStreetLamps(scene, culler, materials, colliders);

@@ -3,7 +3,7 @@ import { BOUNDS, geo, terrain } from '../mapData.js';
 import { resample } from '../polyline.js';
 import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, sweep } from '../shapes.js';
 import { CELL } from '../terrain.js';
-import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, shadeByWorld, SOIL } from './materials.js';
+import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
 
 const GRASS_TILE = 90;
 const GRASS_COUNT = 34000;
@@ -116,14 +116,28 @@ function buildWater(scene, animatables) {
 
 function buildSandbanks(scene) {
   if (!geo.sandbanks?.length) return;
+  const sandNormal = photoBumps('sand');
+  const sandDepth = photoDepth('sand');
+  sandNormal.repeat.set(1, 1);
+  sandDepth.repeat.set(1, 1);
   const material = shadeByWorld(
-    new THREE.MeshStandardMaterial({ color: 0xcfb27c, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xcfb27c,
+      normalMap: sandNormal,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      bumpMap: sandDepth,
+      bumpScale: 0.035,
+      roughness: 0.96,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -4,
+    }),
     `
       float grain = worldNoise(vWorld.xz * 2.8) * 0.12 + worldNoise(vWorld.xz * 12.0) * 0.08;
       float damp = smoothstep(0.35, 0.85, worldNoise(vWorld.xz * 0.18 + 11.0));
       diffuseColor.rgb = mix(vec3(0.84, 0.72, 0.48), vec3(0.68, 0.56, 0.36), damp * 0.45) * (0.9 + grain);
     `,
-    { relief: 'float relief = worldNoise(vWorld.xz * 6.0) * 0.015;' },
+    { relief: 'float relief = worldNoise(vWorld.xz * 6.0) * 0.02;' },
   );
   const banks = geo.sandbanks.filter((poly) => poly.length >= 3).map((polygon) => drapeArea(polygonGeometry(polygon, 0.09, 14)));
   addMerged(scene, banks, material);
