@@ -6,8 +6,10 @@ import { buildBuildings, buildDistantBuildings } from './zones/buildings.js';
 import { buildDistantTrees, buildNearPlants } from './zones/plants.js';
 import { buildCulverts, buildPowerLines, buildTileRoads } from './zones/roads.js';
 
-const DETAIL_RANGE = 560;
-const DROP_RANGE = 700;
+const DETAIL_RANGE = 400;
+const DROP_RANGE = 500;
+const OUTLINE_RANGE = 1150;
+const OUTLINE_DROP_RANGE = 1350;
 const DOWNLOADS_AT_ONCE = 6;
 const PRELOAD_RANGE = 1400;
 const RETAIN_RANGE = 1750;
@@ -32,9 +34,11 @@ export function createTileStream(scene, world, keys) {
       new THREE.Vector3(x - TILE / 2 - 70, -20, z - TILE / 2 - 70),
       new THREE.Vector3(x + TILE / 2 + 70, 220, z + TILE / 2 + 70),
     );
-    return { key, x, z, bounds, state: 'unloaded', content: null, distance: Infinity, colliders: null, culler: createDistanceCuller() };
+    return { key, x, z, bounds, state: 'unloaded', content: null, distance: Infinity, colliders: null, roads: null, outline: null, treeline: null, group: null, detailCuller: null, culler: createDistanceCuller() };
   });
   const withDetail = new Set();
+  const nearResults = [];
+  const toDownload = [];
   let downloads = 0;
   let job = null;
 
@@ -101,6 +105,7 @@ export function createTileStream(scene, world, keys) {
     }
     if (tile.state === 'outlined') {
       for (const group of [tile.roads, tile.outline, tile.treeline]) {
+        if (!group) continue;
         scene.remove(group);
         release(group, world.animatables.signMats);
       }
@@ -112,9 +117,13 @@ export function createTileStream(scene, world, keys) {
   }
 
   function nextJob() {
-    const waiting = tiles.filter((tile) => tile.state === 'downloaded' || (tile.state === 'outlined' && tile.distance < DETAIL_RANGE));
-    if (waiting.length === 0) return null;
-    const nearest = waiting.reduce((a, b) => (b.priority < a.priority ? b : a));
+    let nearest = null;
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
+      if (tile.state !== 'downloaded' && !(tile.state === 'outlined' && tile.distance < DETAIL_RANGE)) continue;
+      if (!nearest || tile.priority < nearest.priority) nearest = tile;
+    }
+    if (!nearest) return null;
     return nearest.state === 'downloaded' ? addOutline(nearest) : addDetail(nearest);
   }
 
@@ -134,9 +143,10 @@ export function createTileStream(scene, world, keys) {
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(frustumMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     }
-    const waiting = [];
+    toDownload.length = 0;
     const now = performance.now();
-    for (const tile of tiles) {
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
       tile.distance = Math.hypot(tile.x - x, tile.z - z);
       const ahead = Math.hypot(tile.x - aheadX, tile.z - aheadZ);
       const inView = !camera || frustum.intersectsBox(tile.bounds);
@@ -150,14 +160,16 @@ export function createTileStream(scene, world, keys) {
         continue;
       }
       if (tile.state === 'failed' && now >= tile.retryAt) tile.state = 'unloaded';
-      if (tile.state === 'unloaded' && (onMap || Math.min(tile.distance, ahead) <= PRELOAD_RANGE)) waiting.push(tile);
+      if (tile.state === 'unloaded' && (onMap || Math.min(tile.distance, ahead) <= PRELOAD_RANGE)) toDownload.push(tile);
     }
-    if (downloads < DOWNLOADS_AT_ONCE) {
-      waiting.sort((a, b) => a.priority - b.priority)
-        .slice(0, DOWNLOADS_AT_ONCE - downloads).forEach(download);
+    if (downloads < DOWNLOADS_AT_ONCE && toDownload.length > 0) {
+      toDownload.sort((a, b) => a.priority - b.priority);
+      const count = Math.min(DOWNLOADS_AT_ONCE - downloads, toDownload.length);
+      for (let i = 0; i < count; i++) download(toDownload[i]);
     }
     work(budget);
-    for (const tile of tiles) {
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
       if (!tile.roads) continue;
       tile.roads.visible = tile.visible;
       if (!tile.treeline) continue;
@@ -170,11 +182,28 @@ export function createTileStream(scene, world, keys) {
     }
   }
 
-  const near = (x, z) => [...withDetail].flatMap((tile) => tile.colliders.near(x, z));
-  const treesNear = (x, z, range) => tiles
-    .filter((tile) => tile.content && tile.distance < range + TILE)
-    .flatMap((tile) => tile.content.trees)
-    .filter(([treeX, treeZ]) => Math.hypot(treeX - x, treeZ - z) < range);
+  const near = (x, z) => {
+    nearResults.length = 0;
+    withDetail.forEach((tile) => {
+      const found = tile.colliders.near(x, z);
+      for (let i = 0; i < found.length; i++) nearResults.push(found[i]);
+    });
+    return nearResults;
+  };
+  const treesNear = (x, z, range) => {
+    const out = [];
+    const maxDist = range + TILE;
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
+      if (!tile.content || tile.distance >= maxDist) continue;
+      const trees = tile.content.trees;
+      for (let j = 0; j < trees.length; j++) {
+        const tree = trees[j];
+        if (Math.hypot(tree[0] - x, tree[1] - z) < range) out.push(tree);
+      }
+    }
+    return out;
+  };
   const isReady = (range) => tiles.every((tile) => tile.distance > range || tile.state === 'detailed' || tile.state === 'failed');
   const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > DETAIL_RANGE);
   const loadedShare = (range) => {

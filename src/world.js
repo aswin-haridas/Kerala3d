@@ -95,7 +95,15 @@ export function buildAmbattukavuWorld(scene) {
   closeOffEdges(fixed);
 
   const stream = createTileStream(scene, context, geo.tiles);
-  const near = (x, z) => [...fixed.near(x, z), ...stream.near(x, z)];
+  const nearResults = [];
+  const near = (x, z) => {
+    nearResults.length = 0;
+    const fixedNear = fixed.near(x, z);
+    for (let i = 0; i < fixedNear.length; i++) nearResults.push(fixedNear[i]);
+    const streamNear = stream.near(x, z);
+    for (let i = 0; i < streamNear.length; i++) nearResults.push(streamNear[i]);
+    return nearResults;
+  };
   const colliders = { near, blocks: (x, z, radius) => near(x, z).some((box) => overlapsBox(x, z, radius, box)) };
   return { ...context, ...curves, ...aluvaDetails, colliders, stream };
 }

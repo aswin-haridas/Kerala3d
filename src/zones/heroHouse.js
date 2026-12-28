@@ -1,39 +1,47 @@
 import { weatheredPaint } from './materials.js';
+import { flatten } from '../shapes.js';
 import * as THREE from 'three';
 
+let teeKayTex = null;
+let rcmTex = null;
+
 function createTeeKaySignTexture() {
+  if (teeKayTex) return teeKayTex;
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 420;
+  c.width = 512;
+  c.height = 210;
   const ctx = c.getContext('2d');
+  ctx.scale(0.5, 0.5);
+  const w = 1024;
+  const h = 420;
 
   ctx.fillStyle = '#142a7c';
-  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillRect(0, 0, w, h);
 
   ctx.strokeStyle = '#d4b44a';
   ctx.lineWidth = 6;
-  ctx.strokeRect(10, 10, c.width - 20, c.height - 20);
+  ctx.strokeRect(10, 10, w - 20, h - 20);
 
   ctx.font = 'bold 104px Georgia, "Times New Roman", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#091442';
-  ctx.fillText('TEE KAY STORES', c.width / 2 + 4, 102 + 4);
+  ctx.fillText('TEE KAY STORES', w / 2 + 4, 102 + 4);
   ctx.fillStyle = '#f2d35a';
-  ctx.fillText('TEE KAY STORES', c.width / 2, 102);
+  ctx.fillText('TEE KAY STORES', w / 2, 102);
 
   ctx.fillStyle = '#f4c7c3';
   ctx.fillRect(280, 162, 464, 54);
   ctx.font = 'bold 30px Arial, Helvetica, sans-serif';
   ctx.fillStyle = '#142a7c';
-  ctx.fillText('HOUSEHOLD ESSENTIALS', c.width / 2, 190);
+  ctx.fillText('HOUSEHOLD ESSENTIALS', w / 2, 190);
 
   ctx.font = 'bold 29px Arial, Helvetica, sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('GROCERIES, PLUMBING, HARDWARE, PLASTICS, STATIONERY etc...', c.width / 2, 266);
+  ctx.fillText('GROCERIES, PLUMBING, HARDWARE, PLASTICS, STATIONERY etc...', w / 2, 266);
 
   ctx.fillStyle = '#b91c1c';
-  ctx.fillRect(0, 326, c.width, 94);
+  ctx.fillRect(0, 326, w, 94);
 
   ctx.font = 'bold 22px Arial, Helvetica, sans-serif';
   ctx.fillStyle = '#fef2f2';
@@ -51,11 +59,13 @@ function createTeeKaySignTexture() {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 2;
+  teeKayTex = tex;
   return tex;
 }
 
 function createRcmPosterTexture() {
+  if (rcmTex) return rcmTex;
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 384;
@@ -78,6 +88,8 @@ function createRcmPosterTexture() {
   ctx.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 2;
+  rcmTex = tex;
   return tex;
 }
 
@@ -101,12 +113,10 @@ export function buildHeroHouse() {
 
   const mTeak = new THREE.MeshStandardMaterial({ color: 0x5d3720, roughness: 0.62, metalness: 0.04 });
   const mTeakDark = new THREE.MeshStandardMaterial({ color: 0x412412, roughness: 0.68, metalness: 0.05 });
-  const mGlass = new THREE.MeshPhysicalMaterial({
+  const mGlass = new THREE.MeshStandardMaterial({
     color: 0x1a2832,
-    roughness: 0.08,
-    metalness: 0.14,
-    clearcoat: 1.0,
-    reflectivity: 0.9,
+    roughness: 0.1,
+    metalness: 0.18,
   });
   const mRoofSheet = new THREE.MeshStandardMaterial({ color: 0x3b3733, roughness: 0.55, metalness: 0.38 });
   const mSteel = new THREE.MeshStandardMaterial({ color: 0xc2c8ce, roughness: 0.32, metalness: 0.82 });
@@ -179,12 +189,14 @@ export function buildHeroHouse() {
   addBox(4.2, 0.54, 0.56, mShopPlinth, -0.1, 0.27, 1.06, shop);
 
   addBox(0.32, 2.55, 0.9, mWeathered, -2.25, 1.275, 0.98, shop);
-  const rcmPanel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.05, 1.65, 0.92),
-    [mRcmMat, mWeathered, mWeathered, mWeathered, mRcmMat, mWeathered]
-  );
-  rcmPanel.position.set(-2.42, 1.22, 0.95);
-  shop.add(rcmPanel);
+  addBox(0.05, 1.65, 0.92, mWeathered, -2.42, 1.22, 0.95, shop, false);
+  const rcmFront = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 1.65), mRcmMat);
+  rcmFront.position.set(-2.42, 1.22, 1.415);
+  shop.add(rcmFront);
+  const rcmSide = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 1.65), mRcmMat);
+  rcmSide.rotation.y = Math.PI / 2;
+  rcmSide.position.set(-2.39, 1.22, 0.95);
+  shop.add(rcmSide);
 
   addBox(0.32, 0.42, 0.12, mSteel, -1.78, 1.82, 1.22, shop);
   addBox(0.18, 0.14, 0.02, mShutterDark, -1.78, 1.88, 1.29, shop, false);
@@ -202,13 +214,10 @@ export function buildHeroHouse() {
   addBox(0.08, shH + 0.06, 0.12, mGateDark, -0.05 + shW / 2, 0.54 + shH / 2, shZ, shop);
   addBox(shW + 0.04, 0.09, 0.1, mGateDark, -0.05, 0.57, shZ + 0.02, shop);
 
-  const signMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(4.86, 1.48, 0.16),
-    [mSignBlueSide, mSignBlueSide, mSignBlueSide, mSignBlueSide, mSignFront, mSignBlueSide]
-  );
-  signMesh.position.set(0.0, 2.86, 1.76);
-  signMesh.castShadow = true;
-  shop.add(signMesh);
+  addBox(4.86, 1.48, 0.16, mSignBlueSide, 0.0, 2.86, 1.76, shop);
+  const signFace = new THREE.Mesh(new THREE.PlaneGeometry(4.86, 1.48), mSignFront);
+  signFace.position.set(0.0, 2.86, 1.845);
+  shop.add(signFace);
 
   root.add(shop);
 
@@ -359,5 +368,7 @@ export function buildHeroHouse() {
 
   root.add(frontage);
 
-  return root;
+  const flat = flatten(root);
+  flat.name = 'hero-tee-kay-home';
+  return flat;
 }

@@ -31,10 +31,15 @@ export const LANES = geo.roads.flatMap((road) => (
 )).filter((lane) => lineLength(lane.points) > 6);
 
 const segments = createGrid(30);
-const indexLine = (points, halfWidth, owner) => points.slice(1).forEach((b, i) => {
-  const a = points[i];
-  segments.add({ a, b, halfWidth, owner }, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 24);
-});
+const indexLine = (points, halfWidth, owner) => {
+  const reach = Math.max(halfWidth + 12, 16);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const halfSeg = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+    segments.add({ a, b, halfWidth, owner }, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, reach + halfSeg);
+  }
+};
 LANES.forEach((lane) => indexLine(lane.points, lane.width / 2, lane));
 indexLine(HIGHWAY.centre, HIGHWAY.halfWidth, HIGHWAY);
 

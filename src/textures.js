@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-function makeCanvas(w, h, draw, srgb = true) {
+function makeCanvas(w, h, draw, srgb = true, anisotropy = 2) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -8,7 +8,7 @@ function makeCanvas(w, h, draw, srgb = true) {
   draw(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = anisotropy;
   return tex;
 }
 
@@ -498,6 +498,9 @@ export function createDrainSlabTexture() {
   return tex;
 }
 
+const MAX_SIGN_WIDTH = 512;
+const _signCache = new Map();
+
 export function createSignTexture({
   bg = '#14532d',
   fg = '#ffffff',
@@ -507,7 +510,13 @@ export function createSignTexture({
   w = 768,
   h = 256,
 }) {
-  return makeCanvas(w, h, (ctx) => {
+  const key = `${bg}|${fg}|${accent}|${title}|${sub}|${w}|${h}`;
+  if (_signCache.has(key)) return _signCache.get(key);
+  const scale = Math.min(1, MAX_SIGN_WIDTH / w);
+  const cw = Math.max(1, Math.round(w * scale));
+  const ch = Math.max(1, Math.round(h * scale));
+  const tex = makeCanvas(cw, ch, (ctx) => {
+    ctx.scale(scale, scale);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = accent;
@@ -524,7 +533,12 @@ export function createSignTexture({
       ctx.font = '700 48px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.fillText(sub, w / 2, h * 0.72);
     }
-  });
+  }, true, 2);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.addEventListener('dispose', () => _signCache.delete(key));
+  _signCache.set(key, tex);
+  return tex;
 }
 
 export function createConcretePBR() {
@@ -733,12 +747,12 @@ function drawTyre(ctx, w, h, { base, groove, ring, letter }) {
 }
 
 export function createTyrePBR() {
-  const map = makeCanvas(1024, 512, (ctx, w, h) => {
+  const map = makeCanvas(512, 256, (ctx, w, h) => {
     drawTyre(ctx, w, h, { base: '#232427', groove: '#08090a', ring: '#303236', letter: '#a9abad' });
-  });
-  const bumpMap = makeCanvas(1024, 512, (ctx, w, h) => {
+  }, true, 2);
+  const bumpMap = makeCanvas(512, 256, (ctx, w, h) => {
     drawTyre(ctx, w, h, { base: '#999999', groove: '#000000', ring: '#c4c4c4', letter: '#ffffff' });
-  }, false);
+  }, false, 1);
   map.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapS = THREE.RepeatWrapping;
   return { map, bumpMap };
@@ -768,7 +782,7 @@ export function createCarShadowTexture() {
     ctx.filter = 'blur(10px)';
     ctx.fillStyle = 'rgba(0,0,0,0.95)';
     ctx.fillRect(28, 31, 72, 194);
-  });
+  }, true, 1);
 }
 
 export function createParapetStripeTexture() {

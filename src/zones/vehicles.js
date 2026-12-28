@@ -6,12 +6,12 @@ import { moulded, splitFaces } from './bodywork.js';
 
 export function createAutoMesh(bodyColor = 0xf5be14) {
   const g = new THREE.Group();
-  const blackMat = new THREE.MeshPhysicalMaterial({ color: 0x14171a, roughness: 0.3, metalness: 0.35, clearcoat: 0.8 });
-  const paintMat = new THREE.MeshPhysicalMaterial({ color: bodyColor, roughness: 0.28, metalness: 0.22, clearcoat: 0.9 });
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.32, metalness: 0.35 });
+  const paintMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.3, metalness: 0.22 });
   const canvasRoofMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.88 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.14 });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.92 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x7cb8cc, roughness: 0.08, clearcoat: 1.0, transparent: true, opacity: 0.72 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x7cb8cc, roughness: 0.1, transparent: true, opacity: 0.72 });
 
   const tub = new THREE.Mesh(rounded(1.34, 0.66, 2.35, 0.14), blackMat);
   tub.position.set(0, 0.56, -0.1);
@@ -77,7 +77,10 @@ export function createAutoMesh(bodyColor = 0xf5be14) {
   return g;
 }
 
-function addAutoRiders(group) {
+let sharedAutoRiders = null;
+
+function buildAutoRiders() {
+  const riders = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({ color: 0x9b6644, roughness: 0.64, metalness: 0.02 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x171412, roughness: 0.88 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.35 });
@@ -89,68 +92,60 @@ function addAutoRiders(group) {
     const p = new THREE.Group();
     p.position.set(x, y, z);
 
-    const hips = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.14, 10, 18), pantMat);
+    const hips = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.14, 4, 8), pantMat);
     hips.rotation.z = Math.PI / 2;
     hips.position.set(0, 0.08, 0.02);
     p.add(hips);
     [-0.095, 0.095].forEach((lx) => {
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.24, 10, 16), pantMat);
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.24, 4, 8), pantMat);
       thigh.rotation.x = Math.PI / 2;
       thigh.position.set(lx, 0.10, 0.16);
       p.add(thigh);
-      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.24, 10, 16), pantMat);
+      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.24, 4, 8), pantMat);
       shin.position.set(lx, -0.02, 0.28);
       p.add(shin);
     });
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.26, 12, 20), shirtMat);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.26, 5, 10), shirtMat);
     torso.scale.set(1.12, 1.0, 0.76);
     torso.position.set(0, 0.30, 0);
-    torso.castShadow = true;
     p.add(torso);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.018, 10, 18), shirtMat);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.018, 5, 10), shirtMat);
     collar.rotation.x = Math.PI / 2;
     collar.position.set(0, 0.47, 0.01);
     p.add(collar);
 
     [-0.19, 0.19].forEach((ax) => {
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 14), shirtMat);
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 7), shirtMat);
       shoulder.position.set(ax, 0.41, 0.01);
       p.add(shoulder);
 
-      const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.18, 10, 16), shirtMat);
+      const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.18, 4, 8), shirtMat);
       upperArm.position.set(ax * 1.02, 0.31, isDriver ? 0.08 : 0.05);
       upperArm.rotation.x = isDriver ? -0.62 : -0.35;
       p.add(upperArm);
 
-      const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.040, 0.17, 10, 16), skinMat);
+      const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.040, 0.17, 4, 8), skinMat);
       foreArm.position.set(ax * 0.90, isDriver ? 0.26 : 0.19, isDriver ? 0.22 : 0.15);
       foreArm.rotation.x = isDriver ? -1.15 : -0.85;
       p.add(foreArm);
 
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 12), skinMat);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 6), skinMat);
       hand.position.set(ax * 0.78, isDriver ? 0.27 : 0.15, isDriver ? 0.32 : 0.22);
       p.add(hand);
     });
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.10, 16), skinMat);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.10, 8), skinMat);
     neck.position.set(0, 0.50, 0.01);
     p.add(neck);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 20), skinMat);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.118, 10, 8), skinMat);
     head.scale.set(0.92, 1.08, 0.98);
     head.position.set(0, 0.62, 0.01);
-    head.castShadow = true;
     p.add(head);
 
-    [-0.108, 0.108].forEach((ex) => {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 10), skinMat);
-      ear.position.set(ex, 0.615, 0.0);
-      p.add(ear);
-    });
-
     const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.124, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      new THREE.SphereGeometry(0.124, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
       hairMat
     );
     hair.scale.set(0.94, 1.05, 1.0);
@@ -158,7 +153,7 @@ function addAutoRiders(group) {
     p.add(hair);
 
     [-0.038, 0.038].forEach((ex) => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), eyeMat);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 5, 5), eyeMat);
       eye.position.set(ex, 0.635, 0.108);
       p.add(eye);
     });
@@ -166,8 +161,14 @@ function addAutoRiders(group) {
     return p;
   };
 
-  group.add(makePerson(driverShirt, 0, 0.72, 0.30, true));
-  group.add(makePerson(passShirt, -0.22, 0.76, -0.45, false));
+  riders.add(makePerson(driverShirt, 0, 0.72, 0.30, true));
+  riders.add(makePerson(passShirt, -0.22, 0.76, -0.45, false));
+  return flatten(riders);
+}
+
+function addAutoRiders(group) {
+  sharedAutoRiders ??= buildAutoRiders();
+  group.add(sharedAutoRiders.clone());
 }
 
 const standard = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -251,15 +252,28 @@ function part(group, geometry, material, x, y, z) {
 
 const WHEEL_WIDTH = 0.24;
 const TYRE_PROFILE = [[0.6, -0.42], [0.92, -0.5], [1, -0.36], [1, 0.36], [0.92, 0.5], [0.6, 0.42]];
+const wheelCache = new Map();
+let wheelMats = null;
+
+function getWheelAssets(radius) {
+  wheelMats ??= {
+    rubber: standard(0x181a1d, 0.92),
+    metal: standard(0xaab0b6, 0.35, 0.7),
+    shade: standard(0x08090a, 1),
+  };
+  if (!wheelCache.has(radius)) {
+    wheelCache.set(radius, {
+      tyre: new THREE.LatheGeometry(TYRE_PROFILE.map(([out, along]) => new THREE.Vector2(out * radius, along * WHEEL_WIDTH)), 16).rotateZ(Math.PI / 2),
+      hub: new THREE.CylinderGeometry(radius * 0.62, radius * 0.62, WHEEL_WIDTH * 0.9, 12).rotateZ(Math.PI / 2),
+      cap: new THREE.CylinderGeometry(radius * 0.2, radius * 0.24, WHEEL_WIDTH * 0.98, 8).rotateZ(Math.PI / 2),
+      arch: new THREE.CylinderGeometry(radius * 1.16, radius * 1.16, WHEEL_WIDTH * 0.84, 14, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
+    });
+  }
+  return { ...wheelMats, ...wheelCache.get(radius) };
+}
 
 function addWheels(group, radius, places, { arches = true } = {}) {
-  const rubber = standard(0x181a1d, 0.92);
-  const metal = standard(0xaab0b6, 0.35, 0.7);
-  const shade = standard(0x08090a, 1);
-  const tyre = new THREE.LatheGeometry(TYRE_PROFILE.map(([out, along]) => new THREE.Vector2(out * radius, along * WHEEL_WIDTH)), 28).rotateZ(Math.PI / 2);
-  const hub = new THREE.CylinderGeometry(radius * 0.62, radius * 0.62, WHEEL_WIDTH * 0.9, 20).rotateZ(Math.PI / 2);
-  const cap = new THREE.CylinderGeometry(radius * 0.2, radius * 0.24, WHEEL_WIDTH * 0.98, 12).rotateZ(Math.PI / 2);
-  const arch = new THREE.CylinderGeometry(radius * 1.16, radius * 1.16, WHEEL_WIDTH * 0.84, 28, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
+  const { rubber, metal, shade, tyre, hub, cap, arch } = getWheelAssets(radius);
   places.forEach(([x, z]) => {
     part(group, tyre, rubber, x, radius, z);
     part(group, hub, metal, x, radius, z);
@@ -342,7 +356,12 @@ const VEHICLES = {
   auto: { build: createAutoMesh, hw: 0.68, hd: 1.3 },
 };
 
-export const createParkedVehicle = (kind, color) => flatten(VEHICLES[kind].build(color));
+const vehicleCache = new Map();
+export const createParkedVehicle = (kind, color) => {
+  const key = `${kind}:${color}`;
+  if (!vehicleCache.has(key)) vehicleCache.set(key, flatten(VEHICLES[kind].build(color)));
+  return vehicleCache.get(key).clone();
+};
 
 const PAINTS = [0xf4f5f5, 0xb9bec4, 0x8f1d1d, 0x24344d, 0xe8e6df, 0x3c4146, 0xc9502b, 0x2d6a8e];
 const HIGHWAY_MIX = ['car', 'bike', 'truck', 'car', 'bus', 'auto', 'car', 'bike', 'car', 'truck', 'auto', 'car', 'bike', 'bus'];
@@ -524,10 +543,27 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
   upgradeTrafficModels(byKind);
 }
 
+function downscaleTexture(texture, maxSize = 512) {
+  const img = texture?.image;
+  if (!img || !img.width || !img.height || (img.width <= maxSize && img.height <= maxSize)) return;
+  const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  img.close?.();
+  texture.dispose();
+  texture.image = canvas;
+  texture.anisotropy = 2;
+  texture.needsUpdate = true;
+}
+
+const TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
 const loader = new GLTFLoader();
 
 function loadNormalizedModel(url, targetLength, onReady) {
   loader.load(url, ({ scene: model }) => {
+    const seen = new Set();
     const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
     model.scale.setScalar(targetLength / Math.max(size.x, size.z, 0.001));
     if (size.x > size.z) model.rotation.y = Math.PI / 2;
@@ -535,10 +571,16 @@ function loadNormalizedModel(url, targetLength, onReady) {
     const centre = box.getCenter(new THREE.Vector3());
     model.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
     model.traverse((child) => {
-      if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
-      }
+      if (!child.isMesh) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      mats.forEach((mat) => TEXTURE_SLOTS.forEach((slot) => {
+        const tex = mat?.[slot];
+        if (!tex || seen.has(tex)) return;
+        seen.add(tex);
+        downscaleTexture(tex, 256);
+      }));
     });
     onReady(model);
   }, undefined, () => {});

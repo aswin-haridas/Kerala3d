@@ -7,15 +7,28 @@ const tint = new THREE.Color();
 
 export function createDistanceCuller() {
   const items = [];
+  let lastX = Infinity;
+  let lastZ = Infinity;
+  let lastShowAll = null;
   return {
     add(mesh, x, z, near, far) {
       items.push({ mesh, x, z, near, far });
+      lastX = Infinity;
     },
     update(x, z, showAll) {
-      items.forEach((item) => {
+      if (showAll === lastShowAll) {
+        const dx = x - lastX;
+        const dz = z - lastZ;
+        if (dx * dx + dz * dz < 1) return;
+      }
+      lastX = x;
+      lastZ = z;
+      lastShowAll = showAll;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
         const distance = Math.hypot(item.x - x, item.z - z);
         item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far;
-      });
+      }
     },
   };
 }
@@ -64,13 +77,21 @@ export function localFrame(x, z, yaw) {
   return (across, along) => [x + across * cos + along * sin, z - across * sin + along * cos];
 }
 
+function disposeSignMaterial(material, signMats) {
+  if (!material || !signMats.has(material) || material.userData.shared) return;
+  signMats.delete(material);
+  material.map?.dispose();
+  material.dispose();
+}
+
 export function release(group, signMats) {
   group.traverse((child) => {
     if (child.isInstancedMesh) child.dispose();
-    else child.geometry?.dispose();
-    if (!signMats.has(child.material) || child.material.userData.shared) return;
-    signMats.delete(child.material);
-    child.material.map.dispose();
-    child.material.dispose();
+    else if (child.geometry && !child.geometry.userData?.shared) child.geometry.dispose();
+    if (Array.isArray(child.material)) {
+      for (let i = 0; i < child.material.length; i++) disposeSignMaterial(child.material[i], signMats);
+    } else {
+      disposeSignMaterial(child.material, signMats);
+    }
   });
 }

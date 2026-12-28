@@ -8,15 +8,16 @@ const FLOOR = 0.1;
 const FASCIA_BOTTOM = 2.7;
 const FASCIA_HEIGHT = 1.3;
 const FASCIA_MIDDLE = FASCIA_BOTTOM + FASCIA_HEIGHT / 2;
-const PIXELS_PER_METRE = 200;
+const PIXELS_PER_METRE = 100;
 const SCOOPS = ['#f7c6d4', '#7b4a2b', '#f6e3a1', '#8fcf6a', '#e8533f', '#f39a2d', '#b58bd6', '#fff3e0'];
 
 const signMaterial = (width, height, draw) =>
   new THREE.MeshStandardMaterial({
     map: createTexture(Math.round(width * PIXELS_PER_METRE), Math.round(height * PIXELS_PER_METRE), (ctx) => {
+      ctx.scale(0.5, 0.5);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      draw(ctx, ctx.canvas.width, ctx.canvas.height);
+      draw(ctx, ctx.canvas.width * 2, ctx.canvas.height * 2);
     }),
     roughness: 0.6,
   });

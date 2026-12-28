@@ -126,8 +126,8 @@ const palmTrunk = () => mergeGeometries([
 ]);
 
 function palmCrown() {
-  const fronds = Array.from({ length: 17 }, (_, i) => {
-    const frond = new THREE.PlaneGeometry(1.25, 4.6, 2, 6).translate(0, 2.3, 0);
+  const fronds = Array.from({ length: 13 }, (_, i) => {
+    const frond = new THREE.PlaneGeometry(1.25, 4.6, 1, 4).translate(0, 2.3, 0);
     const { position } = frond.attributes;
     const lift = i % 3 === 0 ? 1.15 : i % 3 === 1 ? 0.6 : 0.05;
     for (let v = 0; v < position.count; v++) {
@@ -146,8 +146,8 @@ function palmCrown() {
 }
 
 function bananaLeaves() {
-  const leaves = Array.from({ length: 8 }, (_, i) => {
-    const leaf = new THREE.PlaneGeometry(0.62, 2.5, 2, 5).translate(0, 1.25, 0);
+  const leaves = Array.from({ length: 6 }, (_, i) => {
+    const leaf = new THREE.PlaneGeometry(0.62, 2.5, 1, 3).translate(0, 1.25, 0);
     const { position } = leaf.attributes;
     for (let v = 0; v < position.count; v++) {
       const t = position.getY(v) / 2.5;
@@ -192,16 +192,18 @@ export function createSpecies(uTime) {
   const paintedBark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const banana = swaying(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, side: THREE.DoubleSide }), 0.02, uTime);
   const bananaStem = new THREE.CylinderGeometry(0.11, 0.17, 2, 7).translate(0, 1, 0);
+  const bananaStemMat = new THREE.MeshStandardMaterial({ color: 0x7f8a4a, roughness: 0.9 });
+  [bark, canopy, solid, frond, paintedBark, banana, bananaStemMat].forEach((m) => { m.userData.shared = true; });
   return {
     tree: {
-      near: [[canopyGeometry(SHADE_LOBES, 15), canopy, true], [treeTrunk(), bark, false]],
+      near: [[canopyGeometry(SHADE_LOBES, 10), canopy, true], [treeTrunk(), bark, false]],
       far: [[farCanopy, solid, true]],
       tints: [0xa3ad62, 0x8b9c54, 0xb4b768, 0x7d8f50, 0xa8a55a, 0x72834a],
       farTint: 0.5,
       farSpread: [1, 1],
     },
     jackfruit: {
-      near: [[canopyGeometry(JACKFRUIT_LOBES, 13), canopy, true], [jackfruitTrunk(), paintedBark, false]],
+      near: [[canopyGeometry(JACKFRUIT_LOBES, 9), canopy, true], [jackfruitTrunk(), paintedBark, false]],
       far: [],
       tints: [0x6f8a45, 0x64803e, 0x7b934b],
       farForm: 'tree',
@@ -209,7 +211,7 @@ export function createSpecies(uTime) {
       farSpread: [0.72, 1.06],
     },
     mango: {
-      near: [[canopyGeometry(MANGO_LOBES, 14), canopy, true], [mangoTrunk(), paintedBark, false]],
+      near: [[canopyGeometry(MANGO_LOBES, 9), canopy, true], [mangoTrunk(), paintedBark, false]],
       far: [],
       tints: [0x5d7a3c, 0x6b8542, 0x567038, 0x8f8a4c],
       farForm: 'tree',
@@ -224,13 +226,13 @@ export function createSpecies(uTime) {
       farSpread: [1, 1],
     },
     shrub: {
-      near: [[canopyGeometry(SHRUB_LOBES, 9), canopy, true]],
+      near: [[canopyGeometry(SHRUB_LOBES, 6), canopy, true]],
       far: [],
       tints: [0x7f9a4a, 0x6c8a3e, 0x92a654, 0x5f7c38, 0x88934a],
       farTint: 1,
     },
     banana: {
-      near: [[bananaLeaves(), banana, true], [bananaStem, new THREE.MeshStandardMaterial({ color: 0x7f8a4a, roughness: 0.9 }), false]],
+      near: [[bananaLeaves(), banana, true], [bananaStem, bananaStemMat, false]],
       far: [],
       tints: [0x5c7f2e, 0x6b8c38, 0x4f7229],
       farTint: 1,
@@ -276,7 +278,7 @@ function buildChunk(scene, culler, species, chunk, level) {
       mesh.setMatrixAt(i, matrix);
       if (tinted) mesh.setColorAt(i, tintOf(chunk.plants[i]));
     });
-    mesh.castShadow = !isFar;
+    mesh.castShadow = !isFar && chunk.form !== 'shrub' && chunk.form !== 'banana';
     mesh.receiveShadow = !isFar && !tinted;
     mesh.computeBoundingSphere();
     scene.add(mesh);

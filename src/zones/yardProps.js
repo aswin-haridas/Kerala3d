@@ -28,7 +28,8 @@ const sheetSteel = (options) => new THREE.MeshStandardMaterial({
   roughness: 0.8, metalness: 0.15, flatShading: true, side: THREE.DoubleSide, ...options,
 });
 
-const rustyBlueTexture = () => createTexture(1024, 512, (ctx, random) => {
+const rustyBlueTexture = () => createTexture(512, 256, (ctx, random) => {
+  ctx.scale(0.5, 0.5);
   ctx.fillStyle = '#5b7c93';
   ctx.fillRect(0, 0, 1024, 512);
   for (let i = 0; i < 260; i++) {
@@ -101,7 +102,8 @@ export function yardGateModel() {
   return group;
 }
 
-const teaShopTexture = () => createTexture(512, 960, (ctx) => {
+const teaShopTexture = () => createTexture(256, 480, (ctx) => {
+  ctx.scale(0.5, 0.5);
   ctx.fillStyle = '#b3211f';
   ctx.fillRect(0, 0, 512, 960);
   ctx.fillStyle = '#1c4f9c';
@@ -138,7 +140,8 @@ export function teaShopBoardModel() {
   return group;
 }
 
-const propertyTexture = () => createTexture(512, 288, (ctx) => {
+const propertyTexture = () => createTexture(256, 144, (ctx) => {
+  ctx.scale(0.5, 0.5);
   ctx.fillStyle = '#1d4a93';
   ctx.fillRect(0, 0, 512, 288);
   ctx.fillStyle = '#ffffff';
@@ -165,7 +168,7 @@ function vanBodyGeometry(axles) {
   profile.moveTo(-2.85, sill);
   for (const z of axles) profile.absarc(z, axleHeight, archRadius, Math.PI - archStart, archStart, true);
   for (const [z, y] of [[2.9, sill], [2.85, 1.15], [2.4, 1.4], [1.7, 2.48], [-2.85, 2.48]]) profile.lineTo(z, y);
-  const geometry = new THREE.ExtrudeGeometry(profile, { depth: 1.88, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2, curveSegments: 10 });
+  const geometry = new THREE.ExtrudeGeometry(profile, { depth: 1.88, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 1, curveSegments: 6 });
   return geometry.translate(0, 0, -0.94).rotateY(-Math.PI / 2);
 }
 
@@ -175,8 +178,8 @@ export function travellerVanModel() {
   const white = paint(0xeceeec, { roughness: 0.4 });
   const glass = paint(0x161c21, { roughness: 0.15, metalness: 0.3 });
   const [rubber, trim, hub, lamp, tailLamp] = [0x1a1a1b, 0x2b2e30, 0xa9adb0, 0xf4f1e2, 0xa81e1a].map((color) => paint(color));
-  const tyre = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 20);
-  const rim = new THREE.CylinderGeometry(0.19, 0.19, 0.26, 14);
+  const tyre = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12);
+  const rim = new THREE.CylinderGeometry(0.19, 0.19, 0.26, 8);
 
   addMesh(group, vanBodyGeometry(axles), white, [0, 0, 0]);
   box(group, trim, [1.5, 0.6, 5.4], [0, 0.6, 0]);

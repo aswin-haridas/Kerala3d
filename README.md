@@ -29,6 +29,7 @@ pnpm dev
 | N, H | Sound, horn (nearby traffic reacts) |
 | Lights button | Toggle Maha Shivaratri festive lights at Aluva |
 | Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
+| Esc, P | Pause menu |
 
 ## Not in this repository
 
@@ -61,3 +62,6 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.
 - Articulated traffic models (Tuk-Tuk, 1980s Hatchback, Moped, Off-Road 4x4) from [Grab3D](https://grab3d.com/), CC0 1.0.
 - Articulated City Bus and 6-Wheel Cargo Truck from [kayquer/kit-cidade-lowpoly](https://github.com/kayquer/kit-cidade-lowpoly), CC0 1.0.
+- [Maruti Suzuki Zen x Outlaw Project](https://sketchfab.com/3d-models/maruti-suzuki-zen-x-outlaw-project-52d9638214c74b358ce6857279670030) by [Subin](https://sketchfab.com/subink), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [2024 Maruti Suzuki Eeco](https://sketchfab.com/3d-models/2024-maruti-suzuki-eeco-6d1931e262534c96a096b2d18bbc54b9) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [2013 Suzuki WagonR](https://sketchfab.com/3d-models/2013-suzuki-wagonr-71112627f42342099ff95b59e7532663) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

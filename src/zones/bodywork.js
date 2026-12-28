@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const ROWS = 40;
+const ROWS = 20;
 const RING = 32;
 
 const bend = (value, squareness) => Math.sign(value) * Math.abs(value) ** (2 / squareness);

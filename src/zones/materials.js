@@ -42,23 +42,28 @@ const PHOTO_LOOKUP = `
   float photoBlend;
   float photoHeight;
   vec3 photoAt(vec2 spot) {
-    vec2 viewXZ = normalize(cameraPosition - vWorld).xz;
-    float d0 = texture2D(uPhotoDepth, spot).r;
-    float fade = 1.0 - smoothstep(12.0, 55.0, length(vViewPosition));
-    photoSpot = spot + viewXZ * (d0 - 0.5) * 0.018 * fade;
-    photoHeight = texture2D(uPhotoDepth, photoSpot).r;
-    photoBlend = smoothstep(0.42, 0.58, worldNoise(photoSpot * 0.55 + 17.0));
-    vec3 near = texture2D(uPhoto, photoSpot).rgb;
-    vec3 shifted = texture2D(uPhoto, photoSpot.yx * 0.73 + 0.37).rgb;
-    return mix(near, shifted, photoBlend) / uPhotoMean;
+    float farFade = 1.0 - smoothstep(28.0, 48.0, length(vViewPosition));
+    photoSpot = spot;
+    photoHeight = 0.5;
+    if (farFade > 0.01) {
+      vec2 viewXZ = normalize(cameraPosition - vWorld).xz;
+      float d0 = texture2D(uPhotoDepth, spot).r;
+      photoSpot = spot + viewXZ * (d0 - 0.5) * 0.018 * farFade;
+      photoHeight = texture2D(uPhotoDepth, photoSpot).r;
+    }
+    vec2 gx = dFdx(photoSpot);
+    vec2 gy = dFdy(photoSpot);
+    vec3 near = textureGrad(uPhoto, photoSpot, gx, gy).rgb;
+    photoBlend = farFade > 0.01 ? smoothstep(0.42, 0.58, worldNoise(photoSpot * 0.55 + 17.0)) * farFade : 0.0;
+    if (photoBlend > 0.02) {
+      vec3 shifted = textureGrad(uPhoto, photoSpot.yx * 0.73 + 0.37, gx.yx * 0.73, gy.yx * 0.73).rgb;
+      near = mix(near, shifted, photoBlend);
+    }
+    return near / uPhotoMean;
   }
-  vec3 photoNormal(vec3 base, vec3 position, float strength) {
-    vec3 bump = texture2D(uPhotoNormal, photoSpot).xyz * 2.0 - 1.0;
+  vec3 photoNormal(vec3 base, vec3 across, vec3 upward, vec2 stepX, vec2 stepY, float strength) {
+    vec3 bump = textureGrad(uPhotoNormal, photoSpot, stepX, stepY).xyz * 2.0 - 1.0;
     bump.xy *= strength * (1.0 - photoBlend * 0.75);
-    vec3 across = dFdx(position);
-    vec3 upward = dFdy(position);
-    vec2 stepX = dFdx(photoSpot);
-    vec2 stepY = dFdy(photoSpot);
     vec3 first = cross(upward, base);
     vec3 second = cross(base, across);
     vec3 tangent = first * stepX.x + second * stepY.x;
@@ -81,6 +86,8 @@ const EXTRA_SURFACE_MAPS = ['sand-normal', 'sand-depth', 'gravel-normal', 'grave
 
 const loader = new THREE.TextureLoader();
 const loaded = new Map();
+const photoMeanVectors = new Map();
+const weatheredCache = new Map();
 
 function loadPhoto(file, colorSpace) {
   if (!loaded.has(file)) {
@@ -88,7 +95,7 @@ function loadPhoto(file, colorSpace) {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = colorSpace;
-    texture.anisotropy = 8;
+    texture.anisotropy = colorSpace === THREE.SRGBColorSpace ? 4 : 2;
     loaded.set(file, texture);
   }
   return loaded.get(file);
@@ -97,6 +104,18 @@ function loadPhoto(file, colorSpace) {
 export const photoColor = (name) => loadPhoto(`${name}-color`, THREE.SRGBColorSpace);
 export const photoBumps = (name) => loadPhoto(`${name}-normal`, THREE.NoColorSpace);
 export const photoDepth = (name) => loadPhoto(`${name}-depth`, THREE.NoColorSpace);
+
+function downscaleImage(image, maxSize) {
+  const w = image.width;
+  const h = image.height;
+  if (!w || !h || Math.max(w, h) <= maxSize) return image;
+  const scale = maxSize / Math.max(w, h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
 
 export async function sharpenPhotos() {
   const files = [
@@ -107,18 +126,29 @@ export async function sharpenPhotos() {
     const texture = loaded.get(file);
     const sharp = texture && await loader.loadAsync(`textures/surfaces/${file}.webp`).catch(() => null);
     if (!sharp) continue;
+    const maxSize = file.endsWith('-color') ? 768 : file.endsWith('-depth') ? 256 : 512;
+    const resized = downscaleImage(sharp.image, maxSize);
+    if (resized !== sharp.image && typeof sharp.image?.close === 'function') {
+      sharp.image.close();
+    }
+    sharp.dispose();
     texture.dispose();
-    texture.image = sharp.image;
+    texture.image = resized;
     texture.needsUpdate = true;
   }
 }
 
-export const photoUniforms = (name) => ({
-  uPhoto: { value: photoColor(name) },
-  uPhotoNormal: { value: photoBumps(name) },
-  uPhotoDepth: { value: photoDepth(name) },
-  uPhotoMean: { value: new THREE.Vector3(...PHOTO_MEANS[name]) },
-});
+export const photoUniforms = (name) => {
+  if (!photoMeanVectors.has(name)) {
+    photoMeanVectors.set(name, new THREE.Vector3(...PHOTO_MEANS[name]));
+  }
+  return {
+    uPhoto: { value: photoColor(name) },
+    uPhotoNormal: { value: photoBumps(name) },
+    uPhotoDepth: { value: photoDepth(name) },
+    uPhotoMean: { value: photoMeanVectors.get(name) },
+  };
+};
 
 function heightTexture() {
   const texels = Uint16Array.from(terrain.heights, THREE.DataUtils.toHalfFloat);
@@ -140,9 +170,14 @@ const ON_WALLS = { uniforms: LAND_UNIFORMS, declarations: LAND_LOOKUP };
 
 const FLAT = 'float relief = 0.0;';
 
-export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1 } = {}) {
+export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1, useNormal = true } = {}) {
   const allUniforms = photo ? { ...uniforms, ...photoUniforms(photo) } : uniforms;
-  const photoRelief = photo ? `normal = photoNormal(normal, -vViewPosition, ${bump.toFixed(2)});` : '';
+  const photoRelief = photo && useNormal ? `
+    vec3 pAcross = dFdx(-vViewPosition);
+    vec3 pUpward = dFdy(-vViewPosition);
+    vec2 pStepX = dFdx(photoSpot);
+    vec2 pStepY = dFdy(photoSpot);
+    if (reliefFade > 0.0) normal = photoNormal(normal, pAcross, pUpward, pStepX, pStepY, ${bump.toFixed(2)} * reliefFade);` : '';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, allUniforms);
     shader.vertexShader = shader.vertexShader
@@ -204,9 +239,15 @@ const ROUGHCAST = `
   float relief = worldNoise(skin * 2.2) * 0.006 - peel * 0.004 - hairline * 0.003;
 `;
 
-export const weatheredPaint = (color, amount = 0.3) => shadeByWorld(
-  new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' },
-);
+export const weatheredPaint = (color, amount = 0.3) => {
+  const key = `${color}:${amount}`;
+  if (!weatheredCache.has(key)) {
+    weatheredCache.set(key, shadeByWorld(
+      new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' },
+    ));
+  }
+  return weatheredCache.get(key);
+};
 
 export function createTexture(width, height, draw) {
   const canvas = document.createElement('canvas');
@@ -217,7 +258,7 @@ export function createTexture(width, height, draw) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
+  texture.anisotropy = Math.max(width, height) <= 128 ? 2 : 4;
   return texture;
 }
 
@@ -250,7 +291,7 @@ export function normalMapFromCanvas(source, strength = 2.5) {
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
+  texture.anisotropy = 2;
   return texture;
 }
 
@@ -301,7 +342,8 @@ export function createMaterials() {
     float drift = worldNoise(vWorld.xz * 1.6) * 0.6 + worldNoise(vWorld.xz * 7.0) * 0.4;
     float dust = smoothstep(0.62, 1.0, edge + (drift - 0.5) * 0.42);
     float tracks = (1.0 - smoothstep(0.0, 0.17, abs(edge - 0.42))) * 0.16;
-    diffuseColor = vec4(mix(vec3(0.05), soilAt(vWorld.xz) * (0.8 + drift * 0.6), step(0.02, dust)), max(dust * 0.92, tracks));
+    vec3 soilTint = soilAt(vWorld.xz) * (0.8 + drift * 0.6);
+    diffuseColor = vec4(mix(vec3(0.05), soilTint, step(0.02, dust)), max(dust * 0.92, tracks));
   `;
   const faded = 'diffuseColor.rgb *= mix(0.32, 1.0, smoothstep(0.3, 0.52, worldNoise(vWorld.xz * 3.1) * 0.55 + worldNoise(vWorld.xz * 17.0) * 0.45));';
   const layered = (step) => ({ polygonOffset: true, polygonOffsetFactor: -step, polygonOffsetUnits: -step * 4 });
@@ -334,8 +376,8 @@ export function createMaterials() {
       metalness: 0.25,
       side: THREE.DoubleSide,
     }),
-    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.8 }),
-    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.8 }),
+    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
+    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
     paver: shadeByWorld(new THREE.MeshStandardMaterial({
       map: pavers,
       normalMap: paverNormal,
@@ -346,7 +388,7 @@ export function createMaterials() {
       ...layered(2),
     }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
     dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
-    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite' }),
+    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite', useNormal: false }),
     gravel: shadeByWorld(new THREE.MeshStandardMaterial({
       color: 0x8b8279,
       normalMap: photoBumps('gravel'),

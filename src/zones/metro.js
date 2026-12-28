@@ -70,7 +70,7 @@ function capGeometry() {
 }
 
 function buildPiers(scene, { colliders, culler, materials }) {
-  const round = new THREE.CylinderGeometry(1, 1, 1, 20);
+  const round = new THREE.CylinderGeometry(1, 1, 1, 12);
   const columns = createBatch(round, materials.concrete, { castShadow: true });
   const plinths = createBatch(round, materials.oldWall, { far: 500 });
   const bands = createBatch(round, new THREE.MeshStandardMaterial({ map: pierBandTexture(), roughness: 0.8 }), { far: 500 });
@@ -120,7 +120,7 @@ function buildBranch(scene, { colliders, culler, materials }) {
   ], materials.concrete, { castShadow: true });
   addMerged(scene, [-2, 2].flatMap((offset) => railProfile(offset, 0)).map((profile) => drape(sweep(path, profile))), materials.rail);
 
-  const columns = createBatch(new THREE.CylinderGeometry(1, 1, 1, 18), materials.concrete, { castShadow: true });
+  const columns = createBatch(new THREE.CylinderGeometry(1, 1, 1, 12), materials.concrete, { castShadow: true });
   const crossbeams = createBatch(boxGeometry, materials.concrete, { castShadow: true });
   const abutment = createBatch(boxGeometry, materials.concrete, { castShadow: true });
   frames(resample(raised, 22)).slice(1).forEach((frame) => {
@@ -215,11 +215,16 @@ function buildStation(scene, { animatables, colliders, culler, materials }, stat
   [-1, 1].forEach((end) => addStationSign(scene, animatables, station, at(0, end * (length * 0.36 + 0.2)), yaw + (end > 0 ? 0 : Math.PI), concourseFloor + 2.4, 15));
 }
 
+const stationSignMats = new Map();
 function addStationSign(scene, animatables, { title, local }, [x, z], yaw, y, width) {
-  const map = createSignTexture({ bg: '#0f7f80', fg: '#ffffff', accent: '#bff3ee', title, sub: `${local} · KOCHI METRO`, w: 1024, h: 256 });
-  const material = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.25, roughness: 0.5 });
-  animatables.signMats.add(material);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), material);
+  const key = `${title}|${local}`;
+  if (!stationSignMats.has(key)) {
+    const map = createSignTexture({ bg: '#0f7f80', fg: '#ffffff', accent: '#bff3ee', title, sub: `${local} · KOCHI METRO`, w: 1024, h: 256 });
+    const material = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.25, roughness: 0.5 });
+    animatables.signMats.add(material);
+    stationSignMats.set(key, material);
+  }
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), stationSignMats.get(key));
   sign.position.set(x, heightAt(x, z) + y, z);
   sign.rotation.y = yaw;
   scene.add(sign);
@@ -266,6 +271,9 @@ function buildRailwayStation(scene, { animatables, colliders, culler, materials 
   const slabs = createBatch(boxGeometry, materials.concrete, { castShadow: true });
   const frame = createBatch(boxGeometry, materials.metal, { castShadow: true });
   const roofs = createBatch(boxGeometry, materials.sheetWall, { castShadow: true });
+  const signMap = createSignTexture({ bg: '#f6c915', fg: '#16181a', accent: '#16181a', title: 'KALAMASSERY', sub: 'കളമശ്ശേരി · कलमश्शेरी', w: 1024, h: 384 });
+  const signMat = new THREE.MeshStandardMaterial({ map: signMap, emissive: 0xffffff, emissiveMap: signMap, emissiveIntensity: 0.1, roughness: 0.6 });
+  animatables.signMats.add(signMat);
   const [first, second] = geo.railTracks.map((track) => closestOnLine(place.x, place.z, track));
   const apart = Math.hypot(first.x - second.x, first.z - second.z) || 1;
   [[first, second], [second, first]].forEach(([track, other]) => {
@@ -281,11 +289,8 @@ function buildRailwayStation(scene, { animatables, colliders, culler, materials 
     }
     [-1, 1].forEach((end) => {
       const spot = at(0, end * (PLATFORM.length / 2 - 12));
-      const map = createSignTexture({ bg: '#f6c915', fg: '#16181a', accent: '#16181a', title: 'KALAMASSERY', sub: 'കളമശ്ശേരി · कलमश्शेरी', w: 1024, h: 384 });
-      const material = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.1, roughness: 0.6 });
-      animatables.signMats.add(material);
       [0, Math.PI].forEach((turn) => {
-        const board = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.9), material);
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.9), signMat);
         board.position.set(spot[0], heightAt(...spot) + 3.4, spot[1]);
         board.rotation.y = track.yaw + turn;
         scene.add(board);
@@ -425,7 +430,7 @@ const solarTexture = () => createTexture(256, 128, (ctx) => {
 
 function buildSolarFarm(scene, { culler, materials }) {
   const material = new THREE.MeshStandardMaterial({ map: solarTexture(), roughness: 0.18, metalness: 0.5, envMapIntensity: 1.3 });
-  const panels = createBatch(boxGeometry, material, { castShadow: true });
+  const panels = createBatch(boxGeometry, material, { castShadow: false });
   const legs = createBatch(boxGeometry, materials.metal, { far: 180 });
   geo.solarFarms.forEach((polygon) => {
     const xs = polygon.map(([x]) => x);

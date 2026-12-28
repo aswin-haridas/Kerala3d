@@ -5,13 +5,36 @@ import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, swee
 import { CELL } from '../terrain.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
 
-const GRASS_TILE = 90;
-const GRASS_COUNT = 34000;
+const GRASS_TILE = 72;
+const GRASS_COUNT = 14000;
+
+function downscaleImage(img, maxW, maxH) {
+  const scale = Math.min(1, maxW / img.width, maxH / img.height);
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+  return canvas;
+}
 
 function loadLandcover() {
-  const texture = new THREE.TextureLoader().load('textures/landcover.webp');
+  const placeholder = document.createElement('canvas');
+  placeholder.width = 1;
+  placeholder.height = 1;
+  const ctx = placeholder.getContext('2d');
+  ctx.fillStyle = '#6e6a60';
+  ctx.fillRect(0, 0, 1, 1);
+  const texture = new THREE.CanvasTexture(placeholder);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 2;
+  new THREE.ImageLoader().load('textures/landcover.webp', (img) => {
+    texture.dispose();
+    texture.image = downscaleImage(img, 1600, 1700);
+    texture.needsUpdate = true;
+    img.close?.();
+  });
   return texture;
 }
 
@@ -207,7 +230,7 @@ function buildGrass(scene, cover, animatables) {
     grass.setMatrixAt(i, dummy.matrix);
   }
   grass.frustumCulled = false;
-  grass.receiveShadow = true;
+  grass.receiveShadow = false;
   scene.add(grass);
   animatables.grass = { mesh: grass, uniforms };
 }

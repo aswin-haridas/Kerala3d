@@ -43,6 +43,12 @@ const festivalBtn = document.getElementById('btn-festival');
 const vehicleBtn = document.getElementById('btn-vehicle');
 const timeBtn = document.getElementById('btn-time');
 const touchButtons = document.querySelectorAll('#touch-controls .touch-btn');
+const pauseBtn = document.getElementById('btn-pause');
+const pauseMenu = document.getElementById('pause-menu');
+const pauseLocationEl = document.getElementById('pause-location');
+const pauseSoundBtn = document.getElementById('pause-sound');
+const pauseCameraBtns = Array.from(pauseMenu.querySelectorAll('[data-camera]'));
+const pauseTimeBtns = Array.from(pauseMenu.querySelectorAll('[data-time]'));
 const winOverlay = document.getElementById('win-overlay');
 
 const MAX_DPR = 1.5;
@@ -72,7 +78,7 @@ scene.add(hemiLight);
 
 const sunDirVec = new THREE.Vector3();
 const SHADOW_HALF = 105;
-const SHADOW_MAP_SIZE = 4096;
+const SHADOW_MAP_SIZE = 2048;
 const SUN_DISTANCE = 220;
 const SHADOW_HEIGHT_STEP = 8;
 const SHADOW_TEXEL_WORLD = (SHADOW_HALF * 2) / SHADOW_MAP_SIZE;
@@ -113,11 +119,21 @@ const {
 } = buildAmbattukavuWorld(scene);
 
 const METRO_SAMPLES = 1000;
-const METRO_STOPS = LANDMARKS.filter(({ id }) => id.endsWith('-metro')).map(({ x, z }) => {
+const METRO_STOPS = (() => {
   const samples = metroCurve.getSpacedPoints(METRO_SAMPLES);
-  const distances = samples.map((p) => Math.hypot(p.x - x, p.z - z));
-  return distances.indexOf(Math.min(...distances)) / METRO_SAMPLES;
-}).sort((a, b) => a - b);
+  return LANDMARKS.filter(({ id }) => id.endsWith('-metro')).map(({ x, z }) => {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < samples.length; i++) {
+      const dist = Math.hypot(samples[i].x - x, samples[i].z - z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best / METRO_SAMPLES;
+  }).sort((a, b) => a - b);
+})();
 
 const TIMES = [
   {
@@ -391,46 +407,7 @@ function applyTime(idx) {
 applyTime(0);
 
 const collected = new Set();
-const beacons = LANDMARKS.map((lm) => {
-  const group = new THREE.Group();
-  group.position.set(lm.x, heightAt(lm.x, lm.z), lm.z);
-
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(2.6, 0.22, 12, 32),
-    new THREE.MeshBasicMaterial({ color: 0xf4b942 })
-  );
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.4;
-
-  const gem = new THREE.Mesh(
-    new THREE.OctahedronGeometry(1.05, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0x00d4c8,
-      emissive: 0x00a896,
-      emissiveIntensity: 0.8,
-      roughness: 0.2,
-      metalness: 0.5,
-    })
-  );
-  gem.position.y = 4.6;
-
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32, 1.15, 28, 16, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0x00d4c8,
-      transparent: true,
-      opacity: 0.14,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
-  beam.position.y = 14;
-
-  group.add(ring, gem, beam);
-  group.visible = false;
-  scene.add(group);
-  return { lm, group, gem, ring, beam };
-});
+const beacons = [];
 
 const playerAuto = new THREE.Group();
 const chassis = new THREE.Group();
@@ -498,7 +475,8 @@ const STEERING_WHEEL = {
 };
 
 function splitTriangles(geometry, bounds) {
-  const source = geometry.index ? geometry.toNonIndexed() : geometry;
+  const hadIndex = Boolean(geometry.index);
+  const source = hadIndex ? geometry.toNonIndexed() : geometry;
   const { position } = source.attributes;
   const corner = new THREE.Vector3();
   const inside = [];
@@ -508,12 +486,21 @@ function splitTriangles(geometry, bounds) {
     const contained = triangle.every((v) => bounds.containsPoint(corner.fromBufferAttribute(position, v)));
     (contained ? inside : outside).push(...triangle);
   }
-  return [inside, outside].map((vertices) => source.clone().setIndex(vertices).toNonIndexed());
+  const parts = [inside, outside].map((vertices) => {
+    const indexed = source.clone().setIndex(vertices);
+    const flat = indexed.toNonIndexed();
+    indexed.dispose();
+    return flat;
+  });
+  if (hadIndex) source.dispose();
+  return parts;
 }
 
 function mountSteeringWheel(interior) {
   const { bounds, tilt } = STEERING_WHEEL;
-  const [wheel, rest] = splitTriangles(interior.geometry, bounds);
+  const oldGeometry = interior.geometry;
+  const [wheel, rest] = splitTriangles(oldGeometry, bounds);
+  oldGeometry.dispose();
   const centre = bounds.getCenter(new THREE.Vector3());
   interior.geometry = rest;
   const column = new THREE.Group();
@@ -838,6 +825,7 @@ const WORLD_SPAN = Math.max(BOUNDS.x1 - BOUNDS.x0, BOUNDS.z1 - BOUNDS.z0);
 const MAP_ZOOM = { start: 1800, min: 90, max: Math.max(4500, Math.ceil(WORLD_SPAN * 0.92)) };
 const state = {
   mapView: false,
+  paused: false,
   mapZoom: MAP_ZOOM.start,
   mapPanX: 0,
   mapPanZ: 0,
@@ -881,32 +869,109 @@ const soundscape = createSoundscape(getAudioCtx(), { highway: HIGHWAY.centre, wa
 
 const METRO_SPEED = 18;
 const RAIL_SPEED = 24;
-const visibleCars = (train) => train.children.filter((car) => car.visible).map((car) => car.position);
+const trafficAudio = animatables.traffic.map(() => ({ kind: '', x: 0, y: 0, z: 0, vx: 0, vz: 0, topSpeed: 0, blocked: false }));
+const metroAudio = animatables.metroTrains.map(() => ({ cars: [], speed: 0, waiting: false }));
+const railAudio = animatables.railTrains.map(() => ({ cars: [], speed: RAIL_SPEED }));
+const soundScene = {
+  listener: null, facing: null, time: '', speed: 0, inside: false,
+  traffic: trafficAudio, metroTrains: metroAudio, railTrains: railAudio,
+};
 
-function hearTraffic({ kind, mesh, box, speed, blocked }) {
-  const { x, y, z } = mesh.position;
-  return { kind, x, y, z, vx: box.vx, vz: box.vz, topSpeed: speed, blocked };
+function fillVisibleCars(train, out) {
+  out.length = 0;
+  const children = train.children;
+  for (let i = 0; i < children.length; i++) {
+    if (children[i].visible) out.push(children[i].position);
+  }
 }
 
 function hearSurroundings(dt) {
   if (state.audioCtx.state !== 'running') return;
-  soundscape.update({
-    listener: camera.position,
-    facing: camera.getWorldDirection(tmpAhead),
-    time: TIMES[timeIdx].name,
-    speed: car.speed,
-    inside: state.driverView,
-    traffic: animatables.traffic.map(hearTraffic),
-    metroTrains: animatables.metroTrains.map(({ train, wait }) => ({
-      cars: visibleCars(train), speed: wait > 0 ? 0 : METRO_SPEED, waiting: wait > 0,
-    })),
-    railTrains: animatables.railTrains.map(({ train }) => ({ cars: visibleCars(train), speed: RAIL_SPEED })),
-  }, dt, !state.mapView && !muted);
+  const traffic = animatables.traffic;
+  for (let i = 0; i < traffic.length; i++) {
+    const v = traffic[i];
+    const entry = trafficAudio[i];
+    entry.kind = v.kind;
+    entry.x = v.mesh.position.x;
+    entry.y = v.mesh.position.y;
+    entry.z = v.mesh.position.z;
+    entry.vx = v.box.vx;
+    entry.vz = v.box.vz;
+    entry.topSpeed = v.speed;
+    entry.blocked = v.blocked;
+  }
+  const metros = animatables.metroTrains;
+  for (let i = 0; i < metros.length; i++) {
+    const m = metros[i];
+    const entry = metroAudio[i];
+    fillVisibleCars(m.train, entry.cars);
+    entry.waiting = m.wait > 0;
+    entry.speed = entry.waiting ? 0 : METRO_SPEED;
+  }
+  const rails = animatables.railTrains;
+  for (let i = 0; i < rails.length; i++) {
+    fillVisibleCars(rails[i].train, railAudio[i].cars);
+  }
+  soundScene.listener = camera.position;
+  soundScene.facing = camera.getWorldDirection(tmpAhead);
+  soundScene.time = TIMES[timeIdx].name;
+  soundScene.speed = car.speed;
+  soundScene.inside = state.driverView;
+  soundscape.update(soundScene, dt, !state.mapView && !muted);
 }
 
 function pauseSoundWhenHidden() {
-  if (document.hidden) state.audioCtx.suspend();
+  if (document.hidden || state.paused) state.audioCtx.suspend();
   else state.audioCtx.resume();
+}
+
+function syncPauseUI() {
+  pauseLocationEl.textContent = neighbourhoodAt(state.x, state.z);
+  pauseSoundBtn.textContent = muted ? 'Muted' : 'On';
+  pauseSoundBtn.setAttribute('aria-pressed', String(muted));
+  pauseCameraBtns.forEach((btn) => {
+    const isDriver = btn.dataset.camera === 'driver';
+    btn.setAttribute('aria-pressed', String(isDriver === state.driverView));
+  });
+  pauseTimeBtns.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(Number(btn.dataset.time) === timeIdx));
+  });
+}
+
+function clearKeys() {
+  Object.keys(keys).forEach((code) => { keys[code] = false; });
+}
+
+function openPause() {
+  if (loading.isActive() || pauseMenu.open) return;
+  clearKeys();
+  dragging = false;
+  state.paused = true;
+  pauseBtn.setAttribute('aria-expanded', 'true');
+  syncPauseUI();
+  state.audioCtx?.suspend();
+  pauseMenu.showModal();
+}
+
+function closePause() {
+  if (pauseMenu.open) pauseMenu.close();
+}
+
+function onPauseClosed() {
+  state.paused = false;
+  pauseBtn.setAttribute('aria-expanded', 'false');
+  clearKeys();
+  if (!document.hidden) state.audioCtx?.resume();
+}
+
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e) => {
+    const r = pauseMenu.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  pauseMenu.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+  pauseMenu.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) closePause(); });
 }
 
 function startIgnition() {
@@ -1016,6 +1081,7 @@ function showToast(msg) {
 
 function toggleMapView(forceState) {
   state.mapView = typeof forceState === 'boolean' ? forceState : !state.mapView;
+  renderer.shadowMap.autoUpdate = !state.mapView;
   minimapBtn.setAttribute('aria-pressed', String(state.mapView));
   camera.near = state.mapView ? 40 : NEAREST_VIEW;
   camera.far = state.mapView ? MAP_FAR : DRIVE_FAR;
@@ -1116,9 +1182,22 @@ const PEDAL_KEYS = new Set(['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown']);
 const DRIVE_SCROLL_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 window.addEventListener('keydown', (e) => {
   if (/^(SELECT|INPUT|TEXTAREA)$/.test(e.target?.tagName)) return;
+  if (pauseMenu.open) {
+    if (!e.repeat && e.code === 'KeyP') closePause();
+    return;
+  }
   if (DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
+  if (e.code === 'Escape') {
+    if (state.mapView) toggleMapView(false);
+    else openPause();
+    return;
+  }
+  if (e.code === 'KeyP') {
+    openPause();
+    return;
+  }
   if (e.code === 'KeyM') toggleMapView();
   if (e.code === 'KeyL') {
     timeIdx = (timeIdx + 1) % TIMES.length;
@@ -1208,7 +1287,7 @@ jumpSelect?.addEventListener('change', () => {
 });
 engineBtn.addEventListener('click', toggleIgnition);
 viewBtn.addEventListener('click', toggleDriverView);
-window.addEventListener('pointerup', startEngineSound);
+window.addEventListener('pointerup', () => { if (!state.paused) startEngineSound(); });
 document.addEventListener('visibilitychange', pauseSoundWhenHidden);
 minimapBtn.addEventListener('click', () => toggleMapView());
 let festivalOn = false;
@@ -1245,6 +1324,45 @@ touchButtons.forEach((btn) => {
   btn.addEventListener('pointercancel', release);
   btn.addEventListener('pointerleave', release);
 });
+pauseBtn.addEventListener('click', openPause);
+pauseMenu.addEventListener('close', onPauseClosed);
+document.getElementById('btn-resume').addEventListener('click', closePause);
+pauseMenu.querySelector('[data-pause-close]').addEventListener('click', closePause);
+pauseSoundBtn.addEventListener('click', () => {
+  toggleSound();
+  syncPauseUI();
+});
+pauseCameraBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const wantDriver = btn.dataset.camera === 'driver';
+    if (wantDriver !== state.driverView) toggleDriverView();
+    syncPauseUI();
+    pipeline.render();
+  });
+});
+pauseTimeBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    timeIdx = Number(btn.dataset.time);
+    applyTime(timeIdx);
+    syncPauseUI();
+    pipeline.render();
+  });
+});
+document.getElementById('btn-reset-car').addEventListener('click', () => {
+  putCar(SPAWN.x, SPAWN.z, SPAWN.heading);
+  poseCar(false, 0.016);
+  switchOff();
+  state.x = car.x;
+  state.z = car.z;
+  state.chaseYawOffset = 0;
+  placeCarCamera(CAMERA_SETTLE_SECONDS);
+  if (state.mapView) toggleMapView(false);
+  drawMinimap();
+  showNeighbourhood();
+  pipeline.render();
+  closePause();
+  showToast('Car reset to start');
+});
 document.getElementById('btn-replay').addEventListener('click', resetGame);
 document.getElementById('btn-freeroam').addEventListener('click', () => {
   winOverlay.classList.add('hidden');
@@ -1256,6 +1374,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   sharpness = createSharpness(fullSharpness());
   showAtSharpness(fullSharpness());
+  if (state.paused) pipeline.render();
 });
 
 function showAtSharpness(ratio) {
@@ -1263,8 +1382,8 @@ function showAtSharpness(ratio) {
   pipeline.resize();
 }
 
-function keepFramesQuick(frameMs) {
-  if (state.mapView || !stream.isReady(ARRIVAL_RANGE)) return;
+function keepFramesQuick(frameMs, arrivalReady) {
+  if (state.mapView || !arrivalReady) return;
   const ratio = sharpness.sample(frameMs);
   if (ratio) showAtSharpness(ratio);
 }
@@ -1278,6 +1397,7 @@ function putCar(x, z, heading) {
   car.surface = surfaceHeight(x, z);
 }
 const movingObstacles = animatables.traffic.map((v) => v.box);
+const combinedObstacles = [];
 const chaseTarget = new THREE.Vector3();
 const AXLE_REACH = 1.3;
 const TRACK_REACH = 0.7;
@@ -1356,10 +1476,6 @@ mapImage.src = 'textures/minimap-small.webp';
 
 async function streamSharpImages() {
   await sharpenPhotos();
-  const sharpMap = new Image();
-  sharpMap.src = 'textures/minimap.webp';
-  await sharpMap.decode();
-  mapImage.src = sharpMap.src;
 }
 const MINIMAP_METERS = 190;
 const MINIMAP_EDGE_INSET = 16;
@@ -1374,8 +1490,12 @@ function toScreen(x, z) {
   return [((markerPoint.x + 1) / 2) * window.innerWidth, ((1 - markerPoint.y) / 2) * window.innerHeight];
 }
 
+let lastMapMarkerVisible = false;
 function placeMapMarker() {
-  mapMarker.toggleAttribute('hidden', !state.mapView);
+  if (state.mapView !== lastMapMarkerVisible) {
+    lastMapMarkerVisible = state.mapView;
+    mapMarker.toggleAttribute('hidden', !state.mapView);
+  }
   if (!state.mapView) return;
   camera.updateMatrixWorld();
   const [x, y] = toScreen(state.x, state.z);
@@ -1464,10 +1584,11 @@ const ARRIVAL_RANGE = 320;
 const ARRIVAL_BUDGET_MS = 30;
 const DRIVING_BUDGET_MS = 4;
 const LOADING_BUDGET_MS = 100;
-const VISIBLE_RANGE = 1300;
-function buildBudget() {
+const VISIBLE_RANGE = 1000;
+let lastEngineText = '';
+function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
-  return stream.isReady(ARRIVAL_RANGE) ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
+  return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
 const TRAFFIC_REACH = 850;
 function keepAround(t, centre, reach) {
@@ -1478,7 +1599,9 @@ function keepAround(t, centre, reach) {
 function animate() {
   requestAnimationFrame(animate);
   const frameSeconds = clock.getDelta();
-  keepFramesQuick(frameSeconds * 1000);
+  if (state.paused) return;
+  const arrivalReady = loading.isActive() ? false : stream.isReady(ARRIVAL_RANGE);
+  keepFramesQuick(frameSeconds * 1000, arrivalReady);
   const dt = Math.min(frameSeconds, 0.05);
   const t = clock.elapsedTime;
 
@@ -1489,14 +1612,22 @@ function animate() {
       handbrake: Boolean(keys.Space),
     };
     const wasRunning = car.engineOn;
-    updateCar(car, input, [...colliders.near(car.x, car.z), ...movingObstacles], dt);
+    combinedObstacles.length = 0;
+    const nearColliders = colliders.near(car.x, car.z);
+    for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
+    for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
+    updateCar(car, input, combinedObstacles, dt);
     hearCrash(dt);
     if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
     state.z = car.z;
     poseCar(input.handbrake, dt);
     placeCarCamera(dt);
-    engineBtn.textContent = carStatus();
+    const engineText = carStatus();
+    if (engineText !== lastEngineText) {
+      lastEngineText = engineText;
+      engineBtn.textContent = engineText;
+    }
   } else {
     camera.up.set(0, 0, -1);
     camera.position.set(state.mapPanX, state.mapZoom, state.mapPanZ);
@@ -1505,15 +1636,17 @@ function animate() {
 
   runEngine((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), dt);
 
-  const snapX = Math.round(state.x / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
-  const snapZ = Math.round(state.z / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
-  const snapY = Math.round(heightAt(state.x, state.z) / SHADOW_HEIGHT_STEP) * SHADOW_HEIGHT_STEP;
-  sunLight.target.position.set(snapX, snapY, snapZ);
-  sunLight.position.set(
-    snapX + sunDirVec.x * SUN_DISTANCE,
-    snapY + sunDirVec.y * SUN_DISTANCE,
-    snapZ + sunDirVec.z * SUN_DISTANCE
-  );
+  if (!state.mapView) {
+    const snapX = Math.round(state.x / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
+    const snapZ = Math.round(state.z / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
+    const snapY = Math.round(heightAt(state.x, state.z) / SHADOW_HEIGHT_STEP) * SHADOW_HEIGHT_STEP;
+    sunLight.target.position.set(snapX, snapY, snapZ);
+    sunLight.position.set(
+      snapX + sunDirVec.x * SUN_DISTANCE,
+      snapY + sunDirVec.y * SUN_DISTANCE,
+      snapZ + sunDirVec.z * SUN_DISTANCE
+    );
+  }
 
   animatables.metroTrains.forEach((metro) => {
     metro.wait -= dt;
@@ -1545,6 +1678,13 @@ function animate() {
     const blocked = isCarBlocking(v, tmpTan.x, tmpTan.z);
     v.blocked = blocked;
     const curSpeed = blocked ? 0 : (v.hornYield > 0 ? v.speed * 0.35 : v.speed);
+    if (curSpeed === 0 && v.placed) {
+      if (v.box) {
+        v.box.vx = 0;
+        v.box.vz = 0;
+      }
+      return;
+    }
     v.t += (v.dir * curSpeed * dt) / len;
     v.t = v.roams ? keepAround(v.t, playerAlong, TRAFFIC_REACH / len) : THREE.MathUtils.euclideanModulo(v.t, 1);
 
@@ -1569,6 +1709,7 @@ function animate() {
       const spin = (curSpeed * dt) / (v.wheelRadius || 0.35);
       v.wheels.forEach((wheel) => { wheel.rotation.x += spin; });
     }
+    v.placed = true;
     v.box.r = v.mesh.rotation.y;
     if (v.box) {
       v.box.x = wx;
@@ -1589,7 +1730,7 @@ function animate() {
   grass.uniforms.uCentre.value.set(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, state.mapView);
-  stream.update(state.x, state.z, state.mapView, buildBudget(), camera, car.vx, car.vz);
+  stream.update(state.x, state.z, state.mapView, buildBudget(arrivalReady), camera, car.vx, car.vz);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     loading.show(Object.values(loadedShares));
@@ -1649,8 +1790,19 @@ function animate() {
 
 const CAR_POSE_KEY = 'kerala3d_car_pose_true_scale';
 let lastSaveTime = 0;
+let lastSavedX = NaN;
+let lastSavedZ = NaN;
+let lastSavedHeading = NaN;
 
 function saveCarPose() {
+  if (
+    Math.abs(car.x - lastSavedX) < 0.05 &&
+    Math.abs(car.z - lastSavedZ) < 0.05 &&
+    Math.abs(car.heading - lastSavedHeading) < 0.005
+  ) return;
+  lastSavedX = car.x;
+  lastSavedZ = car.z;
+  lastSavedHeading = car.heading;
   try {
     localStorage.setItem(CAR_POSE_KEY, JSON.stringify({
       x: car.x,

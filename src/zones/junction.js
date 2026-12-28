@@ -109,7 +109,7 @@ function branchBetween(from, to, thick, thin) {
     .translate(...from.clone().add(to).multiplyScalar(0.5));
 }
 
-const FORKS = 8;
+const FORKS = 5;
 function growBareTree() {
   const random = createRandom(3310);
   const [branches, tips] = [[], []];
@@ -186,7 +186,7 @@ function buildTallGrass(scene, { culler }, { centre: [cx, cz], reach, count, hei
     grass.setColorAt(planted, tint.setHSL(0.2 + random() * 0.06, 0.55, 0.26 + random() * 0.16));
     planted++;
   }
-  grass.receiveShadow = true;
+  grass.receiveShadow = false;
   scene.add(grass);
   culler.add(grass, cx, cz, 0, 170);
 }

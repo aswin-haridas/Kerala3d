@@ -3,22 +3,20 @@ import { flatten } from '../shapes.js';
 
 function buildMetroTrain() {
   const train = new THREE.Group();
-  const bodyMat = new THREE.MeshPhysicalMaterial({
+  const bodyMat = new THREE.MeshStandardMaterial({
     color: 0xf1f5f7,
-    roughness: 0.24,
+    roughness: 0.28,
     metalness: 0.15,
-    clearcoat: 0.75,
   });
   const tealMat = new THREE.MeshStandardMaterial({
     color: 0x00a8a8,
     roughness: 0.3,
     metalness: 0.22,
   });
-  const winMat = new THREE.MeshPhysicalMaterial({
+  const winMat = new THREE.MeshStandardMaterial({
     color: 0x162936,
-    roughness: 0.08,
+    roughness: 0.12,
     metalness: 0.45,
-    clearcoat: 0.9,
   });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55, metalness: 0.3 });
   const skirtMat = new THREE.MeshStandardMaterial({ color: 0x262c34, roughness: 0.7, metalness: 0.4 });
@@ -172,8 +170,17 @@ function splitIntoCars(train, scale) {
   return cars;
 }
 
-export const createMetroTrain = () => splitIntoCars(buildMetroTrain(), new THREE.Vector3(1.05, 1.12, 2));
-export const createRailTrain = () => splitIntoCars(buildRailTrain(), new THREE.Vector3(1.08, 1.12, 1.6));
+let metroTemplate = null;
+let railTemplate = null;
+
+export const createMetroTrain = () => {
+  metroTemplate ??= splitIntoCars(buildMetroTrain(), new THREE.Vector3(1.05, 1.12, 2));
+  return metroTemplate.clone(true);
+};
+export const createRailTrain = () => {
+  railTemplate ??= splitIntoCars(buildRailTrain(), new THREE.Vector3(1.08, 1.12, 1.6));
+  return railTemplate.clone(true);
+};
 
 const position = new THREE.Vector3();
 const ahead = new THREE.Vector3();

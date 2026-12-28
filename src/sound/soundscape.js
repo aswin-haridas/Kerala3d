@@ -21,6 +21,7 @@ export function createSoundscape(ctx, { highway, waters, treesNear }) {
   chain(muffle, master, ctx.destination);
   const layers = [createNatureSound, createTrafficSound, createTrainSound].map((create) => create(ctx, muffle));
   const surroundings = { trees: [], highwayDistance: Infinity, waterDistance: Infinity };
+  const world = {};
   let surveyIn = 0;
 
   function survey({ x, z }) {
@@ -44,7 +45,7 @@ export function createSoundscape(ctx, { highway, waters, treesNear }) {
       surveyIn -= dt;
       if (surveyIn <= 0) survey(scene.listener);
       placeListener(scene.listener, scene.facing);
-      const world = { ...scene, ...surroundings };
+      Object.assign(world, scene, surroundings);
       layers.forEach((layer) => layer.update(world, dt));
     },
   };

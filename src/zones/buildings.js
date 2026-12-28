@@ -61,7 +61,9 @@ function selectBuildings(mapped) {
 }
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
-const unitCylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+unitBox.userData.shared = true;
+const unitCylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+unitCylinder.userData.shared = true;
 
 function createKit(scene, { culler, materials }) {
   const batches = {
@@ -144,7 +146,7 @@ function addWindow(put, side, offset, y, span, { width, depth }, trim) {
     : put(batch, reach + sign * out, y + dy, offset, thick, h, w, color));
   place('trim', 0.02, 0, span + 0.16, 1.36, 0.12, trim);
   place('glass', 0.05, 0, span, 1.2, 0.12, pick(PANES, hash(offset + reach, y)));
-  [-0.36, -0.12, 0.12, 0.36].forEach((rise) => place('grills', 0.12, rise, span, 0.025, 0.025, 0x3b3f42));
+  [-0.25, 0.25].forEach((rise) => place('grills', 0.12, rise, span, 0.025, 0.025, 0x3b3f42));
   for (let bar = -1; bar <= 1; bar++) place('trim', 0.09, 0, 0.05, 1.2, 0.08, trim);
   place('trim', 0.27, 0.82, span + 0.5, 0.09, 0.6, 0xe9e6dd);
 }
@@ -264,6 +266,7 @@ function addHouse(house, kit) {
 }
 
 const signPlane = new THREE.PlaneGeometry(1, 1);
+signPlane.userData.shared = true;
 
 const sharedSigns = new Map();
 const isStockSign = (title) => SHOP_WORDS.some(([word]) => word === title);
@@ -343,14 +346,19 @@ function addTemple(temple, kit) {
   put('columns', 0, 5, depth / 2 + 5, 0.28, 10, 0.28, 0xc9a23a);
 }
 
+let mosqueDomeMat = null;
 function addMosque(mosque, kit, scene, materials) {
   const put = placer(kit.batches, mosque);
   const { width, depth, x, z } = mosque;
   put('walls', 0, 3.7, 0, width, 7.4, depth, 0xf4f3ec);
   put('slabs', 0, 7.5, 0, width + 0.8, 0.3, depth + 0.8, 0x5fa777);
   addWindows(put, mosque, 2, 0x5fa777);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), materials.paint.clone());
-  dome.material.color.set(0x4f9a6c);
+  if (!mosqueDomeMat) {
+    mosqueDomeMat = materials.paint.clone();
+    mosqueDomeMat.color.set(0x4f9a6c);
+    mosqueDomeMat.userData.shared = true;
+  }
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mosqueDomeMat);
   dome.scale.setScalar(Math.min(width, depth) * 0.24);
   dome.position.set(x, mosque.base + 7.6, z);
   scene.add(dome);
@@ -544,10 +552,8 @@ function* buildCompoundWalls(houses, kit, colliders, key) {
   }
 }
 
-let heroHouse = null;
 function addHome(scene, colliders) {
-  heroHouse ??= buildHeroHouse();
-  const house = heroHouse;
+  const house = buildHeroHouse();
   const at = localFrame(HOME.x, HOME.z, HOME.yaw);
   const [x, z] = at(0, -(HOME.roadWidth / 2 + 7.2));
   house.position.set(x, heightAt(x, z), z);
