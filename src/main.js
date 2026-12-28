@@ -44,7 +44,12 @@ let sharpness = createSharpness(fullSharpness());
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(fullSharpness());
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
+// Software rasterizers can return invalid environment samples and take seconds per shadow pass.
+const gl = renderer.getContext();
+const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+const deviceName = gl.getParameter(debugInfo?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+const softwareRendering = /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(deviceName);
+renderer.shadowMap.enabled = !softwareRendering;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
@@ -83,7 +88,7 @@ const pipeline = createPipeline(renderer, scene, camera);
 const sky = new Sky();
 sky.scale.setScalar(2400);
 scene.add(sky);
-const pmrem = new THREE.PMREMGenerator(renderer);
+const pmrem = softwareRendering ? null : new THREE.PMREMGenerator(renderer);
 let envRT = null;
 
 const { animatables, colliders, culler, metroCurve, railCurve, stream } = buildAmbattukavuWorld(scene);
@@ -193,16 +198,20 @@ function applyTime(idx) {
   renderer.toneMappingExposure = t.exposure;
   scene.environmentIntensity = idx === 0 ? 0.25 : idx === 1 ? 0.4 : 0.22;
 
-  const envScene = new THREE.Scene();
-  const envSky = new Sky();
-  envSky.scale.setScalar(10);
-  Object.keys(u).forEach((k) => {
-    envSky.material.uniforms[k].value = u[k].value;
-  });
-  envScene.add(envSky);
-  if (envRT) envRT.dispose();
-  envRT = pmrem.fromScene(envScene, 0.02);
-  scene.environment = envRT.texture;
+  if (pmrem) {
+    const envScene = new THREE.Scene();
+    const envSky = new Sky();
+    envSky.scale.setScalar(10);
+    Object.keys(u).forEach((k) => {
+      envSky.material.uniforms[k].value = u[k].value;
+    });
+    envScene.add(envSky);
+    if (envRT) envRT.dispose();
+    envRT = pmrem.fromScene(envScene, 0.02);
+    scene.environment = envRT.texture;
+    envSky.geometry.dispose();
+    envSky.material.dispose();
+  }
 
   scene.fog = new THREE.FogExp2(t.fog, t.fogDensity);
   animatables.signGlow = t.signGlow;
