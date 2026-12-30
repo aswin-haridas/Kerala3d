@@ -30,6 +30,10 @@ pnpm dev
 | Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
+## Off-road in the Munnar mountains
+
+Choose **Kolukkumalai** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the 4x4 gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
+
 ## Not in this repository
 
 - **The map images used to trace the original area.** `scripts/build-geo.mjs` needs `references/map.png` and `references/road-mask.png` to regenerate the map. The generated map is included, so the game runs without them.
@@ -48,7 +52,7 @@ node scripts/build-elevation.mjs
 
 Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
 
-Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap, on flat land. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
+Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap, on flat land. The exception is the 27 by 21 km around Munnar, which follows satellite elevation and eases down to flat at its border. Small bumps, ruts, mud and which lanes are unpaved there are invented. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
 
 In the detailed area, hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/elevation.json`.
 
@@ -58,7 +62,7 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json`, `public/tiles/`, `src/kerala.json` and `public/kerala/`.
 - Satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
-- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json`.
+- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json` and `public/mountains.bin`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.

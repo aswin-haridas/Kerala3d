@@ -30,6 +30,9 @@ import { closestOnLine } from './polyline.js';
 import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
 import { pivotWheels } from './wheels.js';
+import { createMountainDrive } from './offroad/drive.js';
+import * as mountains from './offroad/mountains.js';
+import { inMountains } from './offroad/region.js';
 import { gunzipText } from './gunzip.js';
 import { sharpenPhotos } from './zones/materials.js';
 import { createCarShadowTexture, createTyrePBR } from './textures.js';
@@ -87,6 +90,7 @@ renderer.toneMappingExposure = 1.08;
 const scene = new THREE.Scene();
 const NEAREST_VIEW = 0.15;
 const DRIVE_FAR = 4200;
+const MOUNTAIN_HAZE = 0.5; // thinner air, so the ranges stay in view
 const MAP_FAR = 600000;
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, DRIVE_FAR);
 
@@ -1139,6 +1143,7 @@ function hearCrash(dt) {
 function carStatus() {
   const kmh = Math.round(Math.abs(car.speed) * 3.6);
   if (starterTime > 0) return 'Starting…';
+  if (mountainDrive.isActive()) return `${kmh} km/h · ${mountainDrive.surface()}`;
   if (kmh > 0) return `M3 · ${kmh} km/h`;
   return car.engineOn ? 'BMW M3 E30' : 'Engine off · E';
 }
@@ -1271,7 +1276,9 @@ function jumpToLocation(id) {
     }
   }
   if (state.mapView) toggleMapView(false);
+  mountainDrive.leave();
   putCar(target.x, target.z, target.heading);
+  if (inMountains(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'jeep'));
   state.x = car.x;
   state.z = car.z;
   state.chaseYawOffset = 0;
@@ -1537,6 +1544,7 @@ function putCar(x, z, heading) {
   Object.assign(car, { y: car.ground, stepLeft: 0, bank: 0 });
   car.surface = surfaceHeight(x, z);
 }
+const mountainDrive = createMountainDrive(mountains);
 const movingObstacles = animatables.traffic.map((v) => v.box);
 const combinedObstacles = [];
 const chaseTarget = new THREE.Vector3();
@@ -1577,6 +1585,11 @@ function poseCar(handbrake, dt) {
   if (bmwTailMat) bmwTailMat.emissiveIntensity = car.braking ? 2.1 : 0.65;
 }
 
+function poseInMountains() {
+  mountainDrive.pose(playerAuto, activeAltWheels);
+  chassis.rotation.set(0, 0, 0);
+}
+
 function sitInCar() {
   playerAuto.updateMatrixWorld(true);
   camera.position.copy(DRIVER_EYE);
@@ -1601,6 +1614,9 @@ function followCar(dt) {
     car.z - Math.cos(angle) * horizontal
   );
   camera.position.lerp(chaseTarget, 1 - Math.exp(-9 * dt));
+  if (inMountains(car.x, car.z)) {
+    camera.position.y = Math.max(camera.position.y, mountains.height(camera.position.x, camera.position.z) + 1);
+  }
   camera.lookAt(car.x, car.y + 1.05, car.z);
 }
 
@@ -1755,12 +1771,19 @@ function animate() {
     const nearColliders = colliders.near(car.x, car.z);
     for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
     for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
-    if (stream.canDrive(car.x, car.z)) updateCar(car, carInput, combinedObstacles, dt);
+    const canDrive = stream.canDrive(car.x, car.z);
+    const offroad = canDrive && inMountains(car.x, car.z);
+    if (offroad) mountainDrive.step(car, carInput, combinedObstacles, dt);
+    else {
+      mountainDrive.leave();
+      if (canDrive) updateCar(car, carInput, combinedObstacles, dt);
+    }
     hearCrash(dt);
     if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
     state.z = car.z;
-    poseCar(carInput.handbrake, dt);
+    if (offroad) poseInMountains();
+    else poseCar(carInput.handbrake, dt);
     placeCarCamera(dt);
     const engineText = carStatus();
     if (engineText !== lastEngineText) {
@@ -1887,7 +1910,7 @@ function animate() {
   const uniforms = animatables.shaderUniforms;
   for (let i = 0; i < uniforms.length; i++) uniforms[i].uTime.value = t;
   const { grass } = animatables;
-  sky.position.set(camera.position.x, 0, camera.position.z);
+  sky.position.set(camera.position.x, state.mapView ? 0 : camera.position.y, camera.position.z);
   grass.uniforms.uTime.value = t;
   grass.update(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
@@ -1945,7 +1968,7 @@ function animate() {
   if (curTime.areaLightScale > 0 && Math.hypot(state.x - lastAreaX, state.z - lastAreaZ) > 20) {
     updateAreaLights(state.x, state.z, curTime.areaLightScale);
   }
-  if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity;
+  if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity * (inMountains(state.x, state.z) ? MOUNTAIN_HAZE : 1);
   pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.16 : timeIdx === 1 ? 0.09 : timeIdx === 3 ? 0.1 : 0.0);
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);

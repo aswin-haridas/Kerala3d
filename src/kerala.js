@@ -5,8 +5,11 @@ import { tileKey } from './tiles.js';
 import { createColliders } from './grid.js';
 import { createSatelliteGround } from './satellite.js';
 import { addFacade, buildTrees, createPalette, DEFAULT_STYLE, placeTrees } from './keralaDetail.js';
+import { createMountainGround } from './offroad/ground.js';
+import { addRoads, heightsReady, loadHeights, removeRoads } from './offroad/mountains.js';
+import { inMountains, MOUNTAIN_STARTS } from './offroad/region.js';
 
-export const starts = index.starts;
+export const starts = { ...index.starts, ...MOUNTAIN_STARTS };
 const size = index.cellSize;
 const packs = new Set(index.groups);
 const original = new Set(geo.tiles);
@@ -78,6 +81,7 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
         const length = Math.hypot(u - x, v - z);
         if (!length) continue;
         roads.push([x, z, u, v, value]);
+        if (inMountains((x + u) / 2, (z + v) / 2)) continue; // drawn as part of the mountain ground
         const dx = (u - x) / length,
           dz = (v - z) / length;
         const pad = Math.min(1, value / 4);
@@ -95,8 +99,10 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
       for (let i = 0; i < flat.length; i += 2) ring.push(new THREE.Vector2(flat[i] / 10, flat[i + 1] / 10));
       return ring;
     });
-    const base = heightAt(rings[0][0].x, rings[0][0].y);
-    const top = base - value;
+    const levels = rings[0].map(({ x, y }) => heightAt(x, y));
+    const base = Math.min(...levels);
+    const floor = Math.max(...levels);
+    const top = floor - value;
     const shade = Math.abs(record[1][0]) % 4;
     for (const ring of rings) {
       for (let i = 0; i < ring.length; i++) {
@@ -118,7 +124,7 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
         });
       }
     }
-    addFacade(rings[0], base, top - base, palette, triangle);
+    addFacade(rings[0], floor, top - floor, palette, triangle);
     corners.push([rings[0][0].x, rings[0][0].y]);
     const faces = THREE.ShapeUtils.triangulateShape(rings[0], rings.slice(1));
     const points = rings.flat().map((p) => [p.x, top, p.y]);
@@ -131,7 +137,8 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(originX, 0, originZ);
   mesh.receiveShadow = true;
-  const trees = buildTrees(placeTrees(roads, corners, colliders, style.trees), material, heightAt, originX, originZ);
+  const palms = inMountains(originX, originZ) ? 0 : style.trees; // coconuts do not grow that high
+  const trees = buildTrees(placeTrees(roads, corners, colliders, palms), material, heightAt, originX, originZ);
   if (trees) mesh.add(trees);
   return { mesh, roads, colliders, trees };
 }
@@ -219,6 +226,8 @@ async function loadDetails() {
     open: current ? fixes.open[cell] : undefined,
   });
 }
+const MOUNTAIN_REACH = 300;
+const MOUNTAIN_PRELOAD = 6000;
 
 export function expandWorld(scene, stream, onRoadsChanged) {
   const active = new Map(),
@@ -231,9 +240,19 @@ export function expandWorld(scene, stream, onRoadsChanged) {
   land.receiveShadow = true;
   scene.add(land);
   const showSatelliteAround = createSatelliteGround(scene);
+  const showMountainsAround = createMountainGround(scene);
   let pending = false;
   let detailFor = null;
   const details = loadDetails().then((lookUp) => { detailFor = lookUp; });
+  const cellReady = (i, j) => {
+    const name = packKey(i, j);
+    const data = cache.get(name)?.data;
+    return !packs.has(name) || active.has(i + '_' + j) || (data && !data[i + '_' + j]);
+  };
+  // Mountain roads are cut into the ground, so the ground waits for every road that could reach it.
+  const mountainsReady = (x, z) => heightsReady() && [-MOUNTAIN_REACH, MOUNTAIN_REACH].every((dx) => (
+    [-MOUNTAIN_REACH, MOUNTAIN_REACH].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))
+  ));
   function update(x, z, ...args) {
     stream.update(x, z, ...args);
     land.position.set(x, -0.4, z);
@@ -243,6 +262,10 @@ export function expandWorld(scene, stream, onRoadsChanged) {
     const keep = new Set(),
       used = new Set();
     pending = false;
+    const nearMountains = inMountains(x, z, MOUNTAIN_PRELOAD);
+    if (nearMountains) loadHeights();
+    const waitForHeights = nearMountains && !heightsReady();
+    if (waitForHeights && inMountains(x, z)) pending = true;
     let built = false;
     let dropped = false;
     for (const di of [0, -1, 1])
@@ -275,9 +298,10 @@ export function expandWorld(scene, stream, onRoadsChanged) {
           continue;
         }
         if (!entry.data[key]) continue;
-        if (built) continue;
+        if (built || waitForHeights) continue;
         const cell = buildCell(entry.data[key], detailFor(name, key));
         active.set(key, cell);
+        addRoads(key, cell.roads);
         scene.add(cell.mesh);
         built = true;
       }
@@ -287,8 +311,11 @@ export function expandWorld(scene, stream, onRoadsChanged) {
         cell.mesh.geometry.dispose();
         cell.trees?.dispose();
         active.delete(key);
+        removeRoads(key);
         dropped = true;
       }
+    if (inMountains(x, z) && !mountainsReady(x, z)) pending = true;
+    else showMountainsAround(x, z);
     if (built || dropped) onRoadsChanged([...active.values()].map((cell) => cell.roads));
     for (const [name, entry] of cache)
       if (!used.has(name)) {
@@ -301,6 +328,7 @@ export function expandWorld(scene, stream, onRoadsChanged) {
     update,
     canDrive(x, z) {
       if (inOriginal(x, z)) return true;
+      if (inMountains(x, z)) return mountainsReady(x, z);
       const i = Math.floor(x / size),
         j = Math.floor(z / size);
       return !packs.has(packKey(i, j)) || !!cache.get(packKey(i, j))?.data;
