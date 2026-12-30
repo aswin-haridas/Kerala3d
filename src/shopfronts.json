@@ -1,1 +1,268 @@
-{}
+{
+  "0_0": {
+    "canopy": "#0F5132",
+    "trim": "#C75B39",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_-1": {
+    "canopy": "#0F4C5C",
+    "trim": "#E9B44C",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "-2_0": {
+    "canopy": "#7A1F2B",
+    "trim": "#F2E8C9",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_1": {
+    "canopy": "#33602F",
+    "trim": "#F7F0DC",
+    "prop": "planter",
+    "stripes": 4,
+    "side": 1
+  },
+  "1_-1": {
+    "canopy": "#1E4D5A",
+    "trim": "#E3A72F",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_-2": {
+    "canopy": "#7A1F2B",
+    "trim": "#E8A317",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_-2": {
+    "canopy": "#21604A",
+    "trim": "#F5EBD7",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "-2_-2": {
+    "canopy": "#274060",
+    "trim": "#F2E3C6",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "-2_1": {
+    "canopy": "#B7412F",
+    "trim": "#2F6B62",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_-3": {
+    "canopy": "#D9A441",
+    "trim": "#1E4A3C",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_-3": {
+    "canopy": "#2E4A7A",
+    "trim": "#EFE3C8",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "1_2": {
+    "canopy": "#8C3A2B",
+    "trim": "#F2D38A",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_2": {
+    "canopy": "#2F5D4A",
+    "trim": "#C96A3B",
+    "prop": "planter",
+    "stripes": 3,
+    "side": -1
+  },
+  "-2_2": {
+    "canopy": "#176B6B",
+    "trim": "#F5E6C8",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": -1
+  },
+  "1_1": {
+    "canopy": "#7A2E3A",
+    "trim": "#E1AD01",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "2_1": {
+    "canopy": "#2B2E7A",
+    "trim": "#E3D1A3",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "-3_1": {
+    "canopy": "#116B62",
+    "trim": "#F2D16B",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "2_-1": {
+    "canopy": "#6B1F2E",
+    "trim": "#F5E6C4",
+    "prop": "bench",
+    "stripes": 3,
+    "side": -1
+  },
+  "2_-2": {
+    "canopy": "#2F4A6B",
+    "trim": "#E9A13B",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_2": {
+    "canopy": "#1F5C48",
+    "trim": "#E85D3D",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "2_0": {
+    "canopy": "#276E6A",
+    "trim": "#F0E3C0",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "-3_2": {
+    "canopy": "#6E2438",
+    "trim": "#E9B44C",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "1_-3": {
+    "canopy": "#2B3A67",
+    "trim": "#D95D39",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": -1
+  },
+  "-4_-1": {
+    "canopy": "#1E6F5C",
+    "trim": "#F2E8C9",
+    "prop": "bench",
+    "stripes": 3,
+    "side": -1
+  },
+  "-2_-4": {
+    "canopy": "#C98A2E",
+    "trim": "#2F2A26",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "1_-4": {
+    "canopy": "#9E3B2E",
+    "trim": "#EFE3C2",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_-4": {
+    "canopy": "#1F6B5A",
+    "trim": "#D9A441",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "3_-1": {
+    "canopy": "#6B214E",
+    "trim": "#E8C66A",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "3_1": {
+    "canopy": "#14635C",
+    "trim": "#E3B505",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_3": {
+    "canopy": "#B44427",
+    "trim": "#F1E2B8",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_3": {
+    "canopy": "#1E2A7A",
+    "trim": "#F2E6BE",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": -1
+  },
+  "-3_-3": {
+    "canopy": "#245C4A",
+    "trim": "#F5E7B0",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "3_0": {
+    "canopy": "#8B2E1F",
+    "trim": "#F5E6C8",
+    "prop": "bench",
+    "stripes": 3,
+    "side": -1
+  },
+  "-4_-2": {
+    "canopy": "#1E2A6B",
+    "trim": "#D9A441",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": -1
+  },
+  "1_3": {
+    "canopy": "#17685A",
+    "trim": "#F2E3BC",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_-4": {
+    "canopy": "#8B3A1E",
+    "trim": "#F2E8C9",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "3_-2": {
+    "canopy": "#4B1F4D",
+    "trim": "#FFD23F",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "-4_2": {
+    "canopy": "#0F6B5C",
+    "trim": "#E9A13B",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  }
+}
