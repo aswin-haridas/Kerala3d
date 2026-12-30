@@ -652,7 +652,6 @@ const VEHICLE_SPECS = [
   { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/source/Zen_Cyber.fbx', texBase: 'models/zen/textures/', texMap: ZEN_TEXTURES, targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
   { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.fbx', parts: 2, texBase: 'models/eeco/', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
   { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
-  { id: 'jeep', label: '4x4 Jeep', url: 'models/vehicles/off-road-4x4.glb', targetLen: 4.2, eye: [0.34, 1.38, -0.1], wheelRadius: 0.38 },
   { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
   { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
   { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], wheelRadius: 0.3 },
@@ -1429,7 +1428,7 @@ function arriveAt(target) {
   if (state.mapView) toggleMapView(false);
   mountainDrive.leave();
   putCar(target.x, target.z, target.heading);
-  if (inMountains(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'jeep'));
+  if (inMountains(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'thar'));
   state.x = car.x;
   state.z = car.z;
   state.chaseYawOffset = 0;

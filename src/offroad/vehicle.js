@@ -2,10 +2,10 @@ import { MathUtils, Quaternion, Vector3 } from 'three';
 import { blend } from './mountains.js';
 
 export const STEP = 1 / 240;
-// Sizes match the 4x4 model as the game scales it.
-const WHEEL_RADIUS = 0.34;
-/** Centre of mass above the point where the jeep model meets the ground. */
-export const MASS_CENTRE = new Vector3(0, 0.65, 0.06);
+const WHEEL_RADIUS = 0.393;
+const HALF_TRACK = 0.78;
+const HALF_WHEELBASE = 1.148;
+export const MASS_CENTRE = new Vector3(0, 0.65, 0.232);
 
 const GRAVITY = 9.81;
 const MASS = 1500;
@@ -21,10 +21,10 @@ const BUMP_STOP = { length: 0.08, spring: 150000 };
 const ROLL_CENTRE = 0.25; // tyre side forces act this far above the contact
 
 const WHEEL_INERTIA = 1.8;
-const DRIVE_TORQUE = 900;
+const DRIVE_TORQUE = 1040;
 const DRIVE_POWER = 50000;
-const BRAKE_TORQUE = 1500;
-const HANDBRAKE_TORQUE = 2500;
+const BRAKE_TORQUE = 1735;
+const HANDBRAKE_TORQUE = 2890;
 const ENGINE_DRAG = 6;
 const AIR_DRAG = 0.9;
 const MAX_TYRE_STIFFNESS = 30000; // N per m/s of slip; keeps the tyre model stable at STEP
@@ -33,14 +33,14 @@ const SINK_RATE = 4;
 
 const MOUNT_HEIGHT = WHEEL_RADIUS + STATIC_LENGTH - MASS_CENTRE.y;
 const MOUNTS = [
-  { id: 'fl', at: new Vector3(0.695, MOUNT_HEIGHT, 1.125), front: true },
-  { id: 'fr', at: new Vector3(-0.695, MOUNT_HEIGHT, 1.125), front: true },
-  { id: 'rl', at: new Vector3(0.695, MOUNT_HEIGHT, -1.125), front: false },
-  { id: 'rr', at: new Vector3(-0.695, MOUNT_HEIGHT, -1.125), front: false },
+  { id: 'fl', at: new Vector3(HALF_TRACK, MOUNT_HEIGHT, HALF_WHEELBASE), front: true },
+  { id: 'fr', at: new Vector3(-HALF_TRACK, MOUNT_HEIGHT, HALF_WHEELBASE), front: true },
+  { id: 'rl', at: new Vector3(HALF_TRACK, MOUNT_HEIGHT, -HALF_WHEELBASE), front: false },
+  { id: 'rr', at: new Vector3(-HALF_TRACK, MOUNT_HEIGHT, -HALF_WHEELBASE), front: false },
 ];
 const HULL = [
-  ...[-0.8, 0.8].flatMap((x) => [-1.8, 0, 1.9].map((z) => new Vector3(x, -0.2, z))),
-  ...[-0.65, 0.65].flatMap((x) => [-1.5, 0.2].map((z) => new Vector3(x, 1.1, z))),
+  ...[-0.85, 0.85].flatMap((x) => [-1.95, 0, 1.6].map((z) => new Vector3(x, -0.2, z))),
+  ...[-0.65, 0.65].flatMap((x) => [-1.7, 0].map((z) => new Vector3(x, 1, z))),
 ];
 
 const up = new Vector3();

@@ -27,7 +27,7 @@ pnpm dev
 | Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
 | L | Jump to morning, sunset, evening or a monsoon storm |
 | N, H | Sound, horn (nearby traffic reacts) |
-| Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, 1980s Hatchback, 4x4 Jeep, Tuk-Tuk, Mahindra Thar &amp; Lancer Evo III |
+| Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, 1980s Hatchback, Tuk-Tuk, Mahindra Thar &amp; Lancer Evo III |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
 ## Weather and time
@@ -38,7 +38,7 @@ The lowlands, urban areas and Periyar river corridor have separate forecasts. Cr
 
 ## Off-road in the Munnar mountains
 
-Choose **Kolukkumalai** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the 4x4 gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
+Choose **Kolukkumalai** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the Mahindra Thar gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
 
 The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
 

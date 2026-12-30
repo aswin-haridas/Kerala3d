@@ -3,6 +3,8 @@ import { collide } from '../car.js';
 import { surfaceName } from './mountains.js';
 import { createVehicle, MASS_CENTRE, STATIC_LENGTH, STEP } from './vehicle.js';
 
+export const wheelCorner = (name = '') => /(?:^|_)wheel_(fl|fr|rl|rr)/.exec(name)?.[1];
+
 /** Lets the raycast vehicle stand in for the arcade car while it is in the mountains. */
 export function createMountainDrive(terrain) {
   const vehicle = createVehicle(terrain);
@@ -71,7 +73,7 @@ export function createMountainDrive(terrain) {
   }
 
   const wheelFor = (pivot) => {
-    const corner = /_wheel_(fl|fr|rl|rr)/.exec(pivot.children[0]?.name ?? '')?.[1];
+    const corner = wheelCorner(pivot.children[0]?.name);
     return vehicle.wheels.find(({ id }) => id === corner);
   };
 

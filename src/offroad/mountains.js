@@ -9,7 +9,7 @@ export const SURFACES = {
   mud: { grip: 0.42, rolling: 0.16, sink: 0.26 },
 };
 
-const RUT_OFFSET = 0.7; // half the jeep's track
+const RUT_OFFSET = 0.78;
 const BANK = 8; // metres over which a road's level bed eases into the hillside
 const PIECE = 12;
 const ROAD_CELL = 16;
