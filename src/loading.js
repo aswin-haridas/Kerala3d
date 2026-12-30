@@ -1,7 +1,6 @@
 const screen = document.getElementById('loading-screen');
 const bar = document.getElementById('loading-bar');
 const note = document.getElementById('loading-note');
-const startBtn = document.getElementById('loading-start');
 const LEAVE_MS = 700;
 const STEPS = [
   [0, 'Drawing the map'],
@@ -16,14 +15,12 @@ const reportFailure = () => { note.textContent = 'The game could not load. Pleas
 
 const averageShare = (shares) => shares.reduce((sum, share) => sum + share, 0) / shares.length;
 
-/** The start screen. Its options are plain form fields, so they can be set before the game has loaded. */
-export function createLoadingScreen() {
+export function createLoadingScreen(onReady) {
   let drawn = false;
   let active = !document.documentElement.classList.contains('reloaded');
   if (!active) {
     screen.remove();
-    const ignore = () => {};
-    return { isActive: () => active, onOption: ignore, showOption: ignore, onStart: ignore };
+    return { isActive: () => active };
   }
   window.addEventListener('keydown', holdKey, true);
   window.addEventListener('error', reportFailure);
@@ -36,49 +33,16 @@ export function createLoadingScreen() {
     setTimeout(() => screen.remove(), LEAVE_MS);
   }
 
-  function setReady(ready) {
-    if (startBtn.disabled !== ready) return;
-    startBtn.disabled = !ready;
-    if (ready && (document.activeElement === document.body || !document.activeElement)) startBtn.focus();
-  }
-
   return {
     isActive: () => active,
-    /** Calls back with the option's value now if it was already changed, and on every later change. */
-    onOption(name, change) {
-      const fields = [...screen.querySelectorAll(`[name="${name}"]`)];
-      const read = (field) => (field.type === 'checkbox' ? field.checked : Number(field.value));
-      fields.forEach((field) => {
-        field.addEventListener('change', () => change(read(field)));
-        if (field.checked !== field.defaultChecked && (field.checked || field.type === 'checkbox')) change(read(field));
-      });
-    },
-    /** Shows the option the game already has, unless the player has picked one. */
-    showOption(name, value) {
-      const fields = [...screen.querySelectorAll(`[name="${name}"]`)];
-      if (fields.some((field) => field.checked && field.defaultChecked)) fields[value].checked = true;
-    },
-    onStart(start) {
-      startBtn.addEventListener('click', () => {
-        finish();
-        start();
-      }, { once: true });
-    },
-    /** True when the world behind the screen should be drawn once, so the first moment of driving is smooth. */
-    show(shares, carLoading) {
+    show(shares) {
       const share = averageShare(shares);
       bar.value = Math.max(bar.value, share);
-      if (share < 1 || carLoading) {
-        drawn = false;
-        setReady(false);
-        note.textContent = share < 1
-          ? `${stepAt(bar.value)} · ${Math.floor(bar.value * 100)}%`
-          : `Bringing round the ${carLoading.label} · ${Math.floor(carLoading.share * 100)}%`;
-        return false;
-      }
+      note.textContent = `${stepAt(bar.value)} · ${Math.floor(bar.value * 100)}%`;
+      if (share < 1) return false;
       if (!drawn) return (drawn = true);
-      setReady(true);
-      note.textContent = 'Ready when you are';
+      finish();
+      onReady();
       return false;
     },
   };

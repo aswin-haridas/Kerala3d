@@ -244,165 +244,8 @@ body {
   30%, 100% { opacity: 0; transform: scale(1.12) translateX(-1.5%); }
 }
 
-.start-bar,
-.start-panel {
-  position: relative;
-  padding: 14px clamp(16px, 3vw, 40px);
-  background: rgba(8, 26, 23, 0.86);
-}
-
-.start-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 24px;
-}
-
-.start-bar h1 {
-  font-size: 24px;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-.start-bar h1 span {
-  margin-left: 6px;
-  color: var(--kerala-gold);
-  font-size: 18px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.start-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 20px;
-}
-
-.loading-screen fieldset {
-  min-width: 0;
-  border: 0;
-}
-
-.start-times {
-  display: flex;
-}
-
-.start-times legend {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.loading-screen input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.loading-screen label {
-  position: relative;
-  cursor: pointer;
-}
-
-.start-times span,
-.start-sound span {
-  display: block;
-  padding: 8px 12px;
-  border-radius: 6px;
-  color: rgba(245, 248, 249, 0.78);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.start-times label:hover span,
-.start-sound:hover span {
-  color: #fff;
-}
-
-.start-times input:checked + span {
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-}
-
-.start-sound span::after {
-  content: ': off';
-}
-
-.start-sound input:checked + span::after {
-  content: ': on';
-  color: var(--kerala-gold);
-}
-
-.loading-screen input:focus-visible + span,
-.start-car:has(input:focus-visible),
-#loading-start:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-
-.start-cars legend {
-  margin-bottom: 10px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.start-cars {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.start-car {
-  padding: 6px 6px 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
-  text-align: center;
-  transition: background 0.15s ease;
-}
-
-.start-car:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.start-car img {
-  display: block;
-  width: 100%;
-  height: auto;
-  transition: transform 0.25s ease;
-}
-
-.start-car span {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.start-car:has(input:checked) {
-  background: var(--kerala-gold);
-  color: #1c1503;
-}
-
-.start-car:has(input:checked) img {
-  transform: scale(1.12);
-}
-
-.start-go {
-  display: flex;
-  align-items: center;
-  gap: 14px 32px;
-  margin-top: 14px;
-}
-
-.start-progress {
-  flex: 1;
-  min-width: 0;
-}
-
 #loading-note {
   margin-bottom: 8px;
-  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -410,11 +253,9 @@ body {
   display: block;
   appearance: none;
   width: 100%;
-  height: 6px;
-  overflow: hidden;
+  height: 3px;
   border: 0;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .start-progress progress::-webkit-progress-bar {
@@ -429,15 +270,6 @@ body {
   background: var(--kerala-gold);
 }
 
-.start-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  color: rgba(245, 248, 249, 0.78);
-  font-size: 13px;
-}
-
-.start-keys kbd,
 .flip-button kbd {
   display: inline-block;
   margin: 0 2px;
@@ -446,28 +278,6 @@ body {
   background: rgba(255, 255, 255, 0.16);
   color: inherit;
   font: inherit;
-}
-
-#loading-start {
-  padding: 13px 30px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--kerala-gold);
-  color: #1c1503;
-  font-size: 17px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-#loading-start:hover {
-  background: #ffcb5c;
-}
-
-#loading-start:disabled {
-  background: rgba(255, 255, 255, 0.14);
-  color: rgba(245, 248, 249, 0.7);
-  cursor: progress;
 }
 
 .flip-button {
@@ -491,40 +301,7 @@ body {
   display: none;
 }
 
-@media (max-width: 1000px) {
-  .start-cars {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .start-keys {
-    display: none;
-  }
-}
-
-@media (max-width: 560px) {
-  .start-cars {
-    display: flex;
-    overflow-x: auto;
-    padding-bottom: 6px;
-  }
-
-  .start-car {
-    flex: 0 0 122px;
-  }
-
-  .start-times span,
-  .start-sound span {
-    padding: 8px;
-  }
-
-  .start-go {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
 @media (pointer: coarse) {
-  .start-keys,
   .flip-button kbd {
     display: none;
   }

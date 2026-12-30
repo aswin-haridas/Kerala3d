@@ -118,12 +118,22 @@ body:has(#btn-minimap[aria-pressed="true"]) .driving-hud { visibility: hidden; }
 .reloaded .loading-screen { display: none; }
 
 .loading-screen,
-#loading-start,
 .flip-button { font-family: var(--game-font); }
-.loading-screen :is(.start-times span, .start-sound span, .start-car span, .start-cars legend, #loading-note, .start-keys) { font-size: 17px; }
-.start-bar h1 { font-size: 30px; letter-spacing: 0; }
-.start-bar h1 span { font-size: 22px; }
-#loading-start,
+.loading-screen {
+  padding: 30px clamp(28px, 4vw, 60px) 28px;
+  text-shadow: 0 1px 3px #00000099;
+}
+.loading-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(90deg, #00000094, transparent 60%), #0000003d;
+}
+.loading-screen :is(h1, .start-progress) { position: relative; z-index: 1; }
+.loading-screen h1 { font-size: 30px; line-height: 1; }
+.loading-screen h1 span { margin-left: 6px; color: var(--kerala-gold); font-size: 22px; font-weight: 500; }
+.start-progress { width: min(340px, 100%); font-size: 20px; font-weight: 500; }
 .flip-button { font-size: 21px; }
 
 body:has(#pause-menu[open])::after,

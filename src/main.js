@@ -58,6 +58,9 @@ const vehicleBtn = document.getElementById('btn-vehicle');
 const timeBtn = document.getElementById('btn-time');
 const pauseBtn = document.getElementById('btn-pause');
 const pauseMenu = document.getElementById('pause-menu');
+const pauseTitleEl = document.getElementById('pause-title');
+const resumeLabelEl = document.querySelector('#btn-resume span');
+const nfsExitHintEl = document.getElementById('nfs-exit-hint');
 const pauseLocationEl = document.getElementById('pause-location');
 const pauseVehiclesEl = document.getElementById('pause-vehicles');
 const pauseSoundBtn = document.getElementById('pause-sound');
@@ -578,7 +581,7 @@ function wrapTyreUvs(geometry, tyreIndex) {
 }
 
 let bmwReady = false;
-const loading = createLoadingScreen();
+const loading = createLoadingScreen(() => openStartMenu());
 const loadedShares = { car: 0, pictures: 0, surroundings: 0 };
 let bmwTailMat = null;
 let bmwWheelRadius = 0.32;
@@ -940,11 +943,8 @@ function dressNamedMaterials(root, specs) {
   });
 }
 
-let carLoading = null;
-
 function showCarLoading(spec, share) {
   if (VEHICLE_SPECS[activeVehicleIdx] !== spec) return;
-  carLoading = { label: spec.label, share };
   const text = `Loading ${spec.label} · ${Math.floor(share * 100)}%`;
   if (vehicleBtn) vehicleBtn.textContent = text;
   if (nfsCarNameEl) nfsCarNameEl.textContent = text;
@@ -955,7 +955,6 @@ function selectVehicle(idx) {
   if (!spec) return;
   activeVehicleIdx = idx;
   syncVehicleUI();
-  carLoading = null;
   if (spec.id === 'bmw' || altVehicleCache.has(spec.id)) {
     showActiveVehicle(spec);
     showToast(`Vehicle: ${spec.label}`);
@@ -997,7 +996,6 @@ function selectVehicle(idx) {
       await renderer.compileAsync(wrap, camera, scene).catch(console.error); // building its shaders while driving would freeze the picture
       altVehicleCache.set(spec.id, { group: wrap, wheels });
       if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
-        carLoading = null;
         syncVehicleUI();
         showActiveVehicle(spec);
         showToast(`Vehicle: ${spec.label}`);
@@ -1009,7 +1007,6 @@ function selectVehicle(idx) {
       console.warn('Vehicle load error:', err);
       showToast(`Could not load ${spec.label}`);
       if (VEHICLE_SPECS[activeVehicleIdx] !== spec) return;
-      carLoading = null;
       activeVehicleIdx = 0;
       showActiveVehicle(VEHICLE_SPECS[0]);
       syncVehicleUI();
@@ -1211,6 +1208,24 @@ function syncPauseUI() {
 
 function clearKeys() {
   Object.keys(keys).forEach((code) => { keys[code] = false; });
+}
+
+function labelGarage(title, exitText) {
+  pauseTitleEl.textContent = title;
+  resumeLabelEl.textContent = exitText;
+  nfsExitHintEl.textContent = exitText;
+}
+
+const welcome = () => (savedPose ? 'Back where you left off' : 'Welcome to Kochi & Aluva');
+
+function openStartMenu() {
+  openPause();
+  labelGarage('Kerala 3D', 'Start Drive');
+  pauseMenu.addEventListener('close', () => {
+    labelGarage('GARAGE', 'Exit Garage');
+    startIgnition();
+    showToast(`${welcome()} · press W to drive`);
+  }, { once: true });
 }
 
 function openPause() {
@@ -2186,7 +2201,7 @@ function presentWorld(dt, t) {
   grass.update(camera.position.x, camera.position.z);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
-    if (!loading.show(Object.values(loadedShares), carLoading)) return;
+    if (!loading.show(Object.values(loadedShares))) return;
   }
 
   if (false) beacons.forEach((b) => {
@@ -2295,16 +2310,7 @@ applyTime(true);
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
 const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel);
-loading.onOption('start-car', selectVehicle);
-loading.onOption('start-time', jumpTime);
-loading.showOption('start-time', timeIdx);
-loading.onOption('start-sound', (on) => { muted = !on; });
-const welcome = savedPose ? 'Back where you left off' : 'Welcome to Kochi & Aluva';
-loading.onStart(() => {
-  startIgnition();
-  showToast(`${welcome} · press W to drive`);
-});
-if (!loading.isActive()) showToast(welcome);
+if (!loading.isActive()) showToast(welcome());
 startDriveRuntime({
   paused: () => state.paused,
   drive: stepDrive,
