@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { terrain, BOUNDS } from '../world/mapData.js';
 import { createRandom } from '../geometry/shapes.js';
 import { CELL } from '../world/terrain.js';
+import { nodes } from '../render/nodes.js';
 
 export const NOISE = `
   float worldHash(vec2 p) {
@@ -165,6 +166,7 @@ export const LAND_LOOKUP = `
     return texture2D(uLand, (cell + 0.5) / vec2(${terrain.columns.toFixed(1)}, ${terrain.rows.toFixed(1)})).r;
   }
 `;
+export const LAND_MAP = { map: LAND_UNIFORMS.uLand.value, bounds: BOUNDS, cell: CELL, columns: terrain.columns, rows: terrain.rows };
 const ON_WALLS = { uniforms: LAND_UNIFORMS, declarations: LAND_LOOKUP };
 
 const FLAT = 'float relief = 0.0;';
@@ -184,7 +186,12 @@ const SOAKED = `
 `;
 const WET_ALPHA = 'gl_FragColor.a = 1.0 - gloss;';
 
-export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1, useNormal = true, wettable = false } = {}) {
+const photoMaps = (name) => ({ color: photoColor(name), normal: photoBumps(name), depth: photoDepth(name), mean: PHOTO_MEANS[name] });
+
+export function shadeByWorld(material, colorCode, { look, cover, uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1, useNormal = true, wettable = false } = {}) {
+  if (nodes) {
+    return nodes.worldMaterial(material, { look, photo: photo && photoMaps(photo), land: LAND_MAP, cover, bump, useNormal, wettable, wetness: roadWetness });
+  }
   const allUniforms = {
     ...uniforms,
     ...(photo ? photoUniforms(photo) : {}),
@@ -264,7 +271,7 @@ export const weatheredPaint = (color, amount = 0.3) => {
   const key = `${color}:${amount}`;
   if (!weatheredCache.has(key)) {
     weatheredCache.set(key, shadeByWorld(
-      new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' },
+      new THREE.MeshStandardMaterial({ color, roughness: 0.88 }), weathering(amount, 0.6, 2), { look: ['weathered', amount, 0.6, 2], ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' },
     ));
   }
   return weatheredCache.get(key);
@@ -341,9 +348,9 @@ const sheetTexture = () => createTexture(256, 64, (ctx) => {
 });
 
 export function createMaterials() {
-  const weatheredPlaster = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.92 }), weathering(0.55, 0.9, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' });
-  const oldWall = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.96 }), weathering(0.6, 1.1, 3), { ...ON_WALLS, relief: ROUGHCAST, photo: 'stained' });
-  const concrete = shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.94 }), weathering(0.6, 0.6, 2.6), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster', bump: 1.4 });
+  const weatheredPlaster = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.92 }), weathering(0.55, 0.9, 2), { look: ['weathered', 0.55, 0.9, 2], ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' });
+  const oldWall = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.96 }), weathering(0.6, 1.1, 3), { look: ['weathered', 0.6, 1.1, 3], ...ON_WALLS, relief: ROUGHCAST, photo: 'stained' });
+  const concrete = shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.94 }), weathering(0.6, 0.6, 2.6), { look: ['weathered', 0.6, 0.6, 2.6], ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster', bump: 1.4 });
   const worn = (across) => `
     float across = ${across};
     float patches = worldNoise(vWorld.xz * 0.35);
@@ -400,7 +407,7 @@ export function createMaterials() {
   const [sheet, pavers] = [sheetTexture(), paverTexture()];
   const [sheetNormal, paverNormal] = [normalMapFromCanvas(sheet.image, 4.0), normalMapFromCanvas(pavers.image, 5.0)];
   const materials = {
-    facade: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.85 }), paintedWindows, ON_WALLS),
+    facade: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.85 }), paintedWindows, { look: ['windows'], ...ON_WALLS }),
     plaster: weatheredPlaster,
     oldWall,
     concrete,
@@ -427,8 +434,8 @@ export function createMaterials() {
       metalness: 0.25,
       side: THREE.DoubleSide,
     }),
-    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('-1.0'), { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
-    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn('-1.0'), { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('-1.0'), { look: ['worn', false], relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn('-1.0'), { look: ['worn', false], relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
     paver: shadeByWorld(new THREE.MeshStandardMaterial({
       map: pavers,
       normalMap: paverNormal,
@@ -437,11 +444,11 @@ export function createMaterials() {
       bumpScale: 0.035,
       roughness: 0.92,
       ...layered(2),
-    }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
-    lane: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('vSpan.x'), { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
-    shoulder: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), ragged, { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
-    dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
-    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite', useNormal: false }),
+    }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`, { look: ['paver'] }),
+    lane: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('vSpan.x'), { look: ['worn', true], relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    shoulder: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), ragged, { look: ['ragged'], declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
+    dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { look: ['dirt'], declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
+    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { look: ['verge'], declarations: SOIL, photo: 'laterite', useNormal: false }),
     gravel: shadeByWorld(new THREE.MeshStandardMaterial({
       color: 0x8b8279,
       normalMap: photoBumps('gravel'),
@@ -451,10 +458,10 @@ export function createMaterials() {
       roughness: 1,
       ...layered(1),
     }), `
-      diffuseColor.rgb *= 0.4 + worldNoise(vWorld.xz * 26.0) * 0.6 + worldNoise(vWorld.xz * 11.0) * 0.3 + worldNoise(vWorld.xz * 0.4) * 0.2;`),
+      diffuseColor.rgb *= 0.4 + worldNoise(vWorld.xz * 26.0) * 0.6 + worldNoise(vWorld.xz * 11.0) * 0.3 + worldNoise(vWorld.xz * 0.4) * 0.2;`, { look: ['gravel'] }),
     lampGlow: new THREE.MeshBasicMaterial({ color: 0xe5e7eb }),
     rail: new THREE.MeshStandardMaterial({ color: 0x7a6455, roughness: 0.5, metalness: 0.6 }),
-    marking: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: 0.8, ...layered(4) }), faded, { wettable: true }),
+    marking: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: 0.8, ...layered(4) }), faded, { look: ['faded'], wettable: true }),
   };
   materials.roofs = Object.fromEntries(['tile', 'sheet'].map((kind) => {
     const roof = materials[kind].clone();

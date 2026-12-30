@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { NOISE } from '../zones/materials.js';
+import { nodes } from '../render/nodes.js';
 
 export const PART = { road: 0, wall: 1, window: 2, roof: 3 };
 
 /** Draws windows, weathered plaster and road grain in the shader, so buildings need no extra triangles. */
 export function townMaterial() {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  if (nodes) return nodes.townMaterial(material);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 part;\nvarying vec2 vPart;\nvarying vec3 vSpot;\nvarying vec2 vAlong;')

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './mapData.js';
+import { nodes } from '../render/nodes.js';
 
 const FLOOR = 3.2;
 const WINDOW_BOTTOM = 1.1;
@@ -157,6 +158,7 @@ const MOVE_BEFORE_REFRESH = 25;
 
 function simpleMaterial(uTime, sway) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  if (nodes) return nodes.simpleTreeMaterial(material, { swaying: Boolean(sway), time: uTime, leafyArea });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.uniforms.uLeafyArea = leafyArea;

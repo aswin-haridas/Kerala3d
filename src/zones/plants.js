@@ -7,6 +7,7 @@ import { createRandom, hash } from '../geometry/shapes.js';
 import { SPECIES, TILE, tileKey } from '../world/tiles.js';
 import { createTexture, normalMapFromCanvas } from './materials.js';
 import { lanesInTile, roadClearance } from './roads.js';
+import { nodes } from '../render/nodes.js';
 
 const CHUNK = TILE / 3;
 const NEAR = 150;
@@ -637,6 +638,7 @@ const HIDE_EDGE_ON_CARDS = `
 const MATTE_LEAVES = 'reflectedLight.directSpecular = reflectedLight.indirectSpecular = vec3(0.0);';
 
 function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], sss = 0.34 } = {}) {
+  if (nodes) return nodes.swayingMaterial(material, { amount, mode, pivot, translucency: sss, time: uTime, wind: foliageWind });
   const [px, py, pz] = pivot;
   const isCards = mode === 'height';
   const weightExpr = mode === 'radial'
@@ -680,6 +682,7 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
 }
 
 function groundedBarkMaterial(material) {
+  if (nodes) return nodes.barkMaterial(material);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vBarkY;')
