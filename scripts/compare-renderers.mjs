@@ -47,7 +47,7 @@ function prepareGame(pose) {
     seed = (Math.imul(seed, 48271) >>> 0) % 2147483647;
     return seed / 2147483647;
   };
-  const probe = { drawCalls: 0, lastCalls: 0, pending: 0, frame: 0, queued: null, times: [], cpu: [], calls: [], errors: [], finish: null };
+  const probe = { drawCalls: 0, lastCalls: 0, pending: 0, frame: 0, queued: [], times: [], cpu: [], calls: [], errors: [], finish: null };
   window.probe = probe;
   const wrap = (prototype, name, after) => {
     const original = prototype?.[name];
@@ -71,10 +71,14 @@ function prepareGame(pose) {
   console.error = (...args) => { probe.errors.push(args.map(String).join(' ').slice(0, 4000)); error(...args); };
   const nextFrame = window.requestAnimationFrame.bind(window);
   let manual = false;
-  const step = (callback) => callback((++probe.frame * 1000) / 60);
+  const step = () => {
+    const callbacks = probe.queued.splice(0);
+    probe.frame++;
+    callbacks.forEach((callback) => callback((probe.frame * 1000) / 60));
+  };
   window.requestAnimationFrame = (callback) => {
-    if (manual) probe.queued = callback;
-    else nextFrame(() => { if (manual) probe.queued = callback; else step(callback); });
+    probe.queued.push(callback);
+    if (!manual && probe.queued.length === 1) nextFrame(() => { if (!manual) step(); });
     return 0;
   };
   const { fetch } = window;
@@ -84,14 +88,14 @@ function prepareGame(pose) {
   };
   probe.hold = () => { manual = true; };
   probe.show = async (frames) => {
-    for (let i = 0; i < frames; i++) await new Promise((done) => { nextFrame(() => { probe.drawCalls = 0; step(probe.queued); probe.lastCalls = probe.drawCalls; done(); }); });
+    for (let i = 0; i < frames; i++) await new Promise((done) => { nextFrame(() => { probe.drawCalls = 0; step(); probe.lastCalls = probe.drawCalls; done(); }); });
   };
   probe.race = async (frames) => {
     Object.assign(probe, { times: [], cpu: [], calls: [] });
     for (let i = 0; i < frames; i++) {
       probe.drawCalls = 0;
       const started = performance.now();
-      step(probe.queued);
+      step();
       probe.cpu.push(performance.now() - started);
       await probe.finish();
       probe.times.push(performance.now() - started);
@@ -175,7 +179,7 @@ async function measure(renderer, place, sky, round) {
     await until(evaluate, 'Boolean(window.probe) && document.readyState === "complete" && !document.getElementById("loading-screen")');
     const startup = performance.now() - started;
     await evaluate('document.getElementById("btn-resume").click(); probe.hold()');
-    await until(evaluate, 'probe.queued !== null');
+    await until(evaluate, 'probe.queued.length > 0');
     await settle(evaluate);
     if (!round) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
