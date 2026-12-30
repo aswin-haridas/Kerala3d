@@ -103,5 +103,12 @@
     "prop": "bench",
     "stripes": 3,
     "side": 1
+  },
+  "2_1": {
+    "canopy": "#2B2E7A",
+    "trim": "#E3D1A3",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
   }
 }
