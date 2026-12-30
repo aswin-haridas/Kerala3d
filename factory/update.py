@@ -11,7 +11,7 @@ root = publish.root
 game = root.parent / 'Kerala3d'
 units = Path.home() / '.config/systemd/user'
 SKIPPED = ('results/', 'benchmark/', 'architecture.')
-CHECKS = ['publish.py', 'worker.py', 'agents/runner.py', 'update.py', 'dashboard.py']
+CHECKS = ['publish.py', 'worker.py', 'agents/runner.py', 'update.py', 'dashboard.py', 'attractions.py']
 
 
 def destination(name):
@@ -21,8 +21,8 @@ def destination(name):
         return units / name
     if name == 'hermes/SKILL.md':
         return Path.home() / '.hermes/skills/devops/kerala-factory/SKILL.md'
-    if name == 'agents/play.mjs':
-        return root / 'agents/kit/play.mjs'
+    if name in ('agents/play.mjs', 'agents/view.mjs'):
+        return root / 'agents/kit' / Path(name).name
     return root / name
 
 

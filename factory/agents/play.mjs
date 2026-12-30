@@ -100,7 +100,7 @@ async function visit(page, place, errors) {
   const seen = errors.length;
   if (place !== 'Home') {
     await page.evaluate((name) => {
-      const list = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.value === name));
+      const list = document.querySelector('#btn-jump');
       list.value = name;
       list.dispatchEvent(new Event('change', { bubbles: true }));
     }, place);

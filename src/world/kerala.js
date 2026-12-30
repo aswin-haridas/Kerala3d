@@ -11,8 +11,9 @@ import { createMountainGround } from '../offroad/ground.js';
 import { addRoads, heightsReady, loadHeights, removeRoads } from '../offroad/mountains.js';
 import { inCamp, inMountains, MOUNTAIN_STARTS } from '../offroad/region.js';
 import { view } from '../render/viewDistance.js';
+import { ATTRACTION_STARTS, createAttractions, isCleared } from '../attractions/attractions.js';
 
-export const starts = { ...index.starts, ...MOUNTAIN_STARTS };
+export const starts = { ...index.starts, ...MOUNTAIN_STARTS, ...ATTRACTION_STARTS };
 const size = index.cellSize;
 const packs = new Set(index.groups);
 const original = new Set(geo.tiles);
@@ -125,7 +126,7 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
       }
       continue;
     }
-    if (inOriginal(record[1][0] / 10, record[1][1] / 10)) continue;
+    if (inOriginal(record[1][0] / 10, record[1][1] / 10) || isCleared(record[1][0] / 10, record[1][1] / 10)) continue;
     const rings = record.slice(1).map((flat) => {
       const ring = [];
       for (let i = 0; i < flat.length; i += 2) ring.push(new THREE.Vector2(flat[i] / 10, flat[i + 1] / 10));
@@ -302,6 +303,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   scene.add(land);
   const showSatelliteAround = createSatelliteGround(scene);
   const trees = createKeralaTrees(scene, species, uTime);
+  const attractions = createAttractions(scene);
   let pending = false;
   let detailFor = null;
   const details = loadDetails().then((lookUp) => { detailFor = lookUp; });
@@ -322,6 +324,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     stream.update(x, z, ...args);
     land.position.set(x, -0.4, z);
     showSatelliteAround(x, z);
+    attractions.update(x, z);
     const i = Math.floor(x / size),
       j = Math.floor(z / size);
     const keep = new Set(),
@@ -405,7 +408,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     near(x, z) {
       const results = stream.near(x, z);
       for (const cell of active.values()) results.push(...cell.colliders.near(x, z));
-      results.push(...mountains.near(x, z));
+      results.push(...mountains.near(x, z), ...attractions.near(x, z));
       return results;
     },
     drawRoads(ctx, mapX, mapZ, scale) {
