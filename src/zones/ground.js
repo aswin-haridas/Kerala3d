@@ -5,9 +5,16 @@ import { resample } from '../polyline.js';
 import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, sweep } from '../shapes.js';
 import { CELL } from '../terrain.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
+import { roadSegmentsNear } from './roads.js';
 
 const GRASS_TILE = 72;
 const GRASS_COUNT = 14000;
+const ROAD_MASK_SIZE = 256;
+const ROAD_MASK_SPAN = 128;
+const ROAD_MASK_HALF = ROAD_MASK_SPAN / 2;
+const ROAD_MASK_SCALE = ROAD_MASK_SIZE / ROAD_MASK_SPAN;
+const ROAD_MASK_MARGIN = 0.7;
+const ROAD_MASK_REFRESH_DIST_SQ = 24 * 24;
 
 function downscaleImage(img, maxW, maxH) {
   const scale = Math.min(1, maxW / img.width, maxH / img.height);
@@ -374,9 +381,13 @@ const GRASS_PLACEMENT = `
   vec3 cover = coverAt(wrapped);
   float green = smoothstep(1.15, 1.45, cover.g / max(cover.r, 0.001));
   green *= 1.0 - smoothstep(0.85, 1.1, cover.b / max(cover.r, 0.001));
+  vec2 maskUv = (wrapped - uMaskCentre) / ${ROAD_MASK_SPAN.toFixed(1)} + 0.5;
+  float paved = (maskUv.x >= 0.0 && maskUv.x <= 1.0 && maskUv.y >= 0.0 && maskUv.y <= 1.0)
+    ? texture2D(uRoadMask, vec2(maskUv.x, 1.0 - maskUv.y)).r
+    : 0.0;
   float lush = smoothstep(0.16, 0.24, cover.g);
   float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, distance(wrapped, uCentre));
-  float size = green * fade * mix(0.42, 0.85, lush) * (0.6 + 0.8 * fract(root.x * 7.31));
+  float size = green * (1.0 - smoothstep(0.08, 0.45, paved)) * fade * mix(0.42, 0.85, lush) * (0.6 + 0.8 * fract(root.x * 7.31));
   if (size > 0.001) {
     transformed = mat3(instanceMatrix) * position * vec3(1.0 + lush, 1.0, 1.0 + lush) * size;
     float sway = sin(uTime * 1.7 + wrapped.x * 0.35 + wrapped.y * 0.22) * 0.1 * tip * size;
@@ -388,13 +399,120 @@ const GRASS_PLACEMENT = `
   }
 `;
 
+function collectMaskPolygons() {
+  const raw = [
+    geo.yard,
+    geo.junction?.apron,
+    geo.junction?.pavers,
+    geo.roadside?.yardMouth,
+    geo.roadside?.shopPaving,
+    geo.roadside?.forecourt,
+    ...(geo.water ?? []),
+    ...(geo.sandbanks ?? []),
+  ];
+  return raw.filter((poly) => Array.isArray(poly) && poly.length >= 3).map((poly) => {
+    let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const px = poly[i][0];
+      const pz = poly[i][1];
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (pz < z0) z0 = pz;
+      if (pz > z1) z1 = pz;
+    }
+    return { poly, x0, x1, z0, z1 };
+  });
+}
+
+function createRoadMask() {
+  const canvas = document.createElement('canvas');
+  canvas.width = ROAD_MASK_SIZE;
+  canvas.height = ROAD_MASK_SIZE;
+  const ctx = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+
+  const polygons = collectMaskPolygons();
+  const seen = new Set();
+  const centre = new THREE.Vector2(Infinity, Infinity);
+
+  function update(cx, cz) {
+    const dx = cx - centre.x;
+    const dz = cz - centre.y;
+    if (dx * dx + dz * dz < ROAD_MASK_REFRESH_DIST_SQ) return;
+    centre.set(cx, cz);
+
+    const x0 = cx - ROAD_MASK_HALF;
+    const x1 = cx + ROAD_MASK_HALF;
+    const z0 = cz - ROAD_MASK_HALF;
+    const z1 = cz + ROAD_MASK_HALF;
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, ROAD_MASK_SIZE, ROAD_MASK_SIZE);
+
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < polygons.length; i++) {
+      const item = polygons[i];
+      if (item.x1 < x0 || item.x0 > x1 || item.z1 < z0 || item.z0 > z1) continue;
+      const poly = item.poly;
+      ctx.beginPath();
+      ctx.moveTo((poly[0][0] - x0) * ROAD_MASK_SCALE, (poly[0][1] - z0) * ROAD_MASK_SCALE);
+      for (let j = 1; j < poly.length; j++) {
+        ctx.lineTo((poly[j][0] - x0) * ROAD_MASK_SCALE, (poly[j][1] - z0) * ROAD_MASK_SCALE);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    seen.clear();
+    ctx.strokeStyle = '#fff';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let gx = Math.floor(x0 / 30) * 30; gx <= x1 + 30; gx += 30) {
+      for (let gz = Math.floor(z0 / 30) * 30; gz <= z1 + 30; gz += 30) {
+        const list = roadSegmentsNear(gx, gz);
+        for (let i = 0; i < list.length; i++) {
+          const seg = list[i];
+          if (seen.has(seg)) continue;
+          seen.add(seg);
+          const ax = (seg.a[0] - x0) * ROAD_MASK_SCALE;
+          const az = (seg.a[1] - z0) * ROAD_MASK_SCALE;
+          const bx = (seg.b[0] - x0) * ROAD_MASK_SCALE;
+          const bz = (seg.b[1] - z0) * ROAD_MASK_SCALE;
+          ctx.lineWidth = (seg.halfWidth + ROAD_MASK_MARGIN) * 2 * ROAD_MASK_SCALE;
+          ctx.beginPath();
+          ctx.moveTo(ax, az);
+          ctx.lineTo(bx, bz);
+          ctx.stroke();
+        }
+      }
+    }
+
+    texture.needsUpdate = true;
+  }
+
+  return { texture, centre, update };
+}
+
 function buildGrass(scene, cover, animatables) {
-  const uniforms = { uTime: { value: 0 }, uCentre: { value: new THREE.Vector2() }, uCover: { value: cover }, ...LAND_UNIFORMS };
+  const roadMask = createRoadMask();
+  const uniforms = {
+    uTime: { value: 0 },
+    uCentre: { value: new THREE.Vector2() },
+    uCover: { value: cover },
+    uRoadMask: { value: roadMask.texture },
+    uMaskCentre: { value: roadMask.centre },
+    ...LAND_UNIFORMS,
+  };
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}`)
+      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;\n${GRASS_PLACEMENT}`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = size > 0.001 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed, 1.0);')
@@ -416,7 +534,14 @@ function buildGrass(scene, cover, animatables) {
   grass.frustumCulled = false;
   grass.receiveShadow = false;
   scene.add(grass);
-  animatables.grass = { mesh: grass, uniforms };
+  animatables.grass = {
+    mesh: grass,
+    uniforms,
+    update(x, z) {
+      uniforms.uCentre.value.set(x, z);
+      roadMask.update(x, z);
+    },
+  };
 }
 
 export function buildGround(scene, { animatables }) {

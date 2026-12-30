@@ -1785,7 +1785,7 @@ function animate() {
   const { grass } = animatables;
   sky.position.set(camera.position.x, 0, camera.position.z);
   grass.uniforms.uTime.value = t;
-  grass.uniforms.uCentre.value.set(camera.position.x, camera.position.z);
+  grass.update(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, state.mapView);
   stream.update(state.x, state.z, state.mapView, buildBudget(arrivalReady), camera, car.vx, car.vz);

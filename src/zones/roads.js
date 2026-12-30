@@ -43,6 +43,8 @@ const indexLine = (points, halfWidth, owner) => {
 LANES.forEach((lane) => indexLine(lane.points, lane.width / 2, lane));
 indexLine(HIGHWAY.centre, HIGHWAY.halfWidth, HIGHWAY);
 
+export const roadSegmentsNear = (x, z) => segments.near(x, z);
+
 export function roadClearance(x, z, ignored) {
   return segments.near(x, z)
     .filter(({ owner }) => owner !== ignored)
