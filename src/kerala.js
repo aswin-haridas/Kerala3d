@@ -4,6 +4,7 @@ import { geo, heightAt } from './mapData.js';
 import { tileKey } from './tiles.js';
 import { createColliders } from './grid.js';
 import { createSatelliteGround } from './satellite.js';
+import { addFacade, buildTrees, createPalette, DEFAULT_STYLE, placeTrees } from './keralaDetail.js';
 
 export const starts = index.starts;
 const size = index.cellSize;
@@ -35,11 +36,11 @@ export function locationLabel(x, z) {
 }
 
 const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-const colors = [0x434649, 0x64625b, 0xf1e8d2, 0xe7cfae, 0xc9d8ce, 0xe2dbd4, 0xb07759, 0x998b79, 0xf1dfac].map(
-  (hex) => new THREE.Color(hex),
-);
+const [TARMAC, TRACK, ROAD_LINE] = [0x434649, 0x64625b, 0xf1dfac].map((hex) => new THREE.Color(hex));
 
-export function buildCell(records) {
+export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = [] } = {}) {
+  const palette = createPalette(style);
+  const corners = [];
   const positions = [],
     shades = [],
     roads = [];
@@ -47,7 +48,7 @@ export function buildCell(records) {
   const [originX, originZ] = (records[0][0] > 0 ? records[0].slice(1, 3) : records[0][1]).map((n) => Math.round(n / 10));
   function triangle(a, b, c, color) {
     for (const [x, y, z] of [a, b, c]) positions.push(x - originX, y, z - originZ);
-    const { r, g, b: blue } = colors[color];
+    const { r, g, b: blue } = color;
     for (let i = 0; i < 3; i++) shades.push(r, g, blue);
   }
   function strip(x, z, u, v, width, y, color) {
@@ -62,7 +63,10 @@ export function buildCell(records) {
     triangle(a, b, c, color);
     triangle(a, c, d, color);
   }
-  for (const record of records) {
+  const removed = new Set(remove);
+  const passable = new Set(open);
+  for (const [place, record] of records.entries()) {
+    if (removed.has(place)) continue;
     const value = record[0] / 10;
     if (value > 0) {
       for (let i = 1; i + 3 < record.length; i += 2) {
@@ -77,10 +81,10 @@ export function buildCell(records) {
         const dx = (u - x) / length,
           dz = (v - z) / length;
         const pad = Math.min(1, value / 4);
-        strip(x - dx * pad, z - dz * pad, u + dx * pad, v + dz * pad, value, 0.045, value < 3.5 ? 1 : 0);
+        strip(x - dx * pad, z - dz * pad, u + dx * pad, v + dz * pad, value, 0.045, value < 3.5 ? TRACK : TARMAC);
         if (value >= 6) {
           for (let d = 1; d + 2 < length; d += 8)
-            strip(x + dx * d, z + dz * d, x + dx * (d + 2), z + dz * (d + 2), 0.12, 0.065, 8);
+            strip(x + dx * d, z + dz * d, x + dx * (d + 2), z + dz * (d + 2), 0.12, 0.065, ROAD_LINE);
         }
       }
       continue;
@@ -102,8 +106,9 @@ export function buildCell(records) {
           b = [u, base - 0.2, v],
           c = [u, top, v],
           d = [x, top, z];
-        triangle(a, b, c, 2 + shade);
-        triangle(a, c, d, 2 + shade);
+        triangle(a, b, c, palette.walls[shade]);
+        triangle(a, c, d, palette.walls[shade]);
+        if (passable.has(place)) continue;
         colliders.add({
           x: (x + u) / 2,
           z: (z + v) / 2,
@@ -113,9 +118,11 @@ export function buildCell(records) {
         });
       }
     }
+    addFacade(rings[0], base, top - base, palette, triangle);
+    corners.push([rings[0][0].x, rings[0][0].y]);
     const faces = THREE.ShapeUtils.triangulateShape(rings[0], rings.slice(1));
     const points = rings.flat().map((p) => [p.x, top, p.y]);
-    for (const [a, b, c] of faces) triangle(points[a], points[c], points[b], 6 + (shade % 2));
+    for (const [a, b, c] of faces) triangle(points[a], points[c], points[b], palette.roofs[shade % 2]);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -124,7 +131,9 @@ export function buildCell(records) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(originX, 0, originZ);
   mesh.receiveShadow = true;
-  return { mesh, roads, colliders };
+  const trees = buildTrees(placeTrees(roads, corners, colliders, style.trees), material, heightAt, originX, originZ);
+  if (trees) mesh.add(trees);
+  return { mesh, roads, colliders, trees };
 }
 
 async function download(name, signal) {
@@ -190,6 +199,27 @@ export function packRoads(onLoad) {
   };
 }
 
+async function readDetail(name, fallback) {
+  try {
+    const response = await fetch(`kerala/${name}.json`);
+    if (!response.ok) throw new Error(`Kerala ${name}: ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error(error);
+    return fallback;
+  }
+}
+
+async function loadDetails() {
+  const [styles, fixes] = await Promise.all([readDetail('styles', {}), readDetail('fixes', {})]);
+  const current = fixes.source === index.sourceSHA256;
+  return (pack, cell) => ({
+    style: styles[pack],
+    remove: current ? fixes.remove[cell] : undefined,
+    open: current ? fixes.open[cell] : undefined,
+  });
+}
+
 export function expandWorld(scene, stream, onRoadsChanged) {
   const active = new Map(),
     cache = new Map();
@@ -202,6 +232,8 @@ export function expandWorld(scene, stream, onRoadsChanged) {
   scene.add(land);
   const showSatelliteAround = createSatelliteGround(scene);
   let pending = false;
+  let detailFor = null;
+  const details = loadDetails().then((lookUp) => { detailFor = lookUp; });
   function update(x, z, ...args) {
     stream.update(x, z, ...args);
     land.position.set(x, -0.4, z);
@@ -227,8 +259,8 @@ export function expandWorld(scene, stream, onRoadsChanged) {
           const controller = new AbortController();
           entry = { controller };
           cache.set(name, entry);
-          download(name, controller.signal)
-            .then((data) => {
+          Promise.all([download(name, controller.signal), details])
+            .then(([data]) => {
               entry.data = data;
             })
             .catch((err) => {
@@ -244,7 +276,7 @@ export function expandWorld(scene, stream, onRoadsChanged) {
         }
         if (!entry.data[key]) continue;
         if (built) continue;
-        const cell = buildCell(entry.data[key]);
+        const cell = buildCell(entry.data[key], detailFor(name, key));
         active.set(key, cell);
         scene.add(cell.mesh);
         built = true;
@@ -253,6 +285,7 @@ export function expandWorld(scene, stream, onRoadsChanged) {
       if (!keep.has(key)) {
         scene.remove(cell.mesh);
         cell.mesh.geometry.dispose();
+        cell.trees?.dispose();
         active.delete(key);
         dropped = true;
       }
