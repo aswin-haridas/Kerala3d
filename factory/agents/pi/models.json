@@ -1,0 +1,1 @@
+{"providers": {"spark": {"baseUrl": "http://127.0.0.1:11439/v1", "api": "openai-completions", "apiKey": "ollama", "models": [{"id": "kerala-coder:latest", "name": "Kerala coder", "contextWindow": 16384, "maxTokens": 3072}]}}}

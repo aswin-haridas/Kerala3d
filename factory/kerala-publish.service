@@ -1,5 +1,5 @@
 [Unit]
-Description=Publish verified Kerala3D tiles as a pull request
+Description=Publish verified Kerala3D tiles directly to main
 [Service]
 Type=oneshot
 WorkingDirectory=%h/kerala-loop

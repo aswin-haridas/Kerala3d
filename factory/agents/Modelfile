@@ -1,0 +1,2 @@
+FROM muse-glimmer-1.5:latest
+PARAMETER num_ctx 16384

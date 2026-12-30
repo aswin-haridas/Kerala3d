@@ -15,6 +15,55 @@ const executablePath = readdirSync('/opt/browsers')
   .find(existsSync);
 const server = spawn('node', ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 
+const audioCheck = places[0] === '--audio';
+if (audioCheck) places.shift();
+
+function installMeter() {
+  const connect = AudioNode.prototype.connect;
+  const meters = new Map();
+  AudioNode.prototype.connect = function (target, ...args) {
+    const result = connect.call(this, target, ...args);
+    if (target === this.context.destination) {
+      if (!meters.has(target)) {
+        const meter = this.context.createAnalyser();
+        meter.fftSize = 2048;
+        meters.set(target, meter);
+      }
+      connect.call(this, meters.get(target), args[0] ?? 0);
+    }
+    return result;
+  };
+  window.audioLevel = async () => {
+    const data = new Float32Array(2048);
+    let peak = 0, sum = 0, samples = 0, invalid = 0;
+    for (let i = 0; i < 20; i++) {
+      for (const meter of meters.values()) {
+        meter.getFloatTimeDomainData(data);
+        for (const value of data) {
+          if (!Number.isFinite(value)) { invalid++; continue; }
+          peak = Math.max(peak, Math.abs(value));
+          sum += value * value;
+          samples++;
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return { peak, rms: Math.sqrt(sum / Math.max(1, samples)), samples, invalid };
+  };
+}
+
+async function measureSound(page) {
+  const level = () => page.evaluate(() => window.audioLevel());
+  const driving = await level();
+  await page.keyboard.press('KeyN');
+  await sleep(2500);
+  const muted = await level();
+  await page.keyboard.press('KeyN');
+  await sleep(1500);
+  const resumed = await level();
+  return { driving, muted, resumed };
+}
+
 function countDraws() {
   const totals = { frames: 0, draws: 0, triangles: 0, busyMs: 0 };
   window.playTotals = totals;
@@ -60,7 +109,12 @@ async function visit(page, place, errors) {
   const before = await pose(page);
   await page.keyboard.down('KeyW');
   await page.evaluate(() => Object.assign(window.playTotals, { frames: 0, draws: 0, triangles: 0, busyMs: 0 }));
-  await sleep(DRIVE_MS);
+  if (audioCheck && place === 'Home') {
+    const stop = Date.now() + DRIVE_MS;
+    await sleep(3000);
+    report.audio = await measureSound(page);
+    await sleep(Math.max(0, stop - Date.now()));
+  } else await sleep(DRIVE_MS);
   const totals = await page.evaluate(() => ({ ...window.playTotals }));
   await page.keyboard.up('KeyW');
   const after = await pose(page);
@@ -90,6 +144,7 @@ try {
   const isOffline = (text) => /ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK|Failed to fetch|Failed to load resource/.test(text);
   page.on('pageerror', (error) => errors.push(String(error).slice(0, 300)));
   page.on('console', (message) => { if (message.type() === 'error' && !isOffline(message.text())) errors.push(message.text().slice(0, 300)); });
+  if (audioCheck) await page.addInitScript(installMeter);
   await page.addInitScript(countDraws);
   await page.goto(URL, { timeout: LOAD_LIMIT });
   const started = Date.now();

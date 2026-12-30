@@ -1,0 +1,8 @@
+[Unit]
+Description=Run the Kerala3D parallel agents in turn
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=1s
+AccuracySec=100ms
+[Install]
+WantedBy=timers.target

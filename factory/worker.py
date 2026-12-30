@@ -38,7 +38,7 @@ def log(message):
 def phase(name):
     if (root / 'paused').exists():
         raise RuntimeError('Paused')
-    (root / 'phase').write_text(name)
+    (root / 'phase-map').write_text(name)
 
 
 def read_json(path, fallback):

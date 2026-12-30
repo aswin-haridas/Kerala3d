@@ -1,7 +1,7 @@
 [Unit]
 Description=Publish verified Kerala3D tiles continuously
 [Timer]
-OnActiveSec=30s
-OnUnitInactiveSec=2min
+OnCalendar=*:0/10
+AccuracySec=1s
 [Install]
 WantedBy=timers.target

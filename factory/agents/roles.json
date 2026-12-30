@@ -42,6 +42,18 @@
       "Give the ground and roads outside the detailed area gentle hills using a smooth function of position that is zero next to the detailed area, shared by roads, buildings and trees through heightAt"
     ]
   },
+  "sound-engineer": {
+    "mission": "Improve the Kerala driving game's original procedural Web Audio effects and spatial mix. Use existing local sounds and synthesis only. Do not add music, downloads, microphone access or dependencies. Preserve the mute, pause and visibility controls, user gesture startup, and existing engine physics. In src/engine.js change only audio synthesis from const RECORDED_RPM onward. Smooth gain and filter changes, avoid clipping, bound active voices, and disconnect finished nodes. Add deterministic tests for new logic. Keep the first task small.",
+    "paths": ["src/sound/*.js", "src/engine.js", "src/engineSound*.test.js"],
+    "backlog": [
+      "Smooth cabin and exterior soundscape transitions so rapid camera switches do not cause abrupt level changes. Preserve mute and add a regression test.",
+      "Make nearby traffic pass-bys fade naturally at the edge of hearing without raising the maximum gain.",
+      "Smooth engine pitch changes during gear shifts without changing the engine simulation.",
+      "Keep repeated traffic horns from stacking loudly at congested junctions with a bounded voice count.",
+      "Improve the distance falloff of passing trains and smooth the transition as a train recedes.",
+      "Make rain and thunder transitions feel less abrupt when switching out of monsoon weather."
+    ]
+  },
   "profiler": {
     "mission": "You make the game faster without changing how it looks. Reduce draw calls, triangles or script time per frame, using the measurements given.",
     "paths": ["src/*.js", "src/zones/*.js", "src/models/*.js"],

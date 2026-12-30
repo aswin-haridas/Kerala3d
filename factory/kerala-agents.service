@@ -9,8 +9,8 @@ Type=oneshot
 WorkingDirectory=%h/kerala-loop
 Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/bin:/bin
 Environment=GH_CONFIG_DIR=%h/kerala-loop/gh
-ExecStart=/usr/bin/flock worker.lock /usr/bin/python3 -u agents/runner.py
+ExecStart=/usr/bin/flock primary.lock /usr/bin/python3 -u agents/runner.py
 ExecStopPost=-/usr/bin/docker rm -f kerala-agent
-ExecStopPost=-/usr/bin/flock -n worker.lock /bin/sh -c 'echo idle > phase'
+ExecStopPost=-/bin/sh -c 'echo idle > phase'
 TimeoutStartSec=150min
 MemoryMax=4G

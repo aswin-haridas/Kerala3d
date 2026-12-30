@@ -9,7 +9,7 @@ Each run does this:
 
 To make Spark fix another kind of problem, add the rule to `audit.mjs` and raise `AUDIT_VERSION`. The worker does not write or change game code.
 
-The private Ollama user service listens on 127.0.0.1 port 11439. One request runs at a time. Hermes proposes a design, Pi writes scene data, and the worker checks the schema, runs Node tests, builds with Vite and renders a representative building through Playwright and SwiftShader. Muse's visual notes are advisory. The browser test detects blank frames, not all placement errors. The preview uses simplified materials. No model-produced shell commands run.
+The private Ollama user service listens on 127.0.0.1 port 11439. Ollama processes one inference request at a time while the workers run independently. Hermes proposes a design, Pi writes scene data, and the worker checks the schema, runs Node tests, builds with Vite and renders a representative building through Playwright and SwiftShader. Muse's visual notes are advisory. The browser test detects blank frames, not all placement errors. The preview uses simplified materials. No model-produced shell commands run.
 
 ## Operations on Spark
 
@@ -28,13 +28,13 @@ systemctl --user enable --now kerala-factory.timer
 
 The monitor records GPU sensor watts, GPU temperature, unified memory use, loaded model and boot ID in daily CSV files. It pauses the worker on a sampled GPU temperature of at least 87 °C or under 12 GiB available memory. These are operational choices. A file named `paused` also blocks work after five consecutive failed attempts. Inspect the logs, Git status and any partial edits before removing that file. Each tile or area gets three attempts. To retry one, remove its entry from errors.json. After resource shutdown restart kerala-model.service before resuming.
 
-`queue.mjs` and `areas.mjs` build the two queues, which are rebuilt whenever `main` changes. The worker never merges to main.
+`queue.mjs` and `areas.mjs` build the two queues, which are rebuilt whenever `main` changes. The map worker leaves publishing to the separate publisher.
 
-## Pull requests
+## Publishing
 
-`kerala-publish.timer` runs `publish.py` two minutes after each run ends. It copies fixes and finished designs from `map` into its own clone in `publish`, one commit each, runs the tests and pushes to `spark/streetscapes`. It adds to the open pull request, or opens a new one after the last was merged. Values already in the repository win, so edits made on GitHub are kept.
+`kerala-publish.timer` runs `publish.py` every 10 minutes. It copies fixes and finished designs from `map` into its own clone in `publish` as one combined commit per run, runs tests and a production build, then pushes directly to `main` without opening a PR. If main advances, the next cycle retries from the new tip. Values already in the repository win, so edits made on GitHub are kept.
 
-It needs one GitHub sign-in, kept in `~/kerala-loop/gh` and used only by this service. Use a fine-grained token for this repository with Contents and Pull requests set to read and write.
+It needs one GitHub sign-in, kept in `~/kerala-loop/gh` and used only by this service. Use a fine-grained token for this repository with Contents set to read and write.
 
 ```sh
 GH_CONFIG_DIR=~/kerala-loop/gh gh auth login --hostname github.com --git-protocol https
@@ -44,11 +44,13 @@ touch ~/kerala-loop/publish-paused
 
 The last command pauses publishing. Remove that file to resume.
 
-Spark merges its own design and map-fix pull request once the build passes, at most once an hour. For an agent's code pull request it turns on GitHub's auto-merge, so GitHub merges it once the required `build` check passes. One with a screenshot concern waits for a person. `touch ~/kerala-loop/auto-merge-paused` stops both. Pull requests that already have auto-merge on must be turned off on GitHub.
+`publish-paused` also stops the agents from pushing code.
 
 ## Agents
 
-`kerala-agents.timer` gives one agent a turn 15 minutes after the last turn ended. Agents share one lock with the map worker, because Spark runs one model at a time.
+Two independent systemd timers start the next turn one second after the previous turn ends. The primary rotation runs tester, fixer, infrastructure and profiler. The parallel rotation runs sound engineer, automobiles and roads. Each rotation has its own checkout, lock, state, Docker container and model socket. The map worker has a separate lock. The model server queues inference so only one request uses the model at a time. Both rotations back off for one minute when every role is waiting.
+
+Run `python3 report.py` from `~/kerala-loop` to see both rotations. Stop or resume both timers together using `systemctl --user stop kerala-agents.timer kerala-parallel.timer` or `systemctl --user start kerala-agents.timer kerala-parallel.timer`. Stopping the timers lets running jobs finish. The resource guard stops both services and the map worker. Use `journalctl --user -u kerala-agents -u kerala-parallel` for combined logs.
 
 | Agent | What it does |
 |---|---|
@@ -58,8 +60,11 @@ Spark merges its own design and map-fix pull request once the build passes, at m
 | infrastructure | Procedural building variety and detail |
 | roads | Road elevation, detail and events |
 | profiler | Fewer draw calls, triangles or less script time, proven by measurement |
+| sound-engineer | Engine synthesis, spatial traffic, trains, weather and environmental effects |
 
-Each code change must stay in the agent's own files, pass the tests and build, drive in three places without new errors or big slowdowns, and be approved by a separate reviewer prompt. It then becomes a pull request on `spark/<agent>`, which GitHub merges once the build passes. An agent waits while its pull request is open. Close a pull request to reject the idea; it is not tried again.
+The sound engineer runs in parallel with the primary rotation and uses the same 16K model and compaction settings. Its Home drive samples the mixed Web Audio signal while driving, after muting and after unmuting. Missing or invalid samples, unexpected silence, mute leakage and peaks at or above full scale block publication. The commit message reports peak and RMS levels. This checks the sampled mix, not subjective sound quality or every possible transient. No microphone or recorded player audio is used.
+
+Each code change must stay in the agent's own files, pass the tests and build, drive in three places without new errors or big slowdowns, and be approved by a separate reviewer prompt. The screenshot check must also find nothing broken. The agent then pushes one commit straight to `main`, without a pull request. If `main` moved in the meantime, it rebases and reruns the tests and build first. On a conflict it drops the change and starts the task again from the latest `main`. GitHub still builds every push, and only a passing build is deployed.
 
 Missions, allowed files and task lists are in `agents/roles.json`. Add a line to a `backlog` to give an agent a task.
 
@@ -73,3 +78,9 @@ touch ~/kerala-loop/agents/paused
 ```
 
 `VISION_MODEL` sets the model that looks at screenshots. molmo3 was tried on 30 December 2026, but its Ollama version needs Apple's MLX and does not run on Spark.
+
+## Coding context and monitoring
+
+The coding model and Pi use 16,384 tokens. Install `agents/Modelfile` as `kerala-coder` on the private Ollama endpoint. The sandbox mounts `agents/pi` read-only. Its settings reserve 5,120 tokens for Pi's native compaction and keep 3,072 recent tokens. The explicit Pi extension also shortens large tool results during a single coding turn, keeps the original instructions and recent tool pairs, and condenses older tool calls into a short activity log. Its 26,000-byte trigger is a size heuristic. The model's context setting is the token limit. The reviewer returns oversized diffs for revision.
+
+On Spark, run `cd ~/kerala-loop && python3 stability.py` to see per-phase peaks and boot IDs since the rollout. The timestamp is in `stability-start`. A new boot ID indicates a reboot without establishing its cause. The watts column is the GPU sensor reading. Look for `[auto-compact]` in the agent log after a coding attempt finishes.
