@@ -29,7 +29,7 @@ import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './loading.js';
 import { UNREFLECTED_LAYER } from './batch.js';
 import { createPipeline } from './render.js';
-import { createAtmosphere } from './zones/atmosphere.js';
+import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
@@ -131,6 +131,7 @@ const pipeline = createPipeline(renderer, scene, camera);
 const sky = new Sky();
 sky.scale.setScalar(3800);
 sky.renderOrder = -2;
+softenSkyGlare(sky.material);
 scene.add(sky);
 const atmosphere = createAtmosphere(scene);
 const pmrem = softwareRendering ? null : new THREE.PMREMGenerator(renderer);
@@ -173,14 +174,14 @@ const TIMES = [
     turbidity: 4.5,
     rayleigh: 1.4,
     fog: 0xb7d4e2,
-    fogDensity: 0.0011,
-    exposure: 0.42,
+    fogDensity: 0.0008,
+    exposure: 0.36,
     balance: [1.07, 1, 0.9],
-    hazeStrength: 0.09,
-    contrast: 1.04,
+    hazeStrength: 0.05,
+    contrast: 1.13,
     sunColor: 0xffe9c4,
-    sunIntensity: 5.6,
-    hemiIntensity: 0.7,
+    sunIntensity: 5.0,
+    hemiIntensity: 0.5,
     lampGlow: 0.15,
     signGlow: 0.25,
     areaLightScale: 0.0,
@@ -259,10 +260,10 @@ const TIMES = [
 ];
 TIMES.forEach((p, i) => {
   p.hemiSky ??= 0xfff1dc;
-  p.environment = [0.25, 0.4, 0.22, 0.32][i];
+  p.environment = [0.20, 0.4, 0.22, 0.32][i];
   p.bloom = [0, 0.09, 0.16, 0.1][i];
   p.halo = [0.04, 0.16, 0.04, 0.03][i];
-  p.shafts = [0.26, 0.52, 0, 0.34][i];
+  p.shafts = [0.16, 0.52, 0, 0.34][i];
 });
 const weather = createWeather(SPAWN.x, SPAWN.z);
 const weatherEffects = createWeatherEffects(scene);
@@ -369,6 +370,7 @@ function applyTime(refresh = false) {
   u.rayleigh.value = t.rayleigh;
   u.mieCoefficient.value = 0.005 - light.cover * 0.003;
   u.mieDirectionalG.value = 0.82;
+  u.uExposure.value = t.exposure;
 
   const phi = THREE.MathUtils.degToRad(90 - light.elevation);
   const theta = THREE.MathUtils.degToRad(light.azimuth);
@@ -389,7 +391,7 @@ function applyTime(refresh = false) {
     const envScene = new THREE.Scene();
     const envSky = new Sky();
     envSky.scale.setScalar(10);
-    Object.keys(u).forEach((k) => {
+    Object.keys(envSky.material.uniforms).forEach((k) => {
       envSky.material.uniforms[k].value = u[k].value;
     });
     envScene.add(envSky);

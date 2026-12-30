@@ -171,7 +171,7 @@ const COMPOSITE_FRAGMENT = `
       float horizon = exp(-abs(vUv.y - 0.5) * 4.8);
       if (uHazeStrength > 0.002) {
         float distHaze = smoothstep(70.0, 560.0, hereDist);
-        float skyBand = smoothstep(1400.0, 2600.0, hereDist) * horizon * 0.36;
+        float skyBand = smoothstep(1400.0, 2600.0, hereDist) * horizon * 0.12;
         float scatter = (distHaze * (0.14 + 0.86 * horizon) + skyBand) * uHazeStrength * uStrength;
         float sunWarm = exp(-sunDistance * 1.9) * 0.34;
         vec3 hazeTint = mix(uHazeColor, uSunColor, clamp(sunWarm, 0.0, 0.38));
@@ -198,7 +198,7 @@ const COMPOSITE_FRAGMENT = `
         }
         shafts *= (1.0 / 8.0);
         float shaftFalloff = exp(-sunDistance * 2.2) * (0.72 + 0.28 * horizon);
-        color += uSunColor * shafts * shaftFalloff * 0.26 * uVolumetric * uStrength;
+        color += uSunColor * shafts * shaftFalloff * 0.12 * uVolumetric * uStrength;
       }
 
       // Subtle time-of-day color balance & clean linear contrast pivot
@@ -270,6 +270,8 @@ const screenMaterial = (fragmentShader, uniforms) => new THREE.ShaderMaterial({
   vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false,
 });
 
+const BLOOM_THRESHOLD = 1.15;
+
 export function createPipeline(renderer, scene, camera) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const half = new THREE.Vector2(1, 1);
@@ -320,7 +322,7 @@ export function createPipeline(renderer, scene, camera) {
     uOcclusionTexel: { value: new THREE.Vector2() },
     uAspect: { value: 1 },
   }));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.0, 0.38, 1.15);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.0, 0.38, BLOOM_THRESHOLD);
   const output = new OutputPass();
   const fxaa = new ShaderPass(FXAAShader);
   const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, {
@@ -363,6 +365,7 @@ export function createPipeline(renderer, scene, camera) {
         renderer.setRenderTarget(occlusionTarget);
         occlusion.render(renderer);
       }
+      bloom.threshold = Math.max(BLOOM_THRESHOLD, 0.85 / renderer.toneMappingExposure);
       bloom.enabled = bloom.strength > 0.001;
       composer.render();
     },

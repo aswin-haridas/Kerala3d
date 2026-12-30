@@ -181,7 +181,7 @@ const CLOUD_FRAGMENT = `
     vec3 dir = normalize(vDir);
     if (dir.y < -0.10) discard;
 
-    float horizFade = smoothstep(0.005, 0.24, dir.y);
+    float horizFade = smoothstep(0.0, 0.09, dir.y);
     float drift = 0.011 * uDrift;
     vec2 wind = vec2(drift, drift * 0.42);
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -255,7 +255,7 @@ const CLOUD_FRAGMENT = `
 
       // Blend cloud edges softly into horizon haze color so dome meets ground seamlessly
       cloudCol *= uGain;
-      cloudCol = mix(uFogColor * 0.95, cloudCol, smoothstep(0.01, 0.30, dir.y));
+      cloudCol = mix(uFogColor * 0.95, cloudCol, smoothstep(0.0, 0.12, dir.y));
 
       float cAlpha = clamp(density * uOpacity * horizFade, 0.0, 0.96);
       float newA = outAlpha + cAlpha * (1.0 - outAlpha);
@@ -719,6 +719,22 @@ function createBirdFlock() {
   mesh.renderOrder = 1;
   mesh.name = 'atmosphere-birds';
   return mesh;
+}
+
+export function softenSkyGlare(material) {
+  material.uniforms.uExposure = { value: 1 };
+  material.fragmentShader = material.fragmentShader
+    .replace('void main() {', `
+      uniform float uExposure;
+      const float GLARE_START = 0.28;
+      const float GLARE_ROOM = 0.5;
+      vec3 withoutGlare(vec3 sky) {
+        float light = dot(sky, vec3(0.2126, 0.7152, 0.0722)) * uExposure;
+        float over = max(light - GLARE_START, 0.0);
+        return sky * (light - over + GLARE_ROOM * over / (over + GLARE_ROOM)) / max(light, 1e-4);
+      }
+      void main() {`)
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( withoutGlare( texColor ), 1.0 );');
 }
 
 export function createAtmosphere(scene) {

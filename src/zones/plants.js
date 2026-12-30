@@ -643,7 +643,12 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nvarying float vLeafExposure;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float swayDist = ${weightExpr};
-        float phase = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.19;
+        #ifdef USE_INSTANCING
+          vec4 root = instanceMatrix[3];
+        #else
+          vec4 root = modelMatrix[3];
+        #endif
+        float phase = root.x * 0.13 + root.z * 0.19;
         float gust = sin(uTime * 1.25 + phase + ${phaseY});
         float flutter = sin(uTime * 3.1 + phase * 1.7 + position.x * 1.4 + position.z * 1.1) * 0.22;
         float amp = (gust + flutter) * ${amount.toFixed(4)} * swayDist * uWind;
