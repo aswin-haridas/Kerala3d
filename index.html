@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kerala 3D — Drive Through Kochi &amp; Aluva</title>
     <link rel="stylesheet" href="/src/style.css" />
+    <script>
+      if (performance.getEntriesByType('navigation')[0]?.type === 'reload') document.documentElement.classList.add('reloaded');
+    </script>
+    <link rel="stylesheet" href="/src/driving-hud.css" />
+    <link rel="stylesheet" href="/src/garage-ui.css" />
     <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj.gzip" crossorigin />
   </head>
   <body>
@@ -72,7 +77,27 @@
 
     <button type="button" id="btn-flip" class="flip-button" hidden>Flip upright <kbd>R</kbd></button>
 
-    <footer class="hud hud-bottom">
+    <div class="hud-place">
+      <p class="hud-place-name" id="next-target"></p>
+      <p class="hud-conditions" id="hud-conditions"></p>
+    </div>
+
+    <nav class="hud-actions" aria-label="Game">
+      <button id="hud-garage" type="button" class="hud-button">Garage</button>
+      <button id="hud-map" type="button" class="hud-button">Map</button>
+      <button id="hud-camera" type="button" class="hud-button">Camera</button>
+    </nav>
+
+    <section id="driving-hud" class="driving-hud" aria-label="Driving instruments">
+      <button id="hud-start" type="button" class="hud-button start-prompt"><kbd>E</kbd>Start engine</button>
+      <div class="speedo" role="img" aria-label="0 kilometres per hour, gear N">
+        <span class="speedo-speed">0</span>
+        <span class="speedo-side"><span class="speedo-gear">N</span><span class="speedo-unit">km/h</span></span>
+        <span class="speedo-revs"><span></span></span>
+      </div>
+    </section>
+
+    <footer class="hud hud-bottom" hidden>
       <div class="toolbar">
         <select id="btn-jump" class="pill jump-select" aria-label="Jump to location" title="Quick travel across Kerala">
           <option value="">Jump to…</option>
@@ -104,21 +129,16 @@
       </div>
     </footer>
 
-    <div id="touch-controls" class="touch-controls" aria-label="Touch driving controls">
-      <div class="touch-group touch-steer">
-        <button type="button" class="touch-btn" data-key="KeyA" aria-label="Steer left">◀</button>
-        <button type="button" class="touch-btn" data-key="KeyD" aria-label="Steer right">▶</button>
-      </div>
-      <div class="touch-group touch-pedals">
-        <button type="button" class="touch-btn touch-hb" data-key="Space" aria-label="Handbrake">HB</button>
-        <button type="button" class="touch-btn touch-brake" data-key="KeyS" aria-label="Brake or reverse">▼</button>
-        <button type="button" class="touch-btn touch-gas" data-key="KeyW" aria-label="Accelerate">▲</button>
-      </div>
-    </div>
-
     <button id="btn-minimap" type="button" class="minimap-wrap" aria-label="Full map" aria-pressed="false" title="Open or close the full map (M)">
-      <canvas id="minimap" width="400" height="400"></canvas>
-      <span class="minimap-next" id="next-target"></span>
+      <span class="minimap-dial">
+        <canvas id="minimap" width="400" height="400"></canvas>
+        <svg class="minimap-ring" viewBox="0 0 198 198" aria-hidden="true">
+          <g id="minimap-north" class="minimap-north">
+            <path d="M88 -3H110L114 6L99 17L84 6Z" />
+            <text x="99" y="5">N</text>
+          </g>
+        </svg>
+      </span>
     </button>
 
     <div class="map-credit">
@@ -151,31 +171,31 @@
         <div class="nfs-body">
           <nav class="nfs-nav" aria-label="Garage menu">
             <button type="button" id="btn-resume" class="nfs-item nfs-item-primary" autofocus>
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M9 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h4M12 7l4 3-4 3M7 10h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <img class="garage-icon" src="/ui/log-out.svg" alt="" width="18" height="18" />
               <span>Exit Garage</span>
             </button>
             <button type="button" class="nfs-item" data-tab="cars" aria-pressed="false">
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 12l1.6-4.4A2 2 0 0 1 6.5 6.3h7a2 2 0 0 1 1.9 1.3L17 12v3a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H6v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="6.2" cy="12" r="1" fill="currentColor"/><circle cx="13.8" cy="12" r="1" fill="currentColor"/></svg>
+              <img class="garage-icon" src="/ui/car.svg" alt="" width="18" height="18" />
               <span>Car Select</span>
             </button>
             <button type="button" class="nfs-item" data-tab="lighting" aria-pressed="false">
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <img class="garage-icon" src="/ui/sun.svg" alt="" width="18" height="18" />
               <span>Environment</span>
             </button>
             <button type="button" id="pause-sound" class="nfs-item" aria-pressed="false">
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M4 8h3l4-3v10l-4-3H4V8zM14 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.5 6.5 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <img class="garage-icon" src="/ui/volume-2.svg" alt="" width="18" height="18" />
               <span>Sound: On</span>
             </button>
             <button type="button" class="nfs-item" data-tab="controls" aria-pressed="false">
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="2.5" y="5.5" width="15" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 9h1.5M9.2 9h1.6M12.5 9H14M7 12h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <img class="garage-icon" src="/ui/keyboard.svg" alt="" width="18" height="18" />
               <span>Controls</span>
             </button>
             <button type="button" class="nfs-item" data-tab="credits" aria-pressed="false">
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v4.5M10 6.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <img class="garage-icon" src="/ui/info.svg" alt="" width="18" height="18" />
               <span>Credits</span>
             </button>
             <button type="button" id="btn-reset-car" class="nfs-item nfs-item-accent">
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M4.5 10a5.5 5.5 0 1 0 1.6-3.9L4 8.2M4 4.5v3.7h3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <img class="garage-icon" src="/ui/rotate-ccw.svg" alt="" width="18" height="18" />
               <span>Reset Car</span>
             </button>
           </nav>
@@ -326,6 +346,9 @@
                 </li>
                 <li>
                   Elevation: NASA/USGS SRTM via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a>
+                </li>
+                <li>
+                  Interface font: <a href="https://fonts.google.com/specimen/Saira+Condensed" target="_blank" rel="noopener noreferrer">Saira Condensed</a> by Omnibus-Type · SIL OFL 1.1
                 </li>
                 <li>
                   Surface textures: <a href="https://polyhaven.com" target="_blank" rel="noopener noreferrer">Poly Haven</a> · CC0

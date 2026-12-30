@@ -2,7 +2,7 @@
 
 A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544 and Aluva town roads with live traffic, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. Switch between Morning, Sunset, Evening and **Kerala Monsoon** rain, toggle **Maha Shivaratri festive lights** along Aluva Manappuram and the Mahadeva Temple ghats, or swap vehicles on the fly. Take Seaport Airport Road and Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
 
-**[Play it in your browser](https://kerala3d.chipped-falcon-67f.workers.dev/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
+**[Play it in your browser](https://kerala3d.chipped-falcon-67f.workers.dev/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. It is a desktop game played with the keyboard.
 
 ![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
 
@@ -19,7 +19,7 @@ pnpm dev
 
 | Key | Action |
 |---|---|
-| W / S, A / D | Drive, steer (or on-screen touch controls on mobile) |
+| W / S, A / D | Drive, steer |
 | Space | Handbrake |
 | E | Start or stop the engine |
 | R, or the button that appears | Set an overturned vehicle back on its wheels (off-road) |
@@ -39,7 +39,7 @@ The lowlands, urban areas and Periyar river corridor have separate forecasts. Cr
 
 ## Off-road in the Munnar mountains
 
-Choose **Kolukkumalai**, **Munnar Basecamp** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the Mahindra Thar gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
+Choose **Kolukkumalai**, **Munnar Basecamp** or **Munnar** from the full map's destination list, then **Fast travel**. The hills there use real surveyed heights, and the Mahindra Thar gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
 
 The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
 

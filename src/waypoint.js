@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { geo, heightAt, HIGHWAY, LANDMARKS, TURN_POINTS } from './mapData.js';
+import { starts } from './kerala.js';
+import { keepInRing } from './minimap.js';
 import { offsetLine } from './polyline.js';
 import { LANES } from './zones/roads.js';
 import { createRouteOverlay } from './routeOverlay.js';
@@ -12,6 +14,9 @@ const hasDirections = ({ x, z }) => {
   const { x0, x1, z0, z1 } = geo.bounds;
   return x >= x0 && x <= x1 && z >= z0 && z <= z1;
 };
+
+const STATEWIDE = Object.entries(starts).map(([name, [x, z]]) => ({ id: name, name, x, z }));
+const DESTINATIONS = [...LANDMARKS, ...STATEWIDE];
 
 export function createWaypoint(scene, camera, state, toast, travel) {
   const panel = document.querySelector('#navigation');
@@ -40,7 +45,7 @@ export function createWaypoint(scene, camera, state, toast, travel) {
   let drawGPU;
   let distance;
   let pending = false;
-  for (const place of LANDMARKS) picker.add(new Option(place.name, place.id));
+  for (const place of DESTINATIONS) picker.add(new Option(place.name, place.id));
 
   function updatePath(path) {
     route = path;
@@ -106,7 +111,7 @@ export function createWaypoint(scene, camera, state, toast, travel) {
   }
 
   picker.onchange = () => {
-    if (picker.value) set(LANDMARKS.find(p => p.id === picker.value));
+    if (picker.value) set(DESTINATIONS.find(p => p.id === picker.value));
     picker.blur();
   };
   clear.onclick = () => { set(null); clear.blur(); };
@@ -154,14 +159,13 @@ export function createWaypoint(scene, camera, state, toast, travel) {
     const estimate = distance + approach + (route.length ? Math.hypot(state.x - route[0][0], state.z - route[0][1]) : 0);
     const detail = Number.isFinite(estimate) ? format(estimate) : pending ? 'Routing…' : format(direct) + ' direct';
     label.textContent = target.name + ' · ' + detail;
-    stroke(context, (x, z) => [mapX(x), mapZ(z)], 8);
-    const edge = v => THREE.MathUtils.clamp(v, 14, context.canvas.width - 14);
+    stroke(context, (x, z) => [mapX(x), mapZ(z)], 10);
     context.beginPath();
-    context.arc(edge(mapX(target.x)), edge(mapZ(target.z)), 11, 0, Math.PI * 2);
+    context.arc(...keepInRing(mapX(target.x), mapZ(target.z), context.canvas.width), 13, 0, Math.PI * 2);
     context.fillStyle = '#08caff';
     context.fill();
-    context.strokeStyle = 'white';
-    context.lineWidth = 3;
+    context.strokeStyle = '#fff';
+    context.lineWidth = 5;
     context.stroke();
   }
 

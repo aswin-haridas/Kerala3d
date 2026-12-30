@@ -1,11 +1,19 @@
 import { geo, HIGHWAY, METRO_LINE } from './mapData.js';
 
-const LAND = '#0e1a1f';
-const WATER = '#1d5a78';
+const WATER = '#14536b';
 const ROAD = '#bcc7bd';
-const HIGHWAY_ROAD = '#e6c56a';
+const HIGHWAY_ROAD = '#f0c65a';
 const RAIL = '#8a7f96';
 const METRO = '#00a79d';
+
+const RING_INSET = 26;
+
+export function keepInRing(x, y, size) {
+  const middle = size / 2;
+  const reach = Math.hypot(x - middle, y - middle);
+  const pull = Math.min(1, (middle - RING_INSET) / (reach || 1));
+  return [middle + (x - middle) * pull, middle + (y - middle) * pull];
+}
 
 const withBounds = (points, color, width, filled = false) => {
   const bounds = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
@@ -56,7 +64,6 @@ export function drawShapes(ctx, visible, toMapX, toMapY, scale) {
 }
 
 export function drawMapBase(ctx, x, z, reach, toMapX, toMapY, scale) {
-  ctx.fillStyle = LAND;
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   drawShapes(ctx, shapesNear(x, z, reach), toMapX, toMapY, scale);
 }

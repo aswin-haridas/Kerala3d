@@ -18,8 +18,13 @@ const averageShare = (shares) => shares.reduce((sum, share) => sum + share, 0) /
 
 /** The start screen. Its options are plain form fields, so they can be set before the game has loaded. */
 export function createLoadingScreen() {
-  let active = true;
   let drawn = false;
+  let active = !document.documentElement.classList.contains('reloaded');
+  if (!active) {
+    screen.remove();
+    const ignore = () => {};
+    return { isActive: () => active, onOption: ignore, showOption: ignore, onStart: ignore };
+  }
   window.addEventListener('keydown', holdKey, true);
   window.addEventListener('error', reportFailure);
 

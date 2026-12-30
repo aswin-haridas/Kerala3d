@@ -1,7 +1,7 @@
 import { between, chain, filter, noiseBurst, noiseLoop, playLoop, shotBuffer } from './sound/audio.js';
 
 const IDLE_RPM = 950;
-const REDLINE_RPM = 7000;
+export const REDLINE_RPM = 7000;
 const UPSHIFT_RPM = 6300;
 const DOWNSHIFT_RPM = 2700;
 const LAUNCH_RPM = 2600;
