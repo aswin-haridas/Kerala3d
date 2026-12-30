@@ -2,7 +2,8 @@
 Description=Kerala Spark telemetry
 [Service]
 WorkingDirectory=%h/aswindev/kerala-loop
-ExecStart=/usr/bin/python3 monitor.py
+ExecStart=/usr/bin/python3 -u monitor.py
+ExecStopPost=-/usr/bin/systemctl --user kill --signal=SIGCONT kerala-model
 Restart=always
 RestartSec=10
 [Install]

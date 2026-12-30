@@ -26,7 +26,7 @@ systemctl --user disable --now kerala-factory.timer
 systemctl --user enable --now kerala-factory.timer
 ```
 
-The monitor records GPU sensor watts, GPU temperature, unified memory use, loaded model and boot ID in daily CSV files. It pauses the worker on a sampled GPU temperature of at least 87 °C or under 12 GiB available memory. These are operational choices. A file named `paused` also blocks work after five consecutive failed attempts. Inspect the logs, Git status and any partial edits before removing that file. Each tile or area gets three attempts. To retry one, remove its entry from errors.json. After resource shutdown restart kerala-model.service before resuming.
+The monitor records GPU sensor watts, GPU temperature, unified memory use, loaded model and boot ID in daily CSV files. At 80 °C it holds the model until the GPU cools to 70 °C, and the work then carries on. At 87 °C it stops the workers and the model, writes a `paused` file that starts with `Heat guard`, and resumes by itself after at least 10 minutes once the GPU is at 60 °C or below. Under 12 GiB available memory it stops everything until a person resumes it. These are operational choices. A file named `paused` also blocks work after five consecutive failed attempts. Inspect the logs, Git status and any partial edits before removing that file. Each tile or area gets three attempts. To retry one, remove its entry from errors.json. After resource shutdown restart kerala-model.service before resuming.
 
 `queue.mjs` and `areas.mjs` build the two queues, which are rebuilt whenever `main` changes. The map worker leaves publishing to the separate publisher.
 

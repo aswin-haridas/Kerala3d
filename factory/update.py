@@ -11,7 +11,7 @@ root = publish.root
 game = root.parent / 'Kerala3d'
 units = Path.home() / '.config/systemd/user'
 SKIPPED = ('results/', 'benchmark/', 'architecture.')
-CHECKS = ['publish.py', 'worker.py', 'agents/runner.py', 'update.py', 'dashboard.py']
+CHECKS = ['publish.py', 'worker.py', 'agents/runner.py', 'update.py', 'dashboard.py', 'monitor.py']
 
 
 def destination(name):
