@@ -108,6 +108,43 @@ export const inPieces = (points) => Array.from({ length: Math.ceil((points.lengt
 ));
 export const sweepInPieces = (points, profile, options) => inPieces(points).map((piece) => sweep(piece, profile, options));
 
+const paintwork = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 });
+
+// Bakes every plain colour under `root` into one mesh, so a whole vehicle costs a draw or two.
+export function mergePaint(root, { skip = () => false, plain = () => false } = {}) {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert();
+  const merged = new THREE.Group();
+  const painted = [];
+  const visit = (node) => {
+    if (node !== root && skip(node)) return;
+    if (node.isMesh) {
+      const { material } = node;
+      const toRoot = inverse.clone().multiply(node.matrixWorld);
+      if (material.transparent || (material.map && !plain(material))) {
+        const kept = new THREE.Mesh(node.geometry, material);
+        toRoot.decompose(kept.position, kept.quaternion, kept.scale);
+        kept.castShadow = !material.transparent;
+        merged.add(kept);
+      } else {
+        const source = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry;
+        const { position, normal } = source.attributes;
+        const color = material.map ? new THREE.Color(0x1c1f22) : material.color;
+        const geometry = new THREE.BufferGeometry();
+        const read = (attribute) => Float32Array.from({ length: attribute.count * 3 }, (_, i) => attribute.getComponent(Math.floor(i / 3), i % 3));
+        geometry.setAttribute('position', new THREE.BufferAttribute(read(position), 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(read(normal), 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: position.count * 3 }, (_, i) => color.toArray()[i % 3]), 3));
+        painted.push(geometry.applyMatrix4(toRoot));
+      }
+    }
+    node.children.forEach(visit);
+  };
+  visit(root);
+  addMerged(merged, painted, paintwork, { castShadow: true });
+  return merged;
+}
+
 export function flatten(group) {
   group.updateMatrixWorld(true);
   const inverse = group.matrixWorld.clone().invert();

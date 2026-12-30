@@ -85,6 +85,12 @@ export function buildAmbattukavuWorld(scene) {
   });
 
   const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), animatables.grass.setStreamedRoads, { species: context.species, uTime });
+  animatables.forReflection = (draw) => {
+    const moving = [animatables.grass.mesh, ...animatables.traffic.map(({ mesh }) => mesh)].filter((mesh) => mesh.visible);
+    moving.forEach((mesh) => { mesh.visible = false; });
+    context.culler.withoutDetails(() => stream.forReflection(draw));
+    moving.forEach((mesh) => { mesh.visible = true; });
+  };
   const nearResults = [];
   const near = (x, z) => {
     nearResults.length = 0;

@@ -190,7 +190,8 @@ export function collide(car, box) {
   if (closing >= 0) return;
 
   car.impact = Math.max(car.impact, -closing);
-  if (-closing > STALL_IMPACT) car.engineOn = false;
+  const isTraffic = box.vx !== undefined;
+  if (!isTraffic && -closing > STALL_IMPACT) car.engineOn = false;
 
   const impulse = -closing / (1 + lever * lever * SPIN_PER_IMPULSE);
   const tangentSpeed = car.vx * -nz + car.vz * nx;

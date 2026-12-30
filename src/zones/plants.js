@@ -700,6 +700,7 @@ export function createSpecies(uTime) {
     paintVerticalAO(new THREE.IcosahedronGeometry(2.25, 0).scale(1, 0.78, 1).translate(2.0, 6.2, 0.85), 4.2, 8.2, 0x6e7b62, 0xf2f4e8),
     paintVerticalAO(new THREE.IcosahedronGeometry(2.3, 0).scale(1, 0.8, 1).translate(-1.8, 6.4, -0.8), 4.2, 8.4, 0x6e7b62, 0xf2f4e8),
     paintVerticalAO(new THREE.IcosahedronGeometry(1.9, 0).scale(1, 0.74, 1).translate(0.1, 6.1, 1.9), 4.4, 7.8, 0x6c7a60, 0xeaece0),
+    paintVertices(new THREE.CylinderGeometry(0.16, 0.3, 6, 5, 1, true).translate(0, 3, 0).toNonIndexed(), 0x8a6a52),
   ]);
   const farPalm = mergeGeometries([
     ...[0, 1, 2, 3, 4, 5].map((i) => paintVertices(
@@ -783,6 +784,8 @@ const PLAIN = [1, 1];
 
 function buildChunk(scene, culler, species, chunk, level) {
   const isFar = level === 'far';
+  // Mixed order, so drawing only the first half still leaves an even spread.
+  if (isFar) chunk.plants.sort((a, b) => hash(a.z, a.x) - hash(b.z, b.x));
   const dummy = new THREE.Object3D();
   const matrices = chunk.plants.map((plant) => {
     const { x, z, scale } = plant;
@@ -807,6 +810,7 @@ function buildChunk(scene, culler, species, chunk, level) {
     mesh.castShadow = !isFar && chunk.form !== 'shrub' && chunk.form !== 'banana';
     mesh.receiveShadow = !isFar && !tinted;
     mesh.computeBoundingSphere();
+    if (isFar) mesh.userData.all = mesh.count;
     scene.add(mesh);
     culler.add(mesh, chunk.x, chunk.z, isFar ? NEAR : 0, isFar ? FAR : NEAR);
   });

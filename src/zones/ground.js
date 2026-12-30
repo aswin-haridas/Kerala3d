@@ -258,7 +258,7 @@ function createSightTest() {
   };
 }
 
-function buildRiverReflector(scene, uTime) {
+function buildRiverReflector(scene, animatables, uTime) {
   if (!geo.water?.length) return;
   let mainRiver = null;
   let maxArea = 0;
@@ -321,6 +321,22 @@ function buildRiverReflector(scene, uTime) {
     return mirrorCamera;
   };
   let renderingReflection = false;
+  const banks = mainRiver.flatMap(([x, z], i) => {
+    const [nx, nz] = mainRiver[(i + 1) % mainRiver.length];
+    const steps = Math.ceil(Math.hypot(nx - x, nz - z) / 60);
+    return Array.from({ length: steps }, (_, s) => new THREE.Vector3(x + ((nx - x) * s) / steps, waterY, z + ((nz - z) * s) / steps));
+  });
+  const frustum = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
+  const reach = new THREE.Sphere(new THREE.Vector3(), 60);
+  const inSight = (camera) => {
+    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    return banks.some((point) => {
+      if (point.distanceToSquared(cameraWorldPos) > rangeSq) return false;
+      reach.center.copy(point);
+      return frustum.intersectsSphere(reach);
+    });
+  };
 
   reflector.onBeforeRender = function (renderer, sceneArg, camera, geom, material, group) {
     if (renderingReflection || camera?.isPerspectiveCamera !== true) return;
@@ -332,7 +348,7 @@ function buildRiverReflector(scene, uTime) {
       cx < minX - REFLECT_RANGE || cx > maxX + REFLECT_RANGE ||
       cz < minZ - REFLECT_RANGE || cz > maxZ + REFLECT_RANGE
     ) return;
-    if (distanceSqToPolygonEdge(cx, cz, mainRiver) > rangeSq) return;
+    if (distanceSqToPolygonEdge(cx, cz, mainRiver) > rangeSq || !inSight(camera)) return;
     if (!sight.wasSeen(renderer)) {
       sight.begin(renderer);
       return;
@@ -342,7 +358,7 @@ function buildRiverReflector(scene, uTime) {
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
     renderingReflection = true;
     try {
-      origOnBeforeRender.call(this, renderer, sceneArg, camera, geom, material, group);
+      animatables.forReflection(() => origOnBeforeRender.call(this, renderer, sceneArg, camera, geom, material, group));
     } finally {
       renderingReflection = false;
       reflector.visible = true;
@@ -382,7 +398,7 @@ function buildWater(scene, animatables) {
   const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.08, 28));
   const streams = geo.streams.map((points) => sweep(resample(points, 5), strip(6, 0.06), { planar: 20 }));
   addMerged(scene, [...bodies, ...streams].map(drape), material);
-  buildRiverReflector(scene, uTime);
+  buildRiverReflector(scene, animatables, uTime);
 }
 
 function buildSandbanks(scene) {

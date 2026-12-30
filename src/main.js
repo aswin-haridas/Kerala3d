@@ -1926,6 +1926,7 @@ function buildBudget(arrivalReady) {
   return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
 const TRAFFIC_REACH = 850;
+const TRAFFIC_VISIBLE = 600;
 function keepAround(t, centre, reach) {
   const middle = THREE.MathUtils.clamp(centre, reach, 1 - reach);
   return middle - reach + THREE.MathUtils.euclideanModulo(t - middle + reach, reach * 2);
@@ -2060,6 +2061,7 @@ function animate(now = performance.now()) {
   for (let i = 0; i < trafficList.length; i++) {
     const v = trafficList[i];
     if (!v.curve) continue;
+    v.mesh.visible = state.mapView || Math.hypot(v.mesh.position.x - state.x, v.mesh.position.z - state.z) < TRAFFIC_VISIBLE;
     const len = v.curveLen || (v.curveLen = v.curve.getLength() || 1);
     v.curve.getTangentAt(THREE.MathUtils.clamp(v.t, 0, 1), tmpTan);
     tmpTan.y = 0;
@@ -2123,10 +2125,10 @@ function animate(now = performance.now()) {
   const { grass } = animatables;
   sky.position.set(camera.position.x, state.mapView ? 0 : camera.position.y, camera.position.z);
   grass.uniforms.uTime.value = t;
-  grass.update(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, false);
   stream.update(state.x, state.z, false, buildBudget(arrivalReady), camera, car.vx, car.vz);
+  grass.update(camera.position.x, camera.position.z);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     loading.show(Object.values(loadedShares));
