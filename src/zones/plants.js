@@ -787,26 +787,48 @@ function groupByChunk(plants, formOf) {
 
 const PLAIN = [1, 1];
 
+function palmLean(x, z) {
+  return {
+    angle: 0.03 + hash(x + 31.7, z + 17.3) * 0.11,
+    direction: hash(x - 19.1, z + 43.9) * Math.PI * 2,
+  };
+}
+
+function palmCrownSize(x, z) {
+  return 0.8 + hash(x + 11.3, z - 23.7) * 0.48;
+}
+
+function plantMatrix(dummy, plant, species, isFar, part) {
+  const { x, z, scale } = plant;
+  const [wide, tall] = isFar ? species[plant.species].farSpread : PLAIN;
+  const height = scale * tall * (0.82 + hash(z, x) * 0.42);
+  let width = scale * wide;
+  let leanX = 0;
+  let leanZ = 0;
+  if (plant.species === 'palm') {
+    const lean = palmLean(x, z);
+    leanX = lean.angle * Math.cos(lean.direction);
+    leanZ = lean.angle * Math.sin(lean.direction);
+    if (isFar || part === 0) width = scale * (isFar ? wide : 1) * palmCrownSize(x, z);
+  }
+  dummy.position.set(x, heightAt(x, z), z);
+  dummy.rotation.set(leanX, hash(x, z) * Math.PI * 2, leanZ);
+  dummy.scale.set(width, height, width);
+  dummy.updateMatrix();
+  return dummy.matrix.clone();
+}
+
 function buildChunk(scene, culler, species, chunk, level) {
   const isFar = level === 'far';
-  // Mixed order, so drawing only the first half still leaves an even spread.
   if (isFar) chunk.plants.sort((a, b) => hash(a.z, a.x) - hash(b.z, b.x));
   const dummy = new THREE.Object3D();
-  const matrices = chunk.plants.map((plant) => {
-    const { x, z, scale } = plant;
-    const [wide, tall] = isFar ? species[plant.species].farSpread : PLAIN;
-    dummy.position.set(x, heightAt(x, z), z);
-    dummy.rotation.y = hash(x, z) * Math.PI * 2;
-    dummy.scale.set(scale * wide, scale * tall * (0.82 + hash(z, x) * 0.42), scale * wide);
-    dummy.updateMatrix();
-    return dummy.matrix.clone();
-  });
   const color = new THREE.Color();
   const tintOf = (plant) => {
     const { tints, farTint } = species[plant.species];
     return color.set(tints[Math.floor(hash(plant.z, plant.x + 7) * tints.length)]).multiplyScalar(isFar ? farTint : 1);
   };
-  species[chunk.form][level].forEach(([geometry, material, tinted]) => {
+  species[chunk.form][level].forEach(([geometry, material, tinted], part) => {
+    const matrices = chunk.plants.map((plant) => plantMatrix(dummy, plant, species, isFar, part));
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
     matrices.forEach((matrix, i) => {
       mesh.setMatrixAt(i, matrix);
