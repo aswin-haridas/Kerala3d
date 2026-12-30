@@ -223,16 +223,24 @@ function addPorch(put, house, floors, trim, doorAcross) {
   put('details', doorAcross, 0.08, front + 1.1, span + 0.06, 0.16, 2.26, 0x625a52);
   put('slabs', doorAcross, 0.2, front + 2.34, span * 0.62, 0.22, 0.42, stepColor);
   put('slabs', doorAcross, 0.07, front + 2.66, span * 0.56, 0.14, 0.34, stepColor);
-  // Porch roof slab + crisp drip band
-  put('slabs', doorAcross, FLOOR + 0.35, front + 1.15, span + 0.46, 0.2, 2.56, 0xf3f0e8);
-  put('details', doorAcross, FLOOR + 0.46, front + 2.41, span + 0.5, 0.07, 0.1, trim);
   const porch = shopfronts[tileKey(house.x, house.z)];
+  // Porch roof slab + crisp drip band
+  put('slabs', doorAcross, FLOOR + 0.35, front + 1.15, span + 0.46, 0.2, 2.56, porch ? parseInt(porch.canopy.slice(1), 16) : 0xf3f0e8);
+  put('details', doorAcross, FLOOR + 0.46, front + 2.41, span + 0.5, 0.07, 0.1, porch ? parseInt(porch.trim.slice(1), 16) : trim);
   if (porch && span >= 2.7) {
     const shade = parseInt(porch.canopy.slice(1), 16);
     const x = doorAcross + porch.side * (span / 2 - 0.5);
-    put('tanks', x, 0.63, front + 1.25, 0.4, 0.36, 0.4, shade);
-    put('tanks', x, 0.8, front + 1.25, 0.45, 0.06, 0.45, 0x9f5838);
-    put('tanks', x, 0.94, front + 1.25, 0.35, 0.25, 0.35, 0x4f7138);
+    if (porch.prop === 'barrel') {
+      put('tanks', x, 0.88, front + 1.25, 0.5, 0.86, 0.5, 0x546675);
+      put('tanks', x, 1.3, front + 1.25, 0.52, 0.05, 0.52, 0x34414d);
+    } else if (porch.prop === 'bench') {
+      put('details', x, 0.88, front + 1.16, 0.4, 0.08, 1.16, 0x78432d);
+      for (const dz of [0.72, 1.6]) put('details', x, 0.65, front + dz, 0.32, 0.4, 0.07, shade);
+    } else {
+      put('tanks', x, 0.63, front + 1.25, 0.4, 0.36, 0.4, shade);
+      put('tanks', x, 0.8, front + 1.25, 0.45, 0.06, 0.45, 0x9f5838);
+      put('tanks', x, 0.94, front + 1.25, 0.35, 0.25, 0.35, 0x4f7138);
+    }
   }
   // Warm porch ceiling lantern (auto-illuminates at evening/night/monsoon)
   put('details', doorAcross, FLOOR + 0.21, front + 1.28, 0.22, 0.08, 0.22, 0x3a3530);
