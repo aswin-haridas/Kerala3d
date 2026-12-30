@@ -382,7 +382,8 @@ function buildSacredBanyan(scene, culler, put, cx, base, cz, yaw, across, along,
     treeGroup.position.set(bx, base + 1.0, bz);
     treeGroup.scale.set(1.75, 1.35, 1.75);
     species.tree.near.forEach(([geometry, material]) => {
-      const m = new THREE.Mesh(geometry, material);
+      const m = new THREE.InstancedMesh(geometry, material, 1); // the leaf shader only works on instances
+      m.setMatrixAt(0, treeGroup.matrix.identity());
       m.castShadow = true;
       m.receiveShadow = true;
       treeGroup.add(m);

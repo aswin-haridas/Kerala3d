@@ -4,6 +4,8 @@ import { createColliders, overlapsBox } from './grid.js';
 import { geo, HIGHWAY, HOME_ROAD } from './mapData.js';
 import { createTileStream } from './streaming.js';
 import { expandWorld } from './kerala.js';
+import { createLife } from './life.js';
+import { createRoadPaths } from './roadPaths.js';
 import { buildAluva } from './zones/aluva.js';
 import { buildAluvaDetails } from './zones/aluvaDetails.js';
 import { buildGround } from './zones/ground.js';
@@ -13,7 +15,7 @@ import { buildMetro } from './zones/metro.js';
 import { createSpecies } from './zones/plants.js';
 import { buildPylons } from './zones/pylons.js';
 import { buildRoadside } from './zones/roadside.js';
-import { buildRoads } from './zones/roads.js';
+import { buildRoads, LANES } from './zones/roads.js';
 import { buildTraffic } from './zones/vehicles.js';
 
 function groundCurve(points) {
@@ -84,7 +86,15 @@ export function buildAmbattukavuWorld(scene) {
     townRoutes: buildTownRoutes(),
   });
 
-  const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), animatables.grass.setStreamedRoads, { species: context.species, uTime });
+  const paths = createRoadPaths([
+    ...LANES.map(({ points, width }) => ({ points, half: width / 2 })),
+    { points: HIGHWAY.centre, half: HIGHWAY.halfWidth },
+  ]);
+  const onRoadsChanged = (roads) => {
+    animatables.grass.setStreamedRoads(roads);
+    paths.setRoads(roads);
+  };
+  const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), onRoadsChanged, { species: context.species, uTime });
   animatables.forReflection = (draw) => {
     const moving = [animatables.grass.mesh, ...animatables.traffic.map(({ mesh }) => mesh)].filter((mesh) => mesh.visible);
     moving.forEach((mesh) => { mesh.visible = false; });
@@ -101,5 +111,6 @@ export function buildAmbattukavuWorld(scene) {
     return nearResults;
   };
   const colliders = { near, blocks: (x, z, radius) => near(x, z).some((box) => overlapsBox(x, z, radius, box)) };
-  return { ...context, ...curves, ...aluvaDetails, colliders, stream };
+  const life = createLife(scene, paths, { colliders, fixed });
+  return { ...context, ...curves, ...aluvaDetails, colliders, stream, life };
 }

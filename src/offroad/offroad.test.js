@@ -139,3 +139,25 @@ test('mountain plants stand on the ground, clear of roads, the same every time',
   assert.deepEqual(plantPatch(cx, cz), plantPatch(cx, cz));
   assert.equal(plantPatch(cx, cz, () => true).length, 0);
 });
+
+test('a car on its roof counts as tipped and flips back onto its wheels', () => {
+  const mountainDrive = createMountainDrive(flat('dirt'));
+  const car = Object.assign(createCar(), { heading: 1 });
+  const input = { throttle: 0, steer: 0, handbrake: false };
+  mountainDrive.step(car, input, [], 0.1);
+  assert.equal(mountainDrive.tipped(), false);
+  const { quaternion } = mountainDrive.vehicle;
+  quaternion.multiply(quaternion.clone().set(0, 0, 1, 0));
+  assert.equal(mountainDrive.tipped(), true);
+  mountainDrive.flip(car);
+  for (let i = 0; i < 60; i++) mountainDrive.step(car, input, [], 1 / 60);
+  assert.equal(mountainDrive.tipped(), false);
+  assert.ok(Math.abs(car.heading - 1) < 0.05);
+});
+
+test('a car left on a slope without the pedals stays put', () => {
+  const mountainDrive = createMountainDrive(flat('dirt', (x, z) => z * 0.2));
+  const car = createCar();
+  for (let i = 0; i < 300; i++) mountainDrive.step(car, { throttle: 0, steer: 0, handbrake: false }, [], 1 / 60);
+  assert.ok(Math.hypot(car.x, car.z) < 0.4, `${car.x} ${car.z}`);
+});

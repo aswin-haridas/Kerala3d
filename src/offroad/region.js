@@ -10,8 +10,15 @@ export const inMountains = (x, z, margin = 0) => (
 /** Around the Kolukkumalai tea estate even the mapped lanes are unpaved jeep tracks. */
 export const TRACKS = { x: 96473, z: 481, radius: 5000 };
 
-/** Jump points: x, z, heading. Both sit on mapped roads. */
+export const onTracks = (x, z) => inMountains(x, z) && Math.hypot(x - TRACKS.x, z - TRACKS.z) < TRACKS.radius;
+
+/** Trekkers' basecamp, on the most level ground close to the Kolukkumalai jump point. */
+export const CAMP = { x: 96574, z: 1064, radius: 19 };
+export const inCamp = (x, z, margin = 0) => Math.hypot(x - CAMP.x, z - CAMP.z) < CAMP.radius + margin;
+
+/** Jump points: x, z, heading. */
 export const MOUNTAIN_STARTS = {
-  Kolukkumalai: [96626, 1035.9, 2.35163],
+  Kolukkumalai: [96626, 1035.9, -0.78996],
+  'Munnar Basecamp': [96595.1, 1052.6, -1.07556],
   Munnar: [78820.5, -1079.4, 2.83923],
 };
