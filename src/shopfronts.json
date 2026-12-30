@@ -264,5 +264,96 @@
     "prop": "barrel",
     "stripes": 3,
     "side": 1
+  },
+  "2_-3": {
+    "canopy": "#C1551F",
+    "trim": "#F5E6C8",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "-3_3": {
+    "canopy": "#2E3A67",
+    "trim": "#D9A441",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": -1
+  },
+  "3_-3": {
+    "canopy": "#14524D",
+    "trim": "#F7EED3",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "2_-4": {
+    "canopy": "#9B3B26",
+    "trim": "#F5E6C8",
+    "prop": "bench",
+    "stripes": 3,
+    "side": -1
+  },
+  "-2_3": {
+    "canopy": "#B85C2A",
+    "trim": "#0F6B6B",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_-5": {
+    "canopy": "#1B4332",
+    "trim": "#F5EEDD",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "3_2": {
+    "canopy": "#6B1F2A",
+    "trim": "#FFF3D6",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "1_-5": {
+    "canopy": "#1E3A5F",
+    "trim": "#E86A17",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "1_4": {
+    "canopy": "#0F766E",
+    "trim": "#F8FAFC",
+    "prop": "planter",
+    "stripes": 5,
+    "side": -1
+  },
+  "3_-4": {
+    "canopy": "#365314",
+    "trim": "#FACC15",
+    "prop": "bench",
+    "stripes": 4,
+    "side": 1
+  },
+  "-5_0": {
+    "canopy": "#C2410C",
+    "trim": "#FEF3C7",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  },
+  "0_4": {
+    "canopy": "#0F766E",
+    "trim": "#F8FAFC",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "2_3": {
+    "canopy": "#312E81",
+    "trim": "#FACC15",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
   }
 }
