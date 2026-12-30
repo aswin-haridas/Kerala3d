@@ -5,6 +5,10 @@ import { BOUNDS, geo, heightAt, terrain } from '../mapData.js';
 import { resample } from '../polyline.js';
 import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, sweep } from '../shapes.js';
 import { CELL } from '../terrain.js';
+import { heightsReady, sample } from '../offroad/mountains.js';
+import { inMountains } from '../offroad/region.js';
+import { createSatelliteMap } from '../satellite.js';
+import { WILD_COVER } from './wildGround.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
 import { roadSegmentsNear } from './roads.js';
 
@@ -540,10 +544,12 @@ const WIND_BREEZE = `
 
 const GRASS_PLACEMENT = `
   vec4 root = instanceMatrix[3];
-  vec2 wrapped = mod(root.xz - uCentre, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)} + uCentre;
-  vec3 cover = coverAt(wrapped);
+  vec2 fromCentre = mod(root.xz - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
+  vec2 wrapped = fromCentre + uCentre;
+  vec3 cover = coverHere(wrapped);
   float green = smoothstep(1.14, 1.44, cover.g / max(cover.r, 0.001));
   green *= 1.0 - smoothstep(0.85, 1.1, cover.b / max(cover.r, 0.001));
+  green = mix(green, wildGrowth(wrapped, cover), uWild);
   vec2 maskUv = (wrapped - uMaskCentre) / ${ROAD_MASK_SPAN.toFixed(1)} + 0.5;
   vec3 mask = (maskUv.x >= 0.0 && maskUv.x <= 1.0 && maskUv.y >= 0.0 && maskUv.y <= 1.0)
     ? texture2D(uRoadMask, vec2(maskUv.x, 1.0 - maskUv.y)).rgb
@@ -556,17 +562,17 @@ const GRASS_PLACEMENT = `
   float patchA = sin(wrapped.x * 0.11 + wrapped.y * 0.07) * 0.5 + 0.5;
   float patchB = sin(wrapped.x * 0.23 - wrapped.y * 0.19 + 1.7) * 0.5 + 0.5;
   float clump = smoothstep(0.30, 0.86, patchA * 0.62 + patchB * 0.38);
-  float lush = smoothstep(0.15, 0.24, cover.g);
+  float lush = max(smoothstep(0.15, 0.24, cover.g), uWild * 0.6);
   float tallBoost = 1.0 + wetEdge * 0.52 + vergeEdge * 0.24 + clump * 0.34;
-  float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, distance(wrapped, uCentre));
+  float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, length(fromCentre));
   float size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * fade * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
   if (size > 0.001) {
     float widthScale = (1.0 + lush * 0.8 + clump * 0.22);
     transformed = mat3(instanceMatrix) * position * vec3(widthScale, tallBoost, widthScale) * size;
     ${WIND_BREEZE}
     float sway = bend * (tip * tip) * tallBoost * size;
-    transformed.y += landAt(wrapped) - 0.02;
-    transformed.xz += wrapped + vec2(sway * 0.88, sway * 0.52);
+    transformed.y += landHere(wrapped) - 0.02;
+    transformed.xz += fromCentre + vec2(sway * 0.88, sway * 0.52);
     float tipT = pow(max(tip, 1e-4), 1.15);
     vec3 rootAO = vec3(0.28, 0.34, 0.18);
     vec3 lushTip = mix(vec3(1.10, 1.24, 0.58), vec3(1.36, 1.24, 0.54), hSeedB);
@@ -574,7 +580,8 @@ const GRASS_PLACEMENT = `
     vec3 wetTip = vec3(0.88, 1.18, 0.54);
     vec3 tipColor = mix(lushTip, dryTip, smoothstep(0.62, 0.92, patchA) * (1.0 - wetEdge) * 0.48);
     tipColor = mix(tipColor, wetTip, wetEdge * 0.55);
-    vGrass = cover * mix(rootAO, tipColor, tipT);
+    vGrass = cover * mix(rootAO, tipColor, tipT); // satellite greens are bluish, so warm them
+    vGrass *= mix(vec3(1.0), vec3(1.35, 1.2, 0.62), uWild);
   } else {
     vGrass = vec3(0.0);
   }
@@ -582,10 +589,12 @@ const GRASS_PLACEMENT = `
 
 const FLOWER_PLACEMENT = `
   vec4 root = instanceMatrix[3];
-  vec2 wrapped = mod(root.xz - uCentre, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)} + uCentre;
-  vec3 cover = coverAt(wrapped);
+  vec2 fromCentre = mod(root.xz - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
+  vec2 wrapped = fromCentre + uCentre;
+  vec3 cover = coverHere(wrapped);
   float green = smoothstep(1.16, 1.46, cover.g / max(cover.r, 0.001));
   green *= 1.0 - smoothstep(0.85, 1.1, cover.b / max(cover.r, 0.001));
+  green = mix(green, wildGrowth(wrapped, cover), uWild);
   vec2 maskUv = (wrapped - uMaskCentre) / ${ROAD_MASK_SPAN.toFixed(1)} + 0.5;
   vec3 mask = (maskUv.x >= 0.0 && maskUv.x <= 1.0 && maskUv.y >= 0.0 && maskUv.y <= 1.0)
     ? texture2D(uRoadMask, vec2(maskUv.x, 1.0 - maskUv.y)).rgb
@@ -594,15 +603,15 @@ const FLOWER_PLACEMENT = `
   float driftA = sin(wrapped.x * 0.13 - wrapped.y * 0.09 + 0.6) * 0.5 + 0.5;
   float driftB = sin(wrapped.x * 0.27 + wrapped.y * 0.21 + 2.4) * 0.5 + 0.5;
   float cluster = smoothstep(0.56, 0.84, driftA * 0.6 + driftB * 0.4 + mask.g * 0.22 + mask.b * 0.18);
-  float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.32).toFixed(1)}, ${(GRASS_TILE * 0.46).toFixed(1)}, distance(wrapped, uCentre));
+  float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.32).toFixed(1)}, ${(GRASS_TILE * 0.46).toFixed(1)}, length(fromCentre));
   float size = green * (1.0 - smoothstep(0.05, 0.35, mask.r)) * cluster * fade * (0.72 + 0.58 * hSeed);
   if (size > 0.001) {
     float tallBoost = 1.0 + mask.g * 0.35 + mask.b * 0.18;
     transformed = mat3(instanceMatrix) * position * vec3(1.0, tallBoost, 1.0) * size;
     ${WIND_BREEZE}
     float sway = bend * 0.92 * tallBoost * size;
-    transformed.y += landAt(wrapped);
-    transformed.xz += wrapped + vec2(sway * 0.88, sway * 0.52);
+    transformed.y += landHere(wrapped);
+    transformed.xz += fromCentre + vec2(sway * 0.88, sway * 0.52);
     vec3 petal = hSeed < 0.36 ? vec3(0.95, 0.92, 0.80)
       : (hSeed < 0.68 ? vec3(0.94, 0.78, 0.24)
       : (hSeed < 0.88 ? vec3(0.88, 0.52, 0.60)
@@ -664,6 +673,32 @@ function createRoadMask() {
   const { paved, waterPolys, streams } = collectMaskPolygons();
   const seen = new Set();
   const centre = new THREE.Vector2(Infinity, Infinity);
+
+  let streamedRoads = [];
+
+  function paintRoad(a, b, halfWidth, x0, z0) {
+    const ax = (a[0] - x0) * ROAD_MASK_SCALE;
+    const az = (a[1] - z0) * ROAD_MASK_SCALE;
+    const bx = (b[0] - x0) * ROAD_MASK_SCALE;
+    const bz = (b[1] - z0) * ROAD_MASK_SCALE;
+    ctx.strokeStyle = '#0000ff';
+    ctx.lineWidth = (halfWidth + ROAD_MASK_MARGIN + 2.8) * 2 * ROAD_MASK_SCALE;
+    ctx.beginPath();
+    ctx.moveTo(ax, az);
+    ctx.lineTo(bx, bz);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff0000';
+    ctx.lineWidth = (halfWidth + ROAD_MASK_MARGIN) * 2 * ROAD_MASK_SCALE;
+    ctx.beginPath();
+    ctx.moveTo(ax, az);
+    ctx.lineTo(bx, bz);
+    ctx.stroke();
+  }
+
+  function setStreamedRoads(roads) {
+    streamedRoads = roads;
+    centre.set(Infinity, Infinity);
+  }
 
   function update(cx, cz) {
     const dx = cx - centre.x;
@@ -735,25 +770,17 @@ function createRoadMask() {
           const seg = list[i];
           if (seen.has(seg)) continue;
           seen.add(seg);
-          const ax = (seg.a[0] - x0) * ROAD_MASK_SCALE;
-          const az = (seg.a[1] - z0) * ROAD_MASK_SCALE;
-          const bx = (seg.b[0] - x0) * ROAD_MASK_SCALE;
-          const bz = (seg.b[1] - z0) * ROAD_MASK_SCALE;
-          // Blue channel: road-edge verge zone for fuller roadside tufts
-          ctx.strokeStyle = '#0000ff';
-          ctx.lineWidth = (seg.halfWidth + ROAD_MASK_MARGIN + 2.8) * 2 * ROAD_MASK_SCALE;
-          ctx.beginPath();
-          ctx.moveTo(ax, az);
-          ctx.lineTo(bx, bz);
-          ctx.stroke();
-          // Red channel: strict road clearance
-          ctx.strokeStyle = '#ff0000';
-          ctx.lineWidth = (seg.halfWidth + ROAD_MASK_MARGIN) * 2 * ROAD_MASK_SCALE;
-          ctx.beginPath();
-          ctx.moveTo(ax, az);
-          ctx.lineTo(bx, bz);
-          ctx.stroke();
+          paintRoad(seg.a, seg.b, seg.halfWidth, x0, z0);
         }
+      }
+    }
+
+    for (const roads of streamedRoads) {
+      for (const [ax, az, bx, bz, width] of roads) {
+        const reach = width / 2 + ROAD_MASK_MARGIN + 2.8;
+        if (Math.max(ax, bx) < x0 - reach || Math.min(ax, bx) > x1 + reach) continue;
+        if (Math.max(az, bz) < z0 - reach || Math.min(az, bz) > z1 + reach) continue;
+        paintRoad([ax, az], [bx, bz], width / 2, x0, z0);
       }
     }
 
@@ -761,18 +788,118 @@ function createRoadMask() {
     texture.needsUpdate = true;
   }
 
-  return { texture, centre, update };
+  return { texture, centre, update, setStreamedRoads };
 }
+
+const WILD_LAND = 96; // metres of mountain ground kept around the camera, one sample a metre
+const WILD_COVER_PIXELS = 160;
+const WILD_COVER_METRES = 1600;
+
+// Outside Kochi, grass takes its colour from the satellite picture and its height from the mountains.
+const WILD_LOOKUP = `
+  uniform vec2 uCentreInTile;
+  uniform float uWild;
+  uniform float uHilly;
+  uniform sampler2D uWildCover;
+  uniform vec2 uWildCorner;
+  uniform highp sampler2D uWildLand;
+  ${WILD_COVER}
+  vec3 coverHere(vec2 spot) {
+    return uWild < 0.5 ? coverAt(spot) : wildCover(texture2D(uWildCover, (spot - uWildCorner) / ${WILD_COVER_METRES.toFixed(1)}).rgb);
+  }
+  vec2 wildLand(vec2 cell) {
+    return texelFetch(uWildLand, ivec2(mod(cell, ${WILD_LAND.toFixed(1)})), 0).rg;
+  }
+  float landHere(vec2 spot) {
+    vec2 cell = floor(spot);
+    vec2 part = spot - cell;
+    return uHilly < 0.5 ? landAt(spot) : mix(
+      mix(wildLand(cell).r, wildLand(cell + vec2(1.0, 0.0)).r, part.x),
+      mix(wildLand(cell + vec2(0.0, 1.0)).r, wildLand(cell + vec2(1.0, 1.0)).r, part.x), part.y);
+  }
+  float wildGrowth(vec2 spot, vec3 cover) {
+    float growth = mix(0.35, 1.0, smoothstep(0.88, 1.12, cover.g / max(cover.r, 0.001)));
+    if (uHilly < 0.5) return growth;
+    vec2 cell = floor(spot);
+    vec2 here = wildLand(cell);
+    vec2 slope = vec2(wildLand(cell + vec2(2.0, 0.0)).r, wildLand(cell + vec2(0.0, 2.0)).r) - here.r;
+    float up = 1.0 / sqrt(1.0 + dot(slope, slope) * 0.25);
+    return growth * (1.0 - smoothstep(0.05, 0.4, here.g)) * smoothstep(0.7, 0.8, up);
+  }
+`;
+
+function createWildLand() {
+  const data = new Float32Array(WILD_LAND * WILD_LAND * 2);
+  const texture = new THREE.DataTexture(data, WILD_LAND, WILD_LAND, THREE.RGFormat, THREE.FloatType);
+  const half = WILD_LAND / 2;
+  const here = {};
+  let left = Infinity;
+  let top = Infinity;
+  const fill = (x, z) => {
+    sample(x, z, here);
+    const slot = (THREE.MathUtils.euclideanModulo(z, WILD_LAND) * WILD_LAND + THREE.MathUtils.euclideanModulo(x, WILD_LAND)) * 2;
+    data[slot] = here.height;
+    data[slot + 1] = Math.max(here.asphalt, here.trail, here.mud);
+  };
+  return {
+    texture,
+    forget() { left = Infinity; },
+    update(x, z) {
+      const [newLeft, newTop] = [Math.floor(x) - half, Math.floor(z) - half];
+      if (newLeft === left && newTop === top) return;
+      for (let j = newTop; j < newTop + WILD_LAND; j++) {
+        const rowKept = j >= top && j < top + WILD_LAND;
+        for (let i = newLeft; i < newLeft + WILD_LAND; i++) {
+          if (!(rowKept && i >= left && i < left + WILD_LAND)) fill(i, j);
+        }
+      }
+      [left, top] = [newLeft, newTop];
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+function createWildCover() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = WILD_COVER_PIXELS;
+  const context = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  const corner = new THREE.Vector2(Infinity, Infinity);
+  let stale = false;
+  const draw = createSatelliteMap(() => { stale = true; });
+  return {
+    texture,
+    corner,
+    update(x, z) {
+      const half = WILD_COVER_METRES / 2;
+      const moved = !(Math.hypot(x - half - corner.x, z - half - corner.y) < half / 2);
+      if (!moved && !stale) return;
+      stale = false;
+      if (moved) corner.set(x - half, z - half);
+      context.fillStyle = '#4d6236';
+      context.fillRect(0, 0, WILD_COVER_PIXELS, WILD_COVER_PIXELS);
+      const [x0, z0] = [corner.x, corner.y];
+      draw(context, { x0, x1: x0 + WILD_COVER_METRES, z0, z1: z0 + WILD_COVER_METRES, metresPerPixel: WILD_COVER_METRES / WILD_COVER_PIXELS });
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+const inKochi = (x, z) => x > BOUNDS.x0 && x < BOUNDS.x1 && z > BOUNDS.z0 && z < BOUNDS.z1;
 
 function makeFieldMaterial(uniforms, placement, cacheKey) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}`)
+      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}\n${WILD_LOOKUP}`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;\n${placement}`)
-      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(transformed, 1.0);\ngl_Position = size > 0.001 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);')
-      .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed, 1.0);')
+      .replace('#include <project_vertex>', 'vec4 mvPosition = vec4(mat3(viewMatrix) * (transformed - vec3(cameraPosition.x - uCentre.x, cameraPosition.y, cameraPosition.z - uCentre.y)), 1.0);\ngl_Position = size > 0.001 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);')
+      .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed + vec3(uCentre.x, 0.0, uCentre.y), 1.0);')
       .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
@@ -800,7 +927,15 @@ function scatterWrapped(geometry, material, count, seed) {
 
 function buildGrass(scene, cover, animatables) {
   const roadMask = createRoadMask();
+  const wildLand = createWildLand();
+  const wildCover = createWildCover();
   const uniforms = {
+    uCentreInTile: { value: new THREE.Vector2() },
+    uWild: { value: 0 },
+    uHilly: { value: 0 },
+    uWildCover: { value: wildCover.texture },
+    uWildCorner: { value: wildCover.corner },
+    uWildLand: { value: wildLand.texture },
     uTime: { value: 0 },
     uCentre: { value: new THREE.Vector2() },
     uCover: { value: cover },
@@ -816,8 +951,19 @@ function buildGrass(scene, cover, animatables) {
   animatables.grass = {
     mesh: group,
     uniforms,
+    setStreamedRoads(roads) {
+      roadMask.setStreamedRoads(roads);
+      wildLand.forget();
+    },
     update(x, z) {
       uniforms.uCentre.value.set(x, z);
+      uniforms.uCentreInTile.value.set(THREE.MathUtils.euclideanModulo(x, GRASS_TILE), THREE.MathUtils.euclideanModulo(z, GRASS_TILE));
+      const wild = !inKochi(x, z);
+      const hilly = inMountains(x, z) && heightsReady();
+      uniforms.uWild.value = Number(wild);
+      uniforms.uHilly.value = Number(hilly);
+      if (wild) wildCover.update(x, z);
+      if (hilly) wildLand.update(x, z);
       roadMask.update(x, z);
     },
   };

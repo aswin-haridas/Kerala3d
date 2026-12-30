@@ -78,13 +78,15 @@
     </div>
     <canvas id="scene" aria-label="Interactive 3D recreation of Aluva and Ambattukavu, Kochi"></canvas>
 
+    <canvas id="full-map" hidden></canvas>
     <canvas id="route-map" hidden></canvas>
     <canvas id="route-gpu" hidden></canvas>
     <div id="waypoint-pin" hidden></div>
     <div id="navigation" hidden>
       <select aria-label="Choose a destination"><option value="">Choose destination</option></select>
       <output></output>
-      <button class="pill" type="button" aria-label="Clear waypoint">Clear</button>
+      <button id="fast-travel" class="pill" type="button">Fast travel</button>
+      <button id="clear-waypoint" class="pill" type="button" aria-label="Clear waypoint">Clear</button>
     </div>
     <svg class="map-marker" id="map-marker" viewBox="-20 -20 40 40" role="img" aria-label="Your location" hidden>
       <circle r="18" />
@@ -95,7 +97,7 @@
 
     <footer class="hud hud-bottom">
       <div class="toolbar">
-        <select id="btn-jump" class="pill jump-select" aria-label="Jump to location" title="Quick travel to a Kochi or Aluva landmark">
+        <select id="btn-jump" class="pill jump-select" aria-label="Jump to location" title="Quick travel across Kerala">
           <option value="">Jump to…</option>
           <option value="aluva-mahadeva-temple">Mahadeva Temple</option>
           <option value="aluva-manappuram">Aluva Manappuram</option>
@@ -142,7 +144,10 @@
       <span class="minimap-next" id="next-target"></span>
     </button>
 
-    <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+    <div class="map-credit">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+      · <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener noreferrer">EOX</a>
+    </div>
 
     <dialog id="pause-menu" class="pause-dialog nfs-garage" closedby="any" aria-labelledby="pause-title">
       <div class="nfs-shell">
@@ -231,6 +236,12 @@
                 <button type="button" class="nfs-opt" data-camera="chase" aria-pressed="true">Chase</button>
                 <button type="button" class="nfs-opt" data-camera="driver" aria-pressed="false">Driver</button>
               </div>
+              <p class="nfs-sublabel">View distance</p>
+              <div class="nfs-list nfs-list-row" role="group" aria-label="View distance">
+                <button type="button" class="nfs-opt" data-view-distance="low" aria-pressed="false">Low</button>
+                <button type="button" class="nfs-opt" data-view-distance="medium" aria-pressed="true">Medium</button>
+                <button type="button" class="nfs-opt" data-view-distance="high" aria-pressed="false">High</button>
+              </div>
             </section>
 
             <section class="nfs-card" data-panel="controls" hidden>
@@ -266,6 +277,16 @@
                   · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
                 </li>
                 <li>
+                  <a href="https://sketchfab.com/3d-models/mahindra-thar-21-8ab527343d60409d8dfca049396fb096" target="_blank" rel="noopener noreferrer">mahindra thar 21</a>
+                  by <a href="https://sketchfab.com/MattDoesBlender" target="_blank" rel="noopener noreferrer">MattDoesBlender</a> (modified)
+                  · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>
+                </li>
+                <li>
+                  <a href="https://sketchfab.com/3d-models/1995-mitsubishi-lancer-evolution-iii-gsr-edition-edaa8c9958604592ba95312cba01cab2" target="_blank" rel="noopener noreferrer">1995 Mitsubishi Lancer Evolution III GSR Edition</a>
+                  by <a href="https://sketchfab.com/ddiaz-design" target="_blank" rel="noopener noreferrer">Ddiaz Design</a> (modified)
+                  · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>
+                </li>
+                <li>
                   <a href="https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91" target="_blank" rel="noopener noreferrer">BMW M3 Coupe (E30) 1986</a>
                   by Lexyc16
                   · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>
@@ -286,6 +307,10 @@
                 </li>
                 <li>
                   Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL
+                </li>
+                <li>
+                  Satellite: <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener noreferrer">EOX IT Services GmbH</a>, contains modified Copernicus Sentinel data 2016
+                  · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
                 </li>
                 <li>
                   Elevation: NASA/USGS SRTM via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a>

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Scene, PerspectiveCamera } from 'three';
 import { createTileStream } from './streaming.js';
+import { setViewDistance } from './viewDistance.js';
+
+setViewDistance('low');
 
 test('preload follows driving direction, cancels distant downloads and follows the map camera', async (t) => {
   const requested = new Map();

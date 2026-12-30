@@ -4,6 +4,8 @@ import { flyoverHeight } from './elevation.js';
 import { closestOnLine, insidePolygon, resample, smooth } from './polyline.js';
 import { splitMedian } from './median.js';
 import { createTerrain } from './terrain.js';
+import { landHeight } from './offroad/mountains.js';
+import { inMountains } from './offroad/region.js';
 
 export { geo };
 export const BOUNDS = geo.bounds;
@@ -172,7 +174,7 @@ export const terrain = createTerrain({
     { x: HOME.x, z: HOME.z, radius: 45, blend: 90 },
   ].filter(Boolean),
 });
-export const { heightAt } = terrain;
+export const heightAt = (x, z) => (inMountains(x, z) ? landHeight(x, z) : terrain.heightAt(x, z));
 
 const U_TURN_HALF_LENGTH = 9.5;
 const U_TURN_MIN_SPACING = 620;

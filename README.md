@@ -24,10 +24,10 @@ pnpm dev
 | E | Start or stop the engine |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
-| Click the full map or choose a destination | Set a waypoint. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
+| Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
 | L | Jump to morning, sunset, evening or a monsoon storm |
 | N, H | Sound, horn (nearby traffic reacts) |
-| Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
+| Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, 1980s Hatchback, 4x4 Jeep, Tuk-Tuk, Mahindra Thar &amp; Lancer Evo III |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
 ## Weather and time
@@ -35,6 +35,14 @@ pnpm dev
 One minute of driving advances the clock by one hour. Each game day brings the next season, cycling through summer, southwest monsoon, northeast monsoon and winter. Open **Environment** to cycle seasons manually. The new forecast blends in over the remaining game hour. The **Monsoon** shortcut starts a storm immediately at 10 AM in the southwest monsoon.
 
 The lowlands, urban areas and Periyar river corridor have separate forecasts. Crossing a boundary changes the forecast immediately while the sky and rainfall continue from their current levels. Roads dry gradually after rain. Pausing freezes the clock, and the car autosave includes the current weather.
+
+## Off-road in the Munnar mountains
+
+Choose **Kolukkumalai** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the 4x4 gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
+
+The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
+
+**View distance** (Low, Medium or High) is in the pause menu under Environment. Choose Low if the game runs slowly.
 
 ## Not in this repository
 
@@ -54,14 +62,17 @@ node scripts/build-elevation.mjs
 
 Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
 
-Hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/elevation.json`.
+Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap, on flat land. The exception is the 27 by 21 km around Munnar, which follows satellite elevation and eases down to flat at its border. Small bumps, ruts, mud and which lanes are unpaved there are invented. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
+
+In the detailed area, hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/elevation.json`.
 
 ## Licence and credits
 
 The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
-- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json` and `public/tiles/`.
-- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json`.
+- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json`, `public/tiles/`, `src/kerala.json` and `public/kerala/`.
+- Satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
+- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json` and `public/mountains.bin`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.
@@ -70,3 +81,5 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - [Maruti Suzuki Zen x Outlaw Project](https://sketchfab.com/3d-models/maruti-suzuki-zen-x-outlaw-project-52d9638214c74b358ce6857279670030) by [Subin](https://sketchfab.com/subink), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [2024 Maruti Suzuki Eeco](https://sketchfab.com/3d-models/2024-maruti-suzuki-eeco-6d1931e262534c96a096b2d18bbc54b9) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [2013 Suzuki WagonR](https://sketchfab.com/3d-models/2013-suzuki-wagonr-71112627f42342099ff95b59e7532663) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [mahindra thar 21](https://sketchfab.com/3d-models/mahindra-thar-21-8ab527343d60409d8dfca049396fb096) by [MattDoesBlender](https://sketchfab.com/MattDoesBlender), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` halves its triangles, recolours it and drops two windscreen stickers and an emblem. The modified file in `public/models/thar/` keeps the same licence.
+- [1995 Mitsubishi Lancer Evolution III GSR Edition](https://sketchfab.com/3d-models/1995-mitsubishi-lancer-evolution-iii-gsr-edition-edaa8c9958604592ba95312cba01cab2) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` merges its parts and simplifies its glass. The modified file in `public/models/evo3/` keeps the same licence.

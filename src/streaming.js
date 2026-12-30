@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createDistanceCuller, release } from './batch.js';
 import { createColliders } from './grid.js';
 import { TILE, tileCentre } from './tiles.js';
+import { view } from './viewDistance.js';
 import { buildBuildings, buildDistantBuildings } from './zones/buildings.js';
 import { buildDistantTrees, buildNearPlants } from './zones/plants.js';
 import { buildCulverts, buildPowerLines, buildTileRoads } from './zones/roads.js';
@@ -155,12 +156,12 @@ export function createTileStream(scene, world, keys) {
       const mapDistance = onMap ? Math.hypot(tile.x - camera.position.x, tile.z - camera.position.z) : Infinity;
       tile.priority = Math.min(tile.distance, ahead + 80, mapDistance + DETAIL_RANGE);
       if (tile.state === 'detailed' && tile.distance > DROP_RANGE) dropDetail(tile);
-      if (Math.min(tile.distance, ahead) > RETAIN_RANGE && !onMap) {
+      if (Math.min(tile.distance, ahead) > RETAIN_RANGE * view.reach && !onMap) {
         unload(tile);
         continue;
       }
       if (tile.state === 'failed' && now >= tile.retryAt) tile.state = 'unloaded';
-      if (tile.state === 'unloaded' && (onMap || Math.min(tile.distance, ahead) <= PRELOAD_RANGE)) toDownload.push(tile);
+      if (tile.state === 'unloaded' && (onMap || Math.min(tile.distance, ahead) <= PRELOAD_RANGE * view.reach)) toDownload.push(tile);
     }
     if (downloads < DOWNLOADS_AT_ONCE && toDownload.length > 0) {
       toDownload.sort((a, b) => a.priority - b.priority);
@@ -208,7 +209,7 @@ export function createTileStream(scene, world, keys) {
   const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > DETAIL_RANGE);
   const loadedShare = (range) => {
     const inRange = tiles.filter(({ distance }) => distance < range);
-    return inRange.filter(isLoaded).length / Math.max(1, inRange.length);
+    return inRange.length === 0 ? 1 : inRange.filter(isLoaded).length / inRange.length;
   };
   const summary = () => tiles.reduce((counts, { state }) => ({ ...counts, [state]: (counts[state] ?? 0) + 1 }), {});
   return { update, near, treesNear, isReady, loadedShare, summary };

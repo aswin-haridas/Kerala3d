@@ -3,7 +3,7 @@ import { terrain, BOUNDS } from '../mapData.js';
 import { createRandom } from '../shapes.js';
 import { CELL } from '../terrain.js';
 
-const NOISE = `
+export const NOISE = `
   float worldHash(vec2 p) {
     vec3 q = fract(vec3(mod(p, 1024.0).xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -21,7 +21,7 @@ const NOISE = `
   }
 `;
 
-const RELIEF_NORMAL = `
+export const RELIEF_NORMAL = `
   vec3 reliefNormal(vec3 base, vec3 spot, float height) {
     vec3 across = dFdx(spot);
     vec3 upward = dFdy(spot);
@@ -74,7 +74,7 @@ const PHOTO_LOOKUP = `
   }
 `;
 
-const PHOTO_MEANS = {
+export const PHOTO_MEANS = {
   asphalt: [0.243, 0.227, 0.215],
   plaster: [0.408, 0.367, 0.352],
   stained: [0.633, 0.498, 0.357],
