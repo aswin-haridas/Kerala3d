@@ -9,7 +9,7 @@ import { PART, townMaterial } from './keralaLook.js';
 import { addFacade, buildTrees, createKeralaTrees, createPalette, DEFAULT_STYLE, placeTrees } from './keralaDetail.js';
 import { createMountainGround } from './offroad/ground.js';
 import { addRoads, heightsReady, loadHeights, removeRoads } from './offroad/mountains.js';
-import { inMountains, MOUNTAIN_STARTS } from './offroad/region.js';
+import { inCamp, inMountains, MOUNTAIN_STARTS } from './offroad/region.js';
 import { view } from './viewDistance.js';
 
 export const starts = { ...index.starts, ...MOUNTAIN_STARTS };
@@ -316,7 +316,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   ));
   const mountains = createMountainGround(scene, species, {
     isReady: (x, z, span) => [0, span].every((dx) => [0, span].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))),
-    isBlocked: (x, z) => !!active.get(Math.floor(x / size) + '_' + Math.floor(z / size))?.colliders.blocks(x, z, 2.5),
+    isBlocked: (x, z) => inCamp(x, z, 8) || !!active.get(Math.floor(x / size) + '_' + Math.floor(z / size))?.colliders.blocks(x, z, 2.5),
   });
   function update(x, z, ...args) {
     stream.update(x, z, ...args);

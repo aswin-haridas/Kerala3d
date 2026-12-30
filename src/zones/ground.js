@@ -6,7 +6,7 @@ import { resample } from '../polyline.js';
 import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, sweep } from '../shapes.js';
 import { CELL } from '../terrain.js';
 import { heightsReady, sample } from '../offroad/mountains.js';
-import { inMountains } from '../offroad/region.js';
+import { CAMP, inMountains } from '../offroad/region.js';
 import { createSatelliteMap } from '../satellite.js';
 import { WILD_COVER } from './wildGround.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
@@ -566,6 +566,7 @@ const GRASS_PLACEMENT = `
   float green = smoothstep(1.14, 1.44, cover.g / max(cover.r, 0.001));
   green *= 1.0 - smoothstep(0.85, 1.1, cover.b / max(cover.r, 0.001));
   green = mix(green, wildGrowth(wrapped, cover), uWild);
+  green *= step(${CAMP.radius.toFixed(1)}, distance(wrapped, vec2(${CAMP.x.toFixed(1)}, ${CAMP.z.toFixed(1)})));
   vec2 maskUv = (wrapped - uMaskCentre) / ${ROAD_MASK_SPAN.toFixed(1)} + 0.5;
   vec3 mask = (maskUv.x >= 0.0 && maskUv.x <= 1.0 && maskUv.y >= 0.0 && maskUv.y <= 1.0)
     ? texture2D(uRoadMask, vec2(maskUv.x, 1.0 - maskUv.y)).rgb
@@ -611,6 +612,7 @@ const FLOWER_PLACEMENT = `
   float green = smoothstep(1.16, 1.46, cover.g / max(cover.r, 0.001));
   green *= 1.0 - smoothstep(0.85, 1.1, cover.b / max(cover.r, 0.001));
   green = mix(green, wildGrowth(wrapped, cover), uWild);
+  green *= step(${CAMP.radius.toFixed(1)}, distance(wrapped, vec2(${CAMP.x.toFixed(1)}, ${CAMP.z.toFixed(1)})));
   vec2 maskUv = (wrapped - uMaskCentre) / ${ROAD_MASK_SPAN.toFixed(1)} + 0.5;
   vec3 mask = (maskUv.x >= 0.0 && maskUv.x <= 1.0 && maskUv.y >= 0.0 && maskUv.y <= 1.0)
     ? texture2D(uRoadMask, vec2(maskUv.x, 1.0 - maskUv.y)).rgb

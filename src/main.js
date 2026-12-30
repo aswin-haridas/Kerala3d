@@ -9,7 +9,6 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { buildAmbattukavuWorld } from './world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
@@ -56,8 +55,6 @@ const timeBtn = document.getElementById('btn-time');
 const touchButtons = document.querySelectorAll('#touch-controls .touch-btn');
 const pauseBtn = document.getElementById('btn-pause');
 const pauseMenu = document.getElementById('pause-menu');
-const pauseTitleEl = document.getElementById('pause-title');
-const resumeLabelEl = document.querySelector('#btn-resume span');
 const pauseLocationEl = document.getElementById('pause-location');
 const pauseVehiclesEl = document.getElementById('pause-vehicles');
 const pauseSoundBtn = document.getElementById('pause-sound');
@@ -67,12 +64,12 @@ const nfsStatCarEl = document.getElementById('nfs-stat-car');
 const nfsStatLocEl = document.getElementById('nfs-stat-loc');
 const nfsStatTimeEl = document.getElementById('nfs-stat-time');
 const nfsStatCamEl = document.getElementById('nfs-stat-cam');
-const nfsExitHintEl = document.getElementById('nfs-exit-hint');
 const nfsTabBtns = Array.from(pauseMenu.querySelectorAll('.nfs-item[data-tab]'));
 const nfsPips = Array.from(pauseMenu.querySelectorAll('.nfs-pip[data-tab]'));
 const nfsPanels = Array.from(pauseMenu.querySelectorAll('.nfs-card[data-panel]'));
 const pauseCameraBtns = Array.from(pauseMenu.querySelectorAll('[data-camera]'));
 const pauseTimeBtns = Array.from(pauseMenu.querySelectorAll('[data-time]'));
+const flipBtn = document.getElementById('btn-flip');
 const winOverlay = document.getElementById('win-overlay');
 
 const TARGET_W = 1920;
@@ -145,6 +142,7 @@ const {
   stream,
   updateSignals,
   updateBoats,
+  life,
 } = buildAmbattukavuWorld(scene);
 
 const METRO_SAMPLES = 1000;
@@ -633,24 +631,10 @@ let bmwWheelRig = null;
 let activeVehicleIdx = 0;
 const altVehicleCache = new Map();
 const gltfLoader = new GLTFLoader();
-const FLAT_NORMAL_TEX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaPgPAAODAgAApfuJAAAAAElFTkSuQmCC';
-const WHITE_TEX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC';
-const ZEN_TEXTURES = new Set([
-  'Car_paint_Base_Color.jpg', 'Car_paint_Metallic.jpg', 'Car_paint_Roughness.jpg',
-  'Fender_front_Base_Color.jpg', 'Fender_front_Metallic.jpg', 'Fender_front_Roughness.jpg',
-  'fender_rear_Base_Color.jpg', 'fender_rear_Metallic.jpg', 'fender_rear_Roughness.jpg',
-  'Grnd_Shadow2.png', 'headlamp.jpg',
-  'Radiator_Base_Color.jpg', 'Radiator_Metallic.jpg', 'Radiator_Normal.jpg', 'Radiator_Roughness.jpg',
-  'TurbofanTexture_F_Base_Color.jpg', 'TurbofanTexture_F_Metallic.jpg', 'TurbofanTexture_F_Roughness.jpg',
-  'TurbofanTexture_R_Base_Color.jpg', 'TurbofanTexture_R_Metallic.jpg', 'TurbofanTexture_R_Normal.jpg', 'TurbofanTexture_R_Roughness.jpg',
-  'Turbofan_Base_Color.jpg', 'Turbofan_Metallic.jpg', 'Turbofan_Roughness.jpg',
-  'Tyre_Base_Color.jpg', 'Tyre_Height.jpg', 'Tyre_Metallic.jpg', 'Tyre_Roughness.jpg',
-  'Zen_windows_Glass_BaseColor.jpg', 'Zen_windows_Glass_Roughness.jpg',
-]);
 const VEHICLE_SPECS = [
   { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
-  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/source/Zen_Cyber.fbx', texBase: 'models/zen/textures/', texMap: ZEN_TEXTURES, targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
-  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.fbx', parts: 2, texBase: 'models/eeco/', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
+  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
+  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
   { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
   { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
   { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
@@ -771,14 +755,14 @@ objLoader.load(
     chassis.add(obj);
     bmwModel = obj;
     bmwWheelRig = wheelRig;
-    bmwContactShadow.visible = true;
     playerAuto.updateWorldMatrix(true, true);
     playerAuto.attach(wheelRig);
     bmwReady = true;
+    if (activeVehicleIdx === 0) bmwContactShadow.visible = true;
+    else showActiveVehicle(VEHICLE_SPECS[activeVehicleIdx]);
     loadedShares.car = 1;
     streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
     applyDriverView();
-    showToast('1986 BMW M3 E30 ready — W/S drive, Space handbrake, Drag to orbit!');
   },
   showCarProgress,
   (err) => {
@@ -827,49 +811,6 @@ function syncVehicleUI() {
   pauseVehicleBtns.forEach((btn, i) => {
     btn.setAttribute('aria-pressed', String(i === activeVehicleIdx));
   });
-}
-
-function loadVehicleModel(spec, onLoad, onError) {
-  const isFbx = /\.fbx$/i.test(spec.url);
-  const fetchParts = () => Promise.all(
-    Array.from({ length: spec.parts }, async (_, index) => {
-      const response = await fetch(`${spec.url}.part${index + 1}`);
-      if (!response.ok) throw new Error(`Could not load ${response.url} (HTTP ${response.status})`);
-      return response.blob();
-    })
-  ).then((chunks) => new Blob(chunks).arrayBuffer());
-
-  if (!isFbx) {
-    if (!spec.parts) {
-      gltfLoader.load(spec.url, (gltf) => onLoad(gltf.scene), undefined, onError);
-      return;
-    }
-    fetchParts()
-      .then((buffer) => gltfLoader.parse(buffer, spec.texBase || '', (gltf) => onLoad(gltf.scene), onError))
-      .catch(onError);
-    return;
-  }
-  const manager = new THREE.LoadingManager();
-  if (spec.id === 'zen') {
-    manager.setURLModifier((url) => (/\.fbx$/i.test(url) || url.startsWith('data:') ? url : WHITE_TEX));
-  } else if (spec.texMap) {
-    manager.setURLModifier((url) => {
-      if (/\.fbx$/i.test(url) || url.startsWith('data:')) return url;
-      const base = url.split(/[\\/]/).pop() || '';
-      if (spec.texMap.has(base)) return spec.texBase + base;
-      const jpg = base.replace(/\.png$/i, '.jpg');
-      if (spec.texMap.has(jpg)) return spec.texBase + jpg;
-      return /normal/i.test(base) ? FLAT_NORMAL_TEX : WHITE_TEX;
-    });
-  }
-  const loader = new FBXLoader(manager);
-  if (!spec.parts) {
-    loader.load(spec.url, onLoad, undefined, onError);
-    return;
-  }
-  fetchParts()
-    .then((buffer) => onLoad(loader.parse(buffer, spec.texBase)))
-    .catch(onError);
 }
 
 const EECO_MAT_SPECS = {
@@ -994,21 +935,32 @@ function dressNamedMaterials(root, specs) {
   });
 }
 
+let carLoading = null;
+
+function showCarLoading(spec, share) {
+  if (VEHICLE_SPECS[activeVehicleIdx] !== spec) return;
+  carLoading = { label: spec.label, share };
+  const text = `Loading ${spec.label} · ${Math.floor(share * 100)}%`;
+  if (vehicleBtn) vehicleBtn.textContent = text;
+  if (nfsCarNameEl) nfsCarNameEl.textContent = text;
+}
+
 function selectVehicle(idx) {
   const spec = VEHICLE_SPECS[idx];
   if (!spec) return;
   activeVehicleIdx = idx;
   syncVehicleUI();
+  carLoading = null;
   if (spec.id === 'bmw' || altVehicleCache.has(spec.id)) {
     showActiveVehicle(spec);
     showToast(`Vehicle: ${spec.label}`);
     if (state.paused) pipeline.render();
     return;
   }
-  if (vehicleBtn) vehicleBtn.textContent = `Loading ${spec.label}…`;
-  loadVehicleModel(
-    spec,
-    (root) => {
+  showCarLoading(spec, 0);
+  gltfLoader.load(
+    spec.url,
+    async ({ scene: root }) => {
       const toRemove = [];
       root.traverse((child) => {
         if (child.isMesh) {
@@ -1037,16 +989,22 @@ function selectVehicle(idx) {
       wrap.visible = false;
       const wheels = pivotWheels(wrap);
       chassis.add(wrap);
+      await renderer.compileAsync(wrap, camera, scene).catch(console.error); // building its shaders while driving would freeze the picture
       altVehicleCache.set(spec.id, { group: wrap, wheels });
       if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
+        carLoading = null;
+        syncVehicleUI();
         showActiveVehicle(spec);
         showToast(`Vehicle: ${spec.label}`);
         if (state.paused) pipeline.render();
       }
     },
+    ({ loaded, total, lengthComputable }) => { if (lengthComputable) showCarLoading(spec, (loaded / total) * 0.95); },
     (err) => {
       console.warn('Vehicle load error:', err);
       showToast(`Could not load ${spec.label}`);
+      if (VEHICLE_SPECS[activeVehicleIdx] !== spec) return;
+      carLoading = null;
       activeVehicleIdx = 0;
       showActiveVehicle(VEHICLE_SPECS[0]);
       syncVehicleUI();
@@ -1208,17 +1166,13 @@ function clearKeys() {
   Object.keys(keys).forEach((code) => { keys[code] = false; });
 }
 
-function openPause(isStart = false) {
+function openPause() {
   if (loading.isActive() || pauseMenu.open) return;
   clearKeys();
   dragging = false;
   state.paused = true;
   pipeline.look.uMotionBlur.value = 0;
   pauseBtn.setAttribute('aria-expanded', 'true');
-  const exitText = isStart === true ? 'Start Drive' : 'Exit Garage';
-  if (pauseTitleEl) pauseTitleEl.textContent = 'GARAGE';
-  if (resumeLabelEl) resumeLabelEl.textContent = exitText;
-  if (nfsExitHintEl) nfsExitHintEl.textContent = exitText;
   setGarageTab('overview');
   syncPauseUI();
   frameGarageCamera();
@@ -1281,6 +1235,12 @@ function hearCrash(dt) {
   if (car.impact < AUDIBLE_IMPACT || crashQuietTime > 0) return;
   crashQuietTime = CRASH_GAP_SECONDS;
   if (!muted && !document.hidden) engineSound?.crash(Math.min(1, car.impact / LOUDEST_IMPACT));
+}
+
+function flipUpright() {
+  if (!mountainDrive.isActive()) return;
+  mountainDrive.flip(car);
+  flipBtn.hidden = true;
 }
 
 function carStatus() {
@@ -1532,6 +1492,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') toggleIgnition();
   if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
+  if (e.code === 'KeyR') flipUpright();
   if (e.code === 'KeyN') toggleSound();
   if (e.code === 'KeyH') {
     playAutoHorn();
@@ -1646,6 +1607,7 @@ touchButtons.forEach((btn) => {
   btn.addEventListener('pointercancel', release);
   btn.addEventListener('pointerleave', release);
 });
+flipBtn.addEventListener('click', flipUpright);
 pauseBtn.addEventListener('click', openPause);
 pauseMenu.addEventListener('close', onPauseClosed);
 document.getElementById('btn-resume').addEventListener('click', closePause);
@@ -1729,7 +1691,7 @@ function putCar(x, z, heading) {
   car.surface = surfaceHeight(x, z);
 }
 const mountainDrive = createMountainDrive(mountains);
-const movingObstacles = animatables.traffic.map((v) => v.box);
+const movingObstacles = [...animatables.traffic.map((v) => v.box), ...life.boxes];
 const combinedObstacles = [];
 const chaseTarget = new THREE.Vector3();
 const AXLE_REACH = 1.3;
@@ -1920,7 +1882,6 @@ const DRIVING_BUDGET_MS = 4;
 const LOADING_BUDGET_MS = 100;
 const VISIBLE_RANGE = 1000;
 let lastEngineText = '';
-let startMenuQueued = false;
 function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
   return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
@@ -1975,6 +1936,7 @@ function animate(now = performance.now()) {
     if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
     state.z = car.z;
+    if (flipBtn.hidden === mountainDrive.tipped()) flipBtn.hidden = !flipBtn.hidden;
     if (offroad) poseInMountains();
     else poseCar(carInput.handbrake, dt);
     placeCarCamera(dt);
@@ -2115,6 +2077,7 @@ function animate(now = performance.now()) {
     }
   }
 
+  life.update(car, dt, t, state.mapView);
   updateSignals?.(t);
   updateBoats?.(t);
   weatherEffects.update(t, camera, state.mapView, weather.wind, weather.rain);
@@ -2131,14 +2094,7 @@ function animate(now = performance.now()) {
   grass.update(camera.position.x, camera.position.z);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
-    loading.show(Object.values(loadedShares));
-    if (loading.isActive()) return;
-    if (!startMenuQueued) {
-      startMenuQueued = true;
-      setTimeout(() => {
-        if (!pauseMenu.open && !state.mapView) openPause(true);
-      }, 900);
-    }
+    if (!loading.show(Object.values(loadedShares), carLoading)) return;
   }
 
   if (false) beacons.forEach((b) => {
@@ -2264,5 +2220,12 @@ applyTime(true);
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
 const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel);
-showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Kochi & Aluva! Free Roam.');
+loading.onOption('start-car', selectVehicle);
+loading.onOption('start-time', jumpTime);
+loading.showOption('start-time', timeIdx);
+loading.onOption('start-sound', (on) => { muted = !on; });
+loading.onStart(() => {
+  startIgnition();
+  showToast(`${savedPose ? 'Back where you left off' : 'Welcome to Kochi & Aluva'} · press W to drive`);
+});
 animate();

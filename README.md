@@ -22,6 +22,7 @@ pnpm dev
 | W / S, A / D | Drive, steer (or on-screen touch controls on mobile) |
 | Space | Handbrake |
 | E | Start or stop the engine |
+| R, or the button that appears | Set an overturned vehicle back on its wheels (off-road) |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
 | Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
@@ -38,9 +39,11 @@ The lowlands, urban areas and Periyar river corridor have separate forecasts. Cr
 
 ## Off-road in the Munnar mountains
 
-Choose **Kolukkumalai** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the Mahindra Thar gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
+Choose **Kolukkumalai**, **Munnar Basecamp** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the Mahindra Thar gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
 
 The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
+
+The basecamp stands on level ground beside the Kolukkumalai track, with tents, a campfire and a cook shelter. Other trekkers walk the tracks and drive them in Thars. The camp and the people are invented.
 
 **View distance** (Low, Medium or High) is in the pause menu under Environment. Choose Low if the game runs slowly.
 
@@ -83,3 +86,5 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - [2013 Suzuki WagonR](https://sketchfab.com/3d-models/2013-suzuki-wagonr-71112627f42342099ff95b59e7532663) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [mahindra thar 21](https://sketchfab.com/3d-models/mahindra-thar-21-8ab527343d60409d8dfca049396fb096) by [MattDoesBlender](https://sketchfab.com/MattDoesBlender), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` halves its triangles, recolours it and drops two windscreen stickers and an emblem. The modified file in `public/models/thar/` keeps the same licence.
 - [1995 Mitsubishi Lancer Evolution III GSR Edition](https://sketchfab.com/3d-models/1995-mitsubishi-lancer-evolution-iii-gsr-edition-edaa8c9958604592ba95312cba01cab2) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` merges its parts and simplifies its glass. The modified file in `public/models/evo3/` keeps the same licence.
+- Traffic and camp models: [TATA 2515](https://sketchfab.com/3d-models/be4e08a68a0441f8a41619c3abd73a3a) by danieljorge435, [Generic Town Bus](https://sketchfab.com/3d-models/14fe03d792914d51b6c6250b393c44fd) by own.guest, [Pulsar 135 Ls 2](https://sketchfab.com/3d-models/accbf2048c9344718791588b70d2ebf8) by e-restrepo1114, [Vespa SS180 v091](https://sketchfab.com/3d-models/eada9dfb586b4f638282935c0eacc963) by graphix, [Auto Rikshaw](https://sketchfab.com/3d-models/bb66fedb7b4a4abfa81033342febf6a8) by rgbguy, [Modern Camping Tent](https://sketchfab.com/3d-models/3f624d58d582430595179bdf9a156be3) by Guy in a Poncho. All licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), obtained through [Objaverse](https://huggingface.co/datasets/allenai/objaverse), then simplified, recoloured and packed. The Eeco, Zen and Thar in traffic are reduced copies of the models above and keep their licences, so the Thar is for non-commercial use only. This covers `public/models/traffic/` and `public/models/camp/`.
+- People and walking animations from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, [MIT licence](public/models/people/LICENSE.txt). They are simplified and their movement is baked. This covers `public/models/people/`.

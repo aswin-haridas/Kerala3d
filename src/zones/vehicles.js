@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { UNREFLECTED_LAYER } from '../batch.js';
 import { flatten, mergePaint } from '../shapes.js';
 import { moulded, splitFaces } from './bodywork.js';
+import { upgradeTraffic } from './trafficModels.js';
 
 export function createAutoMesh(bodyColor = 0xf5be14) {
   const g = new THREE.Group();
@@ -343,20 +343,6 @@ function addRider(group, shirtColor, helmetColor, { hands = null, feet = 0.4, ba
   part(group, new THREE.SphereGeometry(0.137, 14, 6, Math.PI * 0.2, Math.PI * 0.6, Math.PI * 0.36, Math.PI * 0.26).scale(0.94, 1.05, 1.1), visor, 0, seat + 0.72, back + 0.105);
 }
 
-const RIDER_SHIRTS = [0xd9d4c7, 0x3f6f9c, 0xa33b33, 0x4c7a4a, 0xe0a93b, 0x2b2f3a];
-const RIDER_HELMETS = [0x1c1f24, 0xb3261e, 0xe8e6df, 0x24344d];
-const riderCache = [];
-function mopedRiders(i) {
-  const look = i % 6;
-  return (riderCache[look] ??= (() => {
-    const riders = new THREE.Group();
-    addRider(riders, RIDER_SHIRTS[look], RIDER_HELMETS[look % 4], { hands: MOPED_HANDS, back: -0.14, seat: 0.86, feet: 0.36 });
-    if (look % 3 === 1) addRider(riders, RIDER_SHIRTS[(look + 2) % 6], RIDER_HELMETS[(look + 1) % 4], { back: -0.5, seat: 0.88, feet: 0.36 });
-    return mergePaint(riders);
-  })()).clone();
-}
-const MOPED_HANDS = [0.3, 1.04, 0.16];
-
 function buildBike(color) {
   const bike = new THREE.Group();
   const paint = standard(color, 0.28, 0.4);
@@ -378,8 +364,8 @@ function buildBike(color) {
 
 const VEHICLES = {
   car: { build: buildCar, hw: 0.9, hd: 1.9 },
-  bus: { build: buildBus, hw: 1.25, hd: 4.6 },
-  truck: { build: buildTruck, hw: 1.25, hd: 4.2 },
+  bus: { build: buildBus, hw: 1.25, hd: 5.2 },
+  truck: { build: buildTruck, hw: 1.3, hd: 4 },
   bike: { build: buildBike, hw: 0.35, hd: 0.95 },
   auto: { build: createAutoMesh, hw: 0.68, hd: 1.3 },
 };
@@ -455,17 +441,17 @@ function lightsOf(kind) {
       new THREE.Mesh(placedBoxes(tailSize, tail), trafficTailLightMat),
     ));
   }
-  return lightCache.get(kind).clone();
+  return lightCache.get(kind);
 }
 
 const SIMPLE_FROM = 60;
 const HIDDEN_FROM = 500;
 const SWITCH_SLACK = 0.08;
-function fitBody(entry, body, simpleBody = null, riders = null) {
+function fitBody(entry, body, simpleBody = null, lights = lightsOf(entry.kind)) {
   const vehicle = entry.mesh;
   vehicle.clear();
   vehicle.levels.length = 0;
-  const dressed = (shape) => new THREE.Group().add(...[shape, lightsOf(entry.kind), riders?.clone()].filter(Boolean));
+  const dressed = (shape) => new THREE.Group().add(shape, lights.clone());
   vehicle.addLevel(dressed(body), 0);
   if (simpleBody) vehicle.addLevel(dressed(simpleBody), SIMPLE_FROM, SWITCH_SLACK);
   vehicle.addLevel(new THREE.Object3D(), HIDDEN_FROM, SWITCH_SLACK);
@@ -551,124 +537,5 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
     }
   });
 
-  upgradeTrafficModels(byKind);
-}
-
-function downscaleTexture(texture, maxSize = 512) {
-  const img = texture?.image;
-  if (!img || !img.width || !img.height || (img.width <= maxSize && img.height <= maxSize)) return;
-  const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-  img.close?.();
-  texture.dispose();
-  texture.image = canvas;
-  texture.anisotropy = 2;
-  texture.needsUpdate = true;
-}
-
-const TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
-const loader = new GLTFLoader();
-
-function loadNormalizedModel(url, targetLength, onReady) {
-  loader.load(url, ({ scene: model }) => {
-    const seen = new Set();
-    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-    model.scale.setScalar(targetLength / Math.max(size.x, size.z, 0.001));
-    if (size.x > size.z) model.rotation.y = Math.PI / 2;
-    const box = new THREE.Box3().setFromObject(model);
-    const centre = box.getCenter(new THREE.Vector3());
-    model.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
-    model.traverse((child) => {
-      if (!child.isMesh) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      mats.forEach((mat) => TEXTURE_SLOTS.forEach((slot) => {
-        const tex = mat?.[slot];
-        if (!tex || seen.has(tex)) return;
-        seen.add(tex);
-        downscaleTexture(tex, 256);
-      }));
-    });
-    onReady(simplifyVehicle(model), simplified(new THREE.Group().add(model)));
-  }, undefined, () => {});
-}
-
-function pixelsOf({ image }) {
-  const { width, height } = image;
-  const canvas = document.createElement('canvas');
-  Object.assign(canvas, { width, height });
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, 0, 0);
-  return { width, height, data: ctx.getImageData(0, 0, width, height).data };
-}
-
-const wrapTo = (value, size) => Math.min(size - 1, Math.floor((value - Math.floor(value)) * size));
-
-function paintFromMaterial(geometry, { color, map }) {
-  const { position, uv } = geometry.attributes;
-  const pixels = map?.image && uv ? pixelsOf(map) : null;
-  const colors = new Float32Array(position.count * 3);
-  const shade = new THREE.Color();
-  for (let i = 0; i < position.count; i++) {
-    shade.set(0xffffff);
-    if (pixels) {
-      const { width, height, data } = pixels;
-      const at = (wrapTo(uv.getY(i), height) * width + wrapTo(uv.getX(i), width)) * 4;
-      shade.setRGB(data[at] / 255, data[at + 1] / 255, data[at + 2] / 255, THREE.SRGBColorSpace);
-    }
-    shade.multiply(color).toArray(colors, i * 3);
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.deleteAttribute('uv');
-  return geometry;
-}
-
-const simpleMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 });
-function simplified(model) {
-  const painted = flatten(model).children.map(({ geometry, material }) => paintFromMaterial(geometry, material));
-  const mesh = new THREE.Mesh(mergeGeometries(painted), simpleMaterial);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-const isWheel = ({ name }) => /wheel|roda_/i.test(name);
-
-function simplifyVehicle(model) {
-  model.updateMatrixWorld(true);
-  const template = new THREE.Group();
-  const body = mergePaint(model, { skip: isWheel });
-  model.matrixWorld.decompose(body.position, body.quaternion, body.scale);
-  template.add(body);
-  model.traverse((node) => {
-    if (!isWheel(node) || isWheel(node.parent)) return;
-    const wheel = mergePaint(node, { plain: () => true });
-    wheel.name = 'wheel';
-    node.matrixWorld.decompose(wheel.position, wheel.quaternion, wheel.scale);
-    template.add(wheel);
-  });
-  return template;
-}
-
-function useModel(entries, model, simpleBody, ridersFor = () => null) {
-  entries.forEach((entry, i) => {
-    const body = model.clone(true);
-    entry.wheels = body.children.filter(isWheel);
-    fitBody(entry, body, simpleBody.clone(), ridersFor(i));
-  });
-}
-
-function upgradeTrafficModels(byKind) {
-  loadNormalizedModel('models/tuktuk/indian-auto-rickshaw.glb', 2.65, (model, simpleBody) => {
-    useModel(byKind.auto, model, simpleBody, autoRiders);
-  });
-  loadNormalizedModel('models/vehicles/city-bus.glb', 9.6, (model, simpleBody) => useModel(byKind.bus, model, simpleBody));
-  loadNormalizedModel('models/vehicles/cargo-truck.glb', 8.0, (model, simpleBody) => useModel(byKind.truck, model, simpleBody));
-  loadNormalizedModel('models/vehicles/moped.glb', 1.85, (model, simpleBody) => useModel(byKind.bike, model, simpleBody, mopedRiders));
-  loadNormalizedModel('models/vehicles/1980s-hatchback.glb', 3.7, (model, simpleBody) => useModel(byKind.car.filter((_, i) => i % 3 !== 1), model, simpleBody));
-  loadNormalizedModel('models/vehicles/off-road-4x4.glb', 4.1, (model, simpleBody) => useModel(byKind.car.filter((_, i) => i % 3 === 1), model, simpleBody));
+  upgradeTraffic(byKind, { head: trafficHeadLightMat, tail: trafficTailLightMat }, fitBody);
 }
