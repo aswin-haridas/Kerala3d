@@ -20,6 +20,14 @@ SITES = 'src/attractions/sites.json'
 FACTS = root / 'attractions'
 HEADERS = {'User-Agent': 'KeralaGameFactory/1.0'}
 WIKIPEDIA = 'https://en.wikipedia.org/w/api.php'
+COMMONS = 'https://commons.wikimedia.org/w/api.php'
+OPENVERSE = 'https://api.openverse.org/v1/images/'
+ARCHIVE = 'https://archive.org/'
+IMAGE_HOSTS = ('https://upload.wikimedia.org/', OPENVERSE, ARCHIVE)
+OUTLINE_SERVERS = ['overpass-api.de', 'overpass.kumi.systems', 'overpass.private.coffee']
+OUTLINE_TAGS = ('historic', 'barrier', 'building', 'tourism', 'natural', 'water', 'leisure')
+WANTED_PHOTOS = 5
+RESEARCH_ATTEMPTS = 4
 CODE_SECONDS = 3600
 QUEUE = [
     ('bekal-fort', 'Bekal Fort', 240),
@@ -43,7 +51,7 @@ USEFUL = re.compile(r'architect|storey|floor|roof|wall|tower|gopuram|metre|meter
 
 
 def fetch(url, data=None, limit=4_000_000):
-    for wait in (5, 30, 90, None):
+    for wait in (4, 15, None):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=HEADERS), timeout=60) as reply:
                 return reply.read(limit)
@@ -54,7 +62,21 @@ def fetch(url, data=None, limit=4_000_000):
 
 
 def ask(address, **query):
-    return json.loads(fetch(f'{address}?{urllib.parse.urlencode({**query, "format": "json"})}'))
+    answer = json.loads(fetch(f'{address}?{urllib.parse.urlencode({**query, "format": "json"})}'))
+    if isinstance(answer, dict) and 'error' in answer:
+        raise ValueError(str(answer['error'])[:200])
+    return answer
+
+
+def first_answer(what, sources):
+    for source in sources:
+        try:
+            answer = source()
+            if answer:
+                return answer
+        except (OSError, ValueError, KeyError, IndexError) as error:
+            runner.log(f'{ROLE} {what} source failed, trying the next: {str(error)[:150]}')
+    return None
 
 
 def useful_text(text, limit=5000):
@@ -69,35 +91,85 @@ def useful_text(text, limit=5000):
 
 
 def read_article(title):
-    pages = ask(WIKIPEDIA, action='query', prop='coordinates|extracts|images', explaintext=1, titles=title, redirects=1, imlimit=40)['query']['pages']
+    pages = ask(WIKIPEDIA, action='query', prop='coordinates|extracts', explaintext=1, titles=title, redirects=1)['query']['pages']
     page = next(iter(pages.values()))
     if 'extract' not in page:
         raise ValueError(f'No article about {title}')
     spot = (page.get('coordinates') or [None])[0]
-    names = [item['title'] for item in page.get('images', []) if item['title'].lower().endswith(('.jpg', '.jpeg'))]
-    return page['extract'], (spot['lat'], spot['lon']) if spot else None, names
+    return page['extract'], (spot['lat'], spot['lon']) if spot else None
 
 
-def find_spot(title):
-    found = ask('https://nominatim.openstreetmap.org/search', q=f'{title}, Kerala', limit=1)
-    if not found:
-        raise ValueError(f'No location for {title}')
-    return float(found[0]['lat']), float(found[0]['lon'])
+def nominatim_spot(name):
+    found = ask('https://nominatim.openstreetmap.org/search', q=f'{name}, Kerala', limit=1)
+    return found and (float(found[0]['lat']), float(found[0]['lon']))
 
 
-def save_photos(names, folder, most=3):
-    credits = []
-    for name in names:
-        if len(credits) == most:
-            break
-        page = next(iter(ask(WIKIPEDIA, action='query', prop='imageinfo', iiprop='url|extmetadata', iiurlwidth=800, titles=name)['query']['pages'].values()))
+def photon_spot(name):
+    found = json.loads(fetch(f'https://photon.komoot.io/api/?{urllib.parse.urlencode({"q": f"{name} Kerala", "limit": 1})}'))['features']
+    return found and tuple(reversed(found[0]['geometry']['coordinates']))
+
+
+def find_spot(name):
+    return first_answer('location', [lambda: nominatim_spot(name), lambda: photon_spot(name)])
+
+
+def wikimedia_photos(address, **query):
+    pages = ask(address, action='query', prop='imageinfo', iiprop='url|extmetadata', iiurlwidth=800, **query).get('query', {}).get('pages', {})
+    for page in sorted(pages.values(), key=lambda item: item.get('index', 0)):
         info = (page.get('imageinfo') or [{}])[0]
-        if not info.get('thumburl', '').startswith('https://upload.wikimedia.org/'):
-            continue
-        (folder / f'photo{len(credits)}.jpg').write_bytes(fetch(info['thumburl']))
-        credits.append({'file': name, 'page': info.get('descriptionurl'), 'license': info.get('extmetadata', {}).get('LicenseShortName', {}).get('value')})
-        time.sleep(2)
-    return credits
+        yield {'title': page['title'], 'image': info.get('thumburl', ''), 'page': info.get('descriptionurl'), 'license': info.get('extmetadata', {}).get('LicenseShortName', {}).get('value')}
+
+
+def openverse_photos(name):
+    for item in ask(OPENVERSE, q=name, page_size=20, license='by,by-sa,cc0,pdm')['results']:
+        yield {'title': item.get('title') or '', 'image': item.get('thumbnail') or '', 'page': item.get('foreign_landing_url'), 'license': f"{item['license']} {item['license_version']}"}
+
+
+def archive_photos(name):
+    query = f'https://archive.org/advancedsearch.php?{urllib.parse.urlencode({"q": f"{name} AND mediatype:image AND licenseurl:*creativecommons*", "fl[]": ["identifier", "title", "licenseurl"], "rows": 10, "output": "json"}, doseq=True)}'
+    for item in json.loads(fetch(query))['response']['docs']:
+        identifier = item['identifier']
+        yield {'title': str(item.get('title')), 'image': f'{ARCHIVE}services/img/{identifier}', 'page': f'{ARCHIVE}details/{identifier}', 'license': item['licenseurl']}
+
+
+def photo_sources(name, spot):
+    place = name.split(',')[0]
+    return {
+        'Wikipedia article': lambda: wikimedia_photos(WIKIPEDIA, generator='images', gimlimit=40, titles=name, redirects=1),
+        'Commons category': lambda: wikimedia_photos(COMMONS, generator='categorymembers', gcmtype='file', gcmlimit=40, gcmtitle=f'Category:{place}'),
+        'Commons search': lambda: wikimedia_photos(COMMONS, generator='search', gsrnamespace=6, gsrlimit=20, gsrsearch=f'{place} filetype:bitmap'),
+        'Openverse': lambda: openverse_photos(place),
+        'Commons nearby': lambda: wikimedia_photos(COMMONS, generator='geosearch', ggsprimary='all', ggsnamespace=6, ggsradius=300, ggslimit=30, ggscoord=f'{spot[0]}|{spot[1]}'),
+        'Internet Archive': lambda: archive_photos(place),
+    }
+
+
+def is_about(photo, name):
+    words = [word for word in re.findall(r'[a-z]+', name.split(',')[0].lower()) if len(word) > 3]
+    return all(word in photo['title'].lower() for word in words[:2]) and photo['image'].startswith(IMAGE_HOSTS)
+
+
+def save_photos(name, spot, folder, most=WANTED_PHOTOS):
+    saved = []
+    for label, source in photo_sources(name, spot).items():
+        if len(saved) >= most:
+            break
+        added = 0
+        try:
+            for photo in source():
+                if len(saved) >= most or added >= 3:
+                    break
+                if not is_about(photo, name) or photo['title'] in [item['title'] for item in saved]:
+                    continue
+                content = fetch(photo['image'])
+                if content.startswith((b'\xff\xd8', b'\x89PNG')) and len(content) > 8000:
+                    (folder / f'photo{len(saved)}.jpg').write_bytes(content)
+                    saved.append({**photo, 'source': label})
+                    added += 1
+                time.sleep(1)
+        except (OSError, ValueError, KeyError) as error:
+            runner.log(f'{ROLE} photo source {label} failed, trying the next: {str(error)[:150]}')
+    return saved
 
 
 def local_outline(points, spot):
@@ -110,10 +182,24 @@ def thin(points, most=24):
     return points[::step] + ([points[-1]] if (len(points) - 1) % step else [])
 
 
+def overpass_ways(server, spot, radius):
+    query = f'[out:json][timeout:50];way(around:{radius},{spot[0]},{spot[1]})[~"^({"|".join(OUTLINE_TAGS)})$"~"."];out tags geom 80;'
+    return json.loads(fetch(f'https://{server}/api/interpreter', urllib.parse.urlencode({'data': query}).encode()))['elements']
+
+
+def openstreetmap_ways(spot, radius):
+    north, east = radius / 110600, radius / 109600
+    box = f'{spot[1] - east},{spot[0] - north},{spot[1] + east},{spot[0] + north}'
+    elements = json.loads(fetch(f'https://api.openstreetmap.org/api/0.6/map.json?bbox={box}', limit=20_000_000))['elements']
+    nodes = {item['id']: {'lat': item['lat'], 'lon': item['lon']} for item in elements if item['type'] == 'node'}
+    return [{'tags': item['tags'], 'geometry': [nodes[node] for node in item['nodes'] if node in nodes]}
+            for item in elements if item['type'] == 'way' and any(tag in item.get('tags', {}) for tag in OUTLINE_TAGS)]
+
+
 def read_outlines(spot, radius):
-    query = f'[out:json][timeout:50];way(around:{radius},{spot[0]},{spot[1]})[~"^(historic|barrier|building|tourism|natural|water|leisure)$"~"."];out tags geom 80;'
-    ways = json.loads(fetch('https://overpass-api.de/api/interpreter', urllib.parse.urlencode({'data': query}).encode()))['elements']
-    keep = ('name', 'historic', 'barrier', 'building', 'tourism', 'natural', 'water', 'leisure', 'height', 'building:levels', 'roof:shape', 'man_made', 'tower:type')
+    sources = [lambda server=server: overpass_ways(server, spot, radius) for server in OUTLINE_SERVERS]
+    ways = first_answer('outline', [*sources, lambda: openstreetmap_ways(spot, radius)]) or []
+    keep = ('name', *OUTLINE_TAGS, 'height', 'building:levels', 'roof:shape', 'man_made', 'tower:type')
     shapes = []
     for way in ways:
         points = local_outline(way['geometry'], spot)
@@ -126,7 +212,7 @@ def read_outlines(spot, radius):
 
 
 def describe_photos(name, photos):
-    return runner.chat(runner.VISION, f'These are photographs of {name} in Kerala. Describe it for a 3D modeller: overall layout, number of storeys, roof shape, wall and roof colours as hex values, and each distinctive part with its estimated size in metres. State only what is visible. At most 250 words.', photos, limit=3000)
+    return runner.chat(runner.VISION, f'These are photographs of {name} in Kerala. Describe it for a 3D modeller: overall layout, number of storeys, roof shape, wall and roof colours as hex values, and each distinctive part with its estimated size in metres. Ignore any photograph that does not show it. State only what is visible. At most 250 words.', photos, limit=3000)
 
 
 def research(identifier, name, radius):
@@ -136,13 +222,20 @@ def research(identifier, name, radius):
         return json.loads(saved.read_text())
     folder.mkdir(parents=True, exist_ok=True)
     runner.phase('research')
-    text, spot, names = read_article(name)
+    text, spot = read_article(name)
     spot = spot or find_spot(name)
-    credits = save_photos(names, folder)
+    if not spot:
+        raise RuntimeError(f'No location for {name}')
     site = json.loads(runner.publish.run('node', '../attraction-site.mjs', str(spot[0]), str(spot[1]), str(radius), cwd=root / 'map'))
+    credits, outlines = save_photos(name, spot, folder), read_outlines(spot, radius)
+    tries = folder / 'tries'
+    tried = int(tries.read_text()) + 1 if tries.exists() else 1
+    tries.write_text(str(tried))
+    if tried < RESEARCH_ATTEMPTS and (len(credits) < 2 or not outlines):
+        raise RuntimeError(f'Too few references for {name}, trying again: {len(credits)} photos, {len(outlines)} outlines')
     facts = {
         'name': name, 'radius': radius, 'spot': spot, 'photos': credits, 'site': site,
-        'article': useful_text(text), 'outlines': read_outlines(spot, radius),
+        'article': useful_text(text), 'outlines': outlines,
         'seen': describe_photos(name, sorted(folder.glob('photo*.jpg'))) if credits else '',
     }
     saved.write_text(json.dumps(facts, indent=2))
@@ -270,6 +363,9 @@ def demo():
     assert len({title(stage, name)[:120] for _, name, _ in QUEUE for stage in STAGES}) == len(QUEUE) * len(STAGES)
     assert local_outline([{'lat': 10.001, 'lon': 76}], (10, 76)) == [[0, -110.6]]
     assert len(thin([[n, 0] for n in range(100)])) <= 25
+    assert is_about({'title': 'File:Bekal Fort 2.jpg', 'image': 'https://upload.wikimedia.org/x.jpg'}, 'Bekal Fort')
+    assert not is_about({'title': 'File:Red Fort.jpg', 'image': 'https://upload.wikimedia.org/x.jpg'}, 'Bekal Fort')
+    assert not is_about({'title': 'Bekal Fort', 'image': 'https://example.com/x.jpg'}, 'Bekal Fort')
     assert useful_text('It is popular. The wall is 12 m high.') == 'The wall is 12 m high.'
 
 
