@@ -1,7 +1,7 @@
 import { Color, FloatType, HalfFloatType, Matrix4, NoColorSpace, RenderPipeline, SRGBColorSpace, Vector2, Vector3, WebGPUCoordinateSystem, ACESFilmicToneMapping } from 'three/webgpu';
 import {
   abs, Break, clamp, cos, cross, dot, exp, float, floor, Fn, fract, If, int, ivec2, length, Loop, max, min, mix, normalize, pass, reflect, renderOutput, rtt, screenCoordinate, select, sin,
-  smoothstep, step, textureSize, uniform, uv, vec2, vec3, vec4,
+  smoothstep, textureSize, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { worldNoise } from './surface.js';
