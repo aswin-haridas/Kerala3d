@@ -80,15 +80,16 @@ test('a crash never bounces the car back and stalls the engine until restarted',
 });
 
 test('a slow bump keeps the engine running and a hard hit stalls it', () => {
-  const runsAfterHitAt = (kmh) => {
+  const runsAfterHitAt = (kmh, moving) => {
     const car = createCar();
     car.vz = kmh / 3.6;
-    run(car, { throttle: 0 }, 1, [{ x: 0, z: 2.6, hw: 10, hd: 0.2 }]);
+    run(car, { throttle: 0 }, 1, [{ x: 0, z: 2.6, hw: 10, hd: 0.2, ...moving }]);
     return car.engineOn;
   };
   assert.equal(runsAfterHitAt(15), true);
   assert.equal(runsAfterHitAt(25), true);
   assert.equal(runsAfterHitAt(45), false);
+  assert.equal(runsAfterHitAt(45, { vx: 0, vz: 0 }), true, 'traffic never stalls it');
 });
 
 test('impact is reported once per hit and grows with speed', () => {

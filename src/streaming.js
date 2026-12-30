@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createDistanceCuller, release } from './batch.js';
+import { createDistanceCuller, holdStill, release } from './batch.js';
 import { createColliders } from './grid.js';
 import { TILE, tileCentre } from './tiles.js';
 import { view } from './viewDistance.js';
@@ -8,6 +8,8 @@ import { buildDistantTrees, buildNearPlants } from './zones/plants.js';
 import { buildCulverts, buildPowerLines, buildTileRoads } from './zones/roads.js';
 
 const DETAIL_RANGE = 400;
+const EDGING_RANGE = 600;
+const REFLECT_RANGE = 700;
 const DROP_RANGE = 500;
 const OUTLINE_RANGE = 1150;
 const OUTLINE_DROP_RANGE = 1350;
@@ -69,6 +71,7 @@ export function createTileStream(scene, world, keys) {
     tile.state = 'outlining';
     tile.roads = new THREE.Group();
     buildTileRoads(tile.roads, world.materials, tile.key);
+    holdStill(tile.roads);
     scene.add(tile.roads);
     yield;
     tile.outline = new THREE.Group();
@@ -77,6 +80,7 @@ export function createTileStream(scene, world, keys) {
     yield;
     tile.treeline = new THREE.Group();
     yield* buildDistantTrees(tile.treeline, context, tile.content.trees);
+    [tile.outline, tile.treeline].forEach(holdStill);
     scene.add(tile.outline, tile.treeline);
     tile.state = 'outlined';
   }
@@ -87,6 +91,7 @@ export function createTileStream(scene, world, keys) {
     tile.colliders = createColliders();
     tile.detailCuller = createDistanceCuller();
     yield* buildDetail(tile, { ...world, culler: tile.detailCuller, colliders: tile.colliders });
+    holdStill(tile.group);
     scene.add(tile.group);
     tile.state = 'detailed';
     withDetail.add(tile);
@@ -173,6 +178,7 @@ export function createTileStream(scene, world, keys) {
       const tile = tiles[i];
       if (!tile.roads) continue;
       tile.roads.visible = tile.visible;
+      tile.roads.userData.edging.visible = tile.distance < EDGING_RANGE;
       if (!tile.treeline) continue;
       tile.outline.visible = tile.visible && tile.state !== 'detailed';
       tile.treeline.visible = tile.visible;
@@ -182,6 +188,21 @@ export function createTileStream(scene, world, keys) {
       tile.detailCuller?.update(x, z, showAll);
     }
   }
+
+  // Water is rippled, so it reflects only the simple version of each square.
+  const forReflection = (draw) => {
+    const before = tiles.map(({ roads, outline, treeline, group }) => [roads, outline, treeline, group].map((part) => part?.visible));
+    tiles.forEach(({ roads, outline, treeline, group, distance }) => {
+      if (roads) roads.visible = false;
+      if (outline) outline.visible = distance < REFLECT_RANGE;
+      if (treeline) treeline.visible = distance < REFLECT_RANGE;
+      if (group) group.visible = false;
+    });
+    draw();
+    tiles.forEach(({ roads, outline, treeline, group }, i) => [roads, outline, treeline, group].forEach((part, j) => {
+      if (part) part.visible = before[i][j];
+    }));
+  };
 
   const near = (x, z) => {
     nearResults.length = 0;
@@ -212,5 +233,5 @@ export function createTileStream(scene, world, keys) {
     return inRange.length === 0 ? 1 : inRange.filter(isLoaded).length / inRange.length;
   };
   const summary = () => tiles.reduce((counts, { state }) => ({ ...counts, [state]: (counts[state] ?? 0) + 1 }), {});
-  return { update, near, treesNear, isReady, loadedShare, summary };
+  return { update, forReflection, near, treesNear, isReady, loadedShare, summary };
 }
