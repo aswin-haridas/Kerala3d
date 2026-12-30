@@ -807,6 +807,47 @@ function loadVehicleModel(spec, onLoad, onError) {
     .catch(onError);
 }
 
+const EECO_MAT_SPECS = {
+  body: () => new THREE.MeshPhysicalMaterial({ color: 0xe6ebf0, metalness: 0.25, roughness: 0.2, clearcoat: 1.0, clearcoatRoughness: 0.08 }),
+  clearglass: () => new THREE.MeshPhysicalMaterial({ color: 0x182a36, roughness: 0.06, metalness: 0.25, clearcoat: 1.0, transparent: true, opacity: 0.68 }),
+  tyre: () => new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.92 }),
+  rim: () => new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 0.85, roughness: 0.25 }),
+  chrome: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.95, roughness: 0.12 }),
+  mirror: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.95, roughness: 0.08 }),
+  blackplastic: () => new THREE.MeshStandardMaterial({ color: 0x191c20, roughness: 0.68, metalness: 0.12 }),
+  bottomblack: () => new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.8 }),
+  honeycomb: () => new THREE.MeshStandardMaterial({ color: 0x141619, roughness: 0.72 }),
+  grey: () => new THREE.MeshStandardMaterial({ color: 0x626870, roughness: 0.6 }),
+  interior: () => new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.88 }),
+  whiteint: () => new THREE.MeshStandardMaterial({ color: 0xc2c4c0, roughness: 0.85 }),
+  seatouter: () => new THREE.MeshStandardMaterial({ color: 0x3b3e42, roughness: 0.9 }),
+  seatinnerchecks: () => new THREE.MeshStandardMaterial({ color: 0x52565c, roughness: 0.92 }),
+  seatbelt: () => new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.88 }),
+  radio: () => new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.5 }),
+  red: () => new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.2 }),
+  realightglass: () => new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d, emissiveIntensity: 0.45, roughness: 0.18 }),
+  redbulb: () => new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.6, roughness: 0.2 }),
+  indicator: () => new THREE.MeshStandardMaterial({ color: 0xe8811a, emissive: 0x7a3200, emissiveIntensity: 0.25, roughness: 0.22 }),
+  orange: () => new THREE.MeshStandardMaterial({ color: 0xe8811a, roughness: 0.28 }),
+  decals: () => new THREE.MeshStandardMaterial({ color: 0xd8dee4, metalness: 0.85, roughness: 0.2 }),
+  reardecal: () => new THREE.MeshStandardMaterial({ color: 0xd8dee4, metalness: 0.85, roughness: 0.2 }),
+};
+
+function dressEecoMaterials(root) {
+  const cache = new Map();
+  const swap = (mat) => {
+    const key = (mat?.name || '').toLowerCase();
+    const factory = EECO_MAT_SPECS[key];
+    if (!factory) return mat;
+    if (!cache.has(key)) cache.set(key, factory());
+    return cache.get(key);
+  };
+  root.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+    child.material = Array.isArray(child.material) ? child.material.map(swap) : swap(child.material);
+  });
+}
+
 function selectVehicle(idx) {
   const spec = VEHICLE_SPECS[idx];
   if (!spec) return;
@@ -823,10 +864,11 @@ function selectVehicle(idx) {
     spec,
     (root) => {
       const wheels = [];
+      const toRemove = [];
       root.traverse((child) => {
         if (child.isMesh) {
-          if (/ground|shadow|studio|dome/i.test(child.name || '')) {
-            child.visible = false;
+          if (/^(bg|plane|platform)$|ground|shadow|studio|dome/i.test(child.name || '')) {
+            toRemove.push(child);
             return;
           }
           child.castShadow = true;
@@ -836,6 +878,8 @@ function selectVehicle(idx) {
           wheels.push(child);
         }
       });
+      toRemove.forEach((child) => child.removeFromParent());
+      if (spec.id === 'eeco') dressEecoMaterials(root);
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const maxHoriz = Math.max(size.x, size.z) || 1;
