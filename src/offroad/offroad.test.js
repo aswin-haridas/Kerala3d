@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { createCar } from '../car.js';
+import { createCar } from '../drive/car.js';
 import { createMountainDrive } from './drive.js';
 import * as mountains from './mountains.js';
 import { plantPatch } from './plants.js';

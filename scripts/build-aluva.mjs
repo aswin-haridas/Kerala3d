@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { densify, insidePolygon, orientedBox, round, segmentDistance, simplify, toWorld } from './geometry.mjs';
 import { PLANTING, speciesFor } from './planting.mjs';
-import { TILE, tileCentre, tileKey, tileNeighbours } from '../src/tiles.js';
+import { TILE, tileCentre, tileKey, tileNeighbours } from '../src/world/tiles.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const at = (p) => path.join(ROOT, p);
@@ -12,7 +12,9 @@ const at = (p) => path.join(ROOT, p);
 const gitJson = (repoPath) => JSON.parse(execFileSync('git', ['show', `HEAD:${repoPath}`], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }).toString('utf8'));
 const gitBytes = (repoPath) => execFileSync('git', ['show', `HEAD:${repoPath}`], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
 
-const oldGeo = gitJson('src/geo.json');
+const geoPath = 'src/world/geo.json';
+const committedGeo = execFileSync('git', ['ls-tree', '--name-only', 'HEAD', geoPath], { cwd: ROOT }).length > 0;
+const oldGeo = gitJson(committedGeo ? geoPath : 'src/geo.json');
 const osm = JSON.parse(fs.readFileSync(at('references/osm-aluva.json'), 'utf8'));
 const ways = osm.filter((e) => e.type === 'way').map((e) => ({ ...e, pts: e.geometry.map(toWorld) }));
 const wayById = new Map(ways.map((w) => [w.id, w]));
@@ -885,7 +887,7 @@ for (let z = bounds.z0; z < bounds.z1; z += 8) {
   }
 }
 
-// ---------- 10. WRITE src/geo.json & public/tiles/*.json ----------
+// ---------- 10. WRITE src/world/geo.json & public/tiles/*.json ----------
 const LANE_BLOCKING_AREA = 180;
 const largeFootprints = [
   ...oldGeo.largeFootprints,
@@ -911,7 +913,7 @@ const geo = {
   aluvaLandmarks,
   largeFootprints,
 };
-fs.writeFileSync(at('src/geo.json'), JSON.stringify(geo));
+fs.writeFileSync(at(geoPath), JSON.stringify(geo));
 
 const tileContents = new Map([...tiles].map((key) => {
   const prev = oldTileContents.get(key);
@@ -1075,7 +1077,7 @@ console.log({
   infillBuildings: infillBuildings.length,
   treesPreserved: preservedTrees.length,
   treesAdded: newTrees.length,
-  geoKb: Math.round(fs.statSync(at('src/geo.json')).size / 1024),
+  geoKb: Math.round(fs.statSync(at(geoPath)).size / 1024),
   maxTileKb: Math.round(maxTileBytes / 1024),
   landcoverKb: Math.round(fs.statSync(at('public/textures/landcover.webp')).size / 1024),
   minimapKb: Math.round(fs.statSync(at('public/textures/minimap.webp')).size / 1024),

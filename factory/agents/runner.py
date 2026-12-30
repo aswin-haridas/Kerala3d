@@ -279,10 +279,13 @@ def sound_problems(report):
 
 def verify(role, changes, before):
     sound = role == 'sound-engineer'
-    if sound and 'src/engine.js' in changes:
+    if sound and 'src/drive/engine.js' in changes:
         marker = b'const RECORDED_RPM'
-        original = subprocess.check_output(['git', 'show', 'origin/main:src/engine.js'], cwd=repo)
-        if marker not in original or original.partition(marker)[:2] != changes['src/engine.js'].partition(marker)[:2]:
+        engine_path = 'src/drive/engine.js'
+        baseline = subprocess.run(['git', 'show', f'origin/main:{engine_path}'], cwd=repo, capture_output=True)
+        original = baseline.stdout if baseline.returncode == 0 else subprocess.check_output(
+            ['git', 'show', 'origin/main:src/engine.js'], cwd=repo)
+        if marker not in original or original.partition(marker)[:2] != changes['src/drive/engine.js'].partition(marker)[:2]:
             return ['Keep the engine simulation unchanged'], None
     work = fresh_copy('verify')
     for name, content in changes.items():
@@ -570,7 +573,7 @@ def demo():
     for stage, field, value in [('muted', 'rms', 0.02), ('driving', 'peak', 1.1), ('resumed', 'rms', 0), ('driving', 'invalid', 1)]:
         assert sound_problems({'audio': {**levels, stage: {**levels[stage], field: value}}})
     assert sound_problems({})
-    assert is_allowed('src/car.test.js', ['src/car*.js']) and not is_allowed('src/zones/car.js', ['src/car*.js'])
+    assert is_allowed('src/drive/car.test.js', ['src/drive/car*.js']) and not is_allowed('src/zones/car.js', ['src/drive/car*.js'])
     assert not is_allowed('package.json', roles['fixer']['paths']) and not is_allowed('.github/workflows/site.yml', roles['fixer']['paths'])
     place = {'place': 'Home', 'moved': 50, 'fps': 60, 'draws': 1000, 'triangles': 1000, 'scriptMs': 5}
     before = {'places': [place], 'errors': []}

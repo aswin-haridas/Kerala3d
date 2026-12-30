@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { UNREFLECTED_LAYER } from '../batch.js';
-import { flatten, mergePaint } from '../shapes.js';
+import { UNREFLECTED_LAYER } from '../render/batch.js';
+import { flatten, mergePaint } from '../geometry/shapes.js';
 import { moulded, splitFaces } from './bodywork.js';
 import { upgradeTraffic } from './trafficModels.js';
 

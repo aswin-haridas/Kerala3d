@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 const FOLDER = new URL('../../public/kerala/', import.meta.url);
-const INDEX = new URL('../../src/kerala.json', import.meta.url);
+const INDEX = new URL('../../src/world/kerala.json', import.meta.url);
 const AUDIT_VERSION = 1;
 const BUCKET = 200;
 const TIGHT = 12;

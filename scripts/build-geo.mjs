@@ -7,9 +7,9 @@ import { createCorridor, describeUse, LAND } from './corridor.mjs';
 import {
   densify, H, insidePolygon, joinLines, longest, METERS_PER_PX, midline, orientedBox, pxToWorld, round, segmentDistance, simplify, toWorld, W, worldToPx,
 } from './geometry.mjs';
-import { flyoverHeight } from '../src/elevation.js';
-import { insidePolygon as isInside, offsetLine } from '../src/polyline.js';
-import { SPECIES, tileCentre, TILE, tileKey, tileNeighbours } from '../src/tiles.js';
+import { flyoverHeight } from '../src/world/elevation.js';
+import { insidePolygon as isInside, offsetLine } from '../src/geometry/polyline.js';
+import { SPECIES, tileCentre, TILE, tileKey, tileNeighbours } from '../src/world/tiles.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const at = (p) => path.join(ROOT, p);
@@ -629,7 +629,7 @@ const geo = {
   solarFarms: SOLAR_FARMS.map(roundLine),
   largeFootprints: buildings.filter((b) => b.w * b.d > LANE_BLOCKING_AREA).map(({ x, z, w, d, r }) => ({ x, z, w, d, r })),
 };
-fs.writeFileSync(at('src/geo.json'), JSON.stringify(geo));
+fs.writeFileSync(at('src/world/geo.json'), JSON.stringify(geo));
 
 const contents = new Map([...tiles].map((key) => [key, { buildings: [], trees: [] }]));
 const PYLON_ROOM = 9;
@@ -658,5 +658,5 @@ contents.forEach((content, key) => fs.writeFileSync(at(`public/tiles/${key}.json
 console.log({
   tiles: tiles.size, playable: playable.size, crossings, roads: correctedRoads.length, extraLanes: lanes.length, homeBuildings: buildings.length,
   mapped: corridor.mapped, infill: corridor.buildings.length - corridor.mapped, trees: trees.length + corridor.trees.length,
-  coreKb: Math.round(fs.statSync(at('src/geo.json')).size / 1024),
+  coreKb: Math.round(fs.statSync(at('src/world/geo.json')).size / 1024),
 });

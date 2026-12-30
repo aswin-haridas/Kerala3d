@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { heightAt } from '../mapData.js';
-import { createBatch, localFrame } from '../batch.js';
-import { addMerged } from '../shapes.js';
-import { createSignTexture } from '../textures.js';
+import { heightAt } from '../world/mapData.js';
+import { createBatch, localFrame } from '../render/batch.js';
+import { addMerged } from '../geometry/shapes.js';
+import { createSignTexture } from '../render/textures.js';
 import { roadClearance } from './roads.js';
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);

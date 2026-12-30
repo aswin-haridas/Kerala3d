@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { geo, heightAt, HOME, inPocket } from '../mapData.js';
-import { localFrame } from '../batch.js';
-import { closestOnLine, frames, insidePolygon, resample } from '../polyline.js';
-import { createRandom, hash } from '../shapes.js';
-import { SPECIES, TILE, tileKey } from '../tiles.js';
+import { geo, heightAt, HOME, inPocket } from '../world/mapData.js';
+import { localFrame } from '../render/batch.js';
+import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
+import { createRandom, hash } from '../geometry/shapes.js';
+import { SPECIES, TILE, tileKey } from '../world/tiles.js';
 import { createTexture, normalMapFromCanvas } from './materials.js';
 import { lanesInTile, roadClearance } from './roads.js';
 
@@ -630,8 +630,15 @@ function bananaLeaves() {
 
 export const foliageWind = { value: 1 };
 
+const HIDE_EDGE_ON_CARDS = `
+  vec3 cardFacing = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  diffuseColor.a *= smoothstep(0.12, 0.42, abs(dot(cardFacing, normalize(vViewPosition))));
+  #include <alphatest_fragment>`;
+const MATTE_LEAVES = 'reflectedLight.directSpecular = reflectedLight.indirectSpecular = vec3(0.0);';
+
 function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], sss = 0.34 } = {}) {
   const [px, py, pz] = pivot;
+  const isCards = mode === 'height';
   const weightExpr = mode === 'radial'
     ? `length(position.xz - vec2(${px.toFixed(2)}, ${pz.toFixed(2)}))`
     : `clamp(position.y - ${py.toFixed(2)}, 0.0, 12.0)`;
@@ -663,8 +670,10 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
         #if ( NUM_DIR_LIGHTS > 0 )
           float backLit = pow(max(dot(geometryViewDir, -directionalLights[0].direction), 1e-4), 2.5);
           float underside = gl_FrontFacing ? 0.0 : 0.16;
-          reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * (vec3(1.15, 1.28, 0.42) * backLit * vLeafExposure * ${sss.toFixed(2)} + vec3(0.95, 1.08, 0.62) * underside);
-        #endif`);
+          reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * (vec3(1.1, 1.12, 0.4) * backLit * vLeafExposure * ${sss.toFixed(2)} + vec3(0.95, 1.08, 0.62) * underside);
+        #endif
+        ${isCards ? MATTE_LEAVES : ''}`);
+    if (isCards) shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', HIDE_EDGE_ON_CARDS);
   };
   material.customProgramCacheKey = () => `sway:${mode}:${amount}:${py}:${sss}`;
   return material;
@@ -697,7 +706,7 @@ export function createSpecies(uTime) {
     roughness: 0.94,
     vertexColors: true,
   }));
-  const canopy = swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), ...leaf }), 0.008, uTime, { mode: 'height', sss: 0.36 });
+  const canopy = swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), color: new THREE.Color(0.76, 0.72, 0.62), ...leaf }), 0.008, uTime, { mode: 'height', sss: 0.36 });
   const solid = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
 
   const farCanopy = mergeGeometries([
@@ -718,8 +727,10 @@ export function createSpecies(uTime) {
     ),
   ]);
 
-  const frond = swaying(new THREE.MeshStandardMaterial({ map: frondTexture(), ...leaf }), 0.016, uTime, { mode: 'radial', pivot: PALM_TOP, sss: 0.42 });
-  const paintedBark = groundedBarkMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }));
+  const frond = swaying(new THREE.MeshStandardMaterial({ map: frondTexture(), color: new THREE.Color(0.76, 0.72, 0.72), ...leaf }), 0.016, uTime, { mode: 'radial', pivot: PALM_TOP, sss: 0.42 });
+  const paintedBark = groundedBarkMaterial(new THREE.MeshStandardMaterial({
+    map: barkMap, color: new THREE.Color(5.6, 7.2, 9.8), normalMap: barkNormal, vertexColors: true, roughness: 0.92,
+  }));
   const banana = swaying(new THREE.MeshStandardMaterial({
     map: bananaTexture(), alphaTest: 0.42, vertexColors: true, roughness: 0.46, side: THREE.DoubleSide,
   }), 0.032, uTime, { mode: 'radial', pivot: [0, BANANA_TOP, 0], sss: 0.52 });
@@ -728,33 +739,33 @@ export function createSpecies(uTime) {
   [bark, canopy, solid, frond, paintedBark, banana, bananaStemMat].forEach((m) => { m.userData.shared = true; });
   return {
     tree: {
-      near: [[canopyGeometry(SHADE_LOBES, 11, { core: 0.38, top: 1.16 }), canopy, true], [treeTrunk(), bark, false]],
+      near: [[canopyGeometry(SHADE_LOBES, 11, { core: 0.26, top: 1.16 }), canopy, true], [treeTrunk(), bark, false]],
       far: [[farCanopy, solid, true]],
       tints: [0xa3b360, 0x869e50, 0xb2b964, 0x76904c, 0x9ea856, 0x698246, 0x8fa356],
-      farTint: 0.52,
+      farTint: 0.36,
       farSpread: [1, 1],
     },
     jackfruit: {
-      near: [[canopyGeometry(JACKFRUIT_LOBES, 10, { core: 0.36, top: 1.14, seed: 713 }), canopy, true], [jackfruitTrunk(), paintedBark, false]],
+      near: [[canopyGeometry(JACKFRUIT_LOBES, 10, { core: 0.25, top: 1.14, seed: 713 }), canopy, true], [jackfruitTrunk(), paintedBark, false]],
       far: [],
       tints: [0x658740, 0x5c7d39, 0x739148, 0x587634],
       farForm: 'tree',
-      farTint: 0.48,
+      farTint: 0.34,
       farSpread: [0.74, 1.08],
     },
     mango: {
-      near: [[canopyGeometry(MANGO_LOBES, 11, { flushChance: 0.16, core: 0.38, top: 1.16, seed: 503 }), canopy, true], [mangoTrunk(), paintedBark, false]],
+      near: [[canopyGeometry(MANGO_LOBES, 11, { flushChance: 0.16, core: 0.26, top: 1.16, seed: 503 }), canopy, true], [mangoTrunk(), paintedBark, false]],
       far: [],
       tints: [0x587a38, 0x68863e, 0x506f34, 0x7d8a42, 0x8e8344],
       farForm: 'tree',
-      farTint: 0.48,
+      farTint: 0.34,
       farSpread: [1.3, 0.74],
     },
     palm: {
       near: [[palmCrown(), frond, true], [palmTrunk(), paintedBark, false]],
       far: [[farPalm, solid, true]],
       tints: [0x9aba56, 0x89ab4d, 0xaec262, 0x92b052],
-      farTint: 0.52,
+      farTint: 0.36,
       farSpread: [1, 1],
     },
     shrub: {

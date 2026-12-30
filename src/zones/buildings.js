@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, HOME, inPocket } from '../mapData.js';
-import { createBatch, localFrame } from '../batch.js';
-import { createGrid } from '../grid.js';
-import { closestOnLine, frames, insidePolygon, resample } from '../polyline.js';
-import { addMerged, hash } from '../shapes.js';
-import { createSignTexture } from '../textures.js';
+import { geo, heightAt, HIGHWAY, HOME, inPocket } from '../world/mapData.js';
+import { createBatch, localFrame } from '../render/batch.js';
+import { createGrid } from '../geometry/grid.js';
+import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
+import { addMerged, hash } from '../geometry/shapes.js';
+import { createSignTexture } from '../render/textures.js';
 import { buildHeroHouse } from './heroHouse.js';
-import shopfronts from '../shopfronts.json' with { type: 'json' };
-import { dressShop } from '../shopfront.js';
-import { tileKey } from '../tiles.js';
+import shopfronts from '../world/shopfronts.json' with { type: 'json' };
+import { dressShop } from '../world/shopfront.js';
+import { tileKey } from '../world/tiles.js';
 import { lanesInTile, roadClearance } from './roads.js';
 
 const FLOOR = 3.1;
@@ -447,6 +447,32 @@ function createSigns(scene, { animatables, culler }) {
   };
 }
 
+const SIDE_BAY = 4.4;
+function addShopSides(put, shop, floors) {
+  const { width, depth, seed } = shop;
+  const bays = Math.max(1, Math.floor(depth / SIDE_BAY));
+  for (let floor = 0; floor < floors; floor++) {
+    const y = floor === 0 ? 2.1 : 4 + (floor - 1) * 3.4 + 1.7;
+    for (let i = 0; i < bays; i++) {
+      const offset = ((i + 0.5) / bays - 0.5) * depth;
+      ['left', 'right'].forEach((side, s) => {
+        if (hash(i + s * 7, seed + floor) > 0.25) addWindow(put, side, offset, y, 1.3, { width, depth, seed }, 0x8d8a80);
+      });
+    }
+  }
+  const backBays = Math.max(1, Math.floor(width / SIDE_BAY));
+  for (let i = 0; i < backBays * floors; i++) {
+    const floor = Math.floor(i / backBays);
+    const y = floor === 0 ? 2.1 : 4 + (floor - 1) * 3.4 + 1.7;
+    addWindow(put, 'back', (((i % backBays) + 0.5) / backBays - 0.5) * width, y, 1.3, { width, depth, seed }, 0x8d8a80);
+  }
+  const top = 4 + (floors - 1) * 3.4;
+  [-1, 1].forEach((side) => {
+    put('details', side * (width / 2 + 0.06), top / 2, -depth * 0.34, 0.11, top, 0.11, 0x8f8b82);
+    put('details', side * (width / 2 + 0.02), 0.5, 0, 0.06, 1, depth, 0x7d776c);
+  });
+}
+
 function addShop(shop, kit, sign) {
   const put = placer(kit.batches, shop);
   const at = localFrame(shop.x, shop.z, shop.yaw);
@@ -458,6 +484,7 @@ function addShop(shop, kit, sign) {
   const showroom = Boolean(shop.name) && width > 9;
   put('walls', 0, top / 2, 0, width, top, depth, paint);
   put('slabs', 0, 0.12, front + 1.3, width + 0.4, 0.24, 2.6, 0x9d978b);
+  addShopSides(put, shop, floors);
 
   const units = Math.max(1, Math.round(width / 3.6));
   const unit = width / units;
@@ -565,6 +592,10 @@ function addWarehouse(shed, kit) {
   const { width, depth, seed } = shed;
   put('walls', 0, 2.6, 0, width, 5.2, depth, 0xc9c3b4);
   put('steel', 0, 1.9, depth / 2 + 0.05, Math.min(4.5, width * 0.5), 3.8, 0.15, 0x5b6a75);
+  put('details', 0, 0.45, 0, width + 0.1, 0.9, depth + 0.1, 0x7d776c);
+  const bays = Math.max(2, Math.round(depth / 5));
+  for (let i = 0; i <= bays; i++) put('slabs', 0, 2.6, (i / bays - 0.5) * depth, width + 0.3, 5.2, 0.35, 0xb3ada0);
+  for (let i = 0; i < bays; i++) put('glass', 0, 4.1, ((i + 0.5) / bays - 0.5) * depth, width + 0.08, 0.8, 2.4, 0x2a3438);
   kit.roofs.sheet.push(pitchedRoof(shed, width + 1.2, depth + 1.2, 5.1, Math.min(width, depth) * 0.15, false, pick([0xa24b3c, 0x9aa3a6, 0x4f7fae], seed)));
 }
 
@@ -790,7 +821,7 @@ function outlineOf(building) {
 const DISTANT_ROOFS = { tile: 0x9c5540, sheet: 0x7f8f9c, flat: 0xa9a598 };
 
 export function buildDistantBuildings(scene, { culler, materials }, mapped) {
-  const walls = createBatch(unitBox, materials.paint, { far: 1300 });
+  const walls = createBatch(unitBox, materials.facade, { far: 1300 });
   const roofs = createBatch(unitBox, materials.paint, { far: 1300 });
   selectBuildings(mapped).forEach((building) => {
     const { x, z, yaw, width, depth, roof, base, foundation } = building;

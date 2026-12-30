@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { geo, heightAt } from '../mapData.js';
-import { localFrame } from '../batch.js';
-import { frames } from '../polyline.js';
+import { geo, heightAt } from '../world/mapData.js';
+import { localFrame } from '../render/batch.js';
+import { frames } from '../geometry/polyline.js';
 
 const HEIGHT = 30;
 const ARMS = [[20, 4.6], [24, 4], [28, 3.4]];

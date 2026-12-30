@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { flatten } from '../shapes.js';
+import { flatten } from '../geometry/shapes.js';
 
 function buildMetroTrain() {
   const train = new THREE.Group();

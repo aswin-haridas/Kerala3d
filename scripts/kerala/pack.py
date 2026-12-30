@@ -131,7 +131,7 @@ def pack(digest, cache):
             old.unlink()
     info = dict(sourceSHA256=digest, cellSize=SIZE, counts=dict(counts), cells=len(cells),
                 groups=keys, starts={k: poses[k][1] for k in CENTRES})
-    pathlib.Path('src/kerala.json').write_text(json.dumps(info, indent=2)+'\n')
+    pathlib.Path('src/world/kerala.json').write_text(json.dumps(info, indent=2)+'\n')
     print(counts, len(cells), 'cells in', len(keys), 'packs')
 
 

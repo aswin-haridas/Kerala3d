@@ -24,13 +24,27 @@ For anything large, such as a new area, open an issue first.
 | Path | What it does |
 |---|---|
 | `src/main.js` | Game loop, camera, controls, map |
-| `src/car.js`, `src/engine.js` | Car physics and engine sound |
+| `src/drive/car.js`, `src/drive/engine.js` | Car physics and engine sound |
+| `src/navigation/` | Full map, minimap, waypoint routing worker and Wasm |
+| `src/ui/` | Loading screen, HUD and garage styles |
+| `src/render/`, `src/environment/` | Rendering, camera transitions, lighting and weather |
+| `src/geometry/`, `src/assets/` | Spatial utilities and asset decoding |
 | `src/sound/` | Birds, insects, traffic and trains, all synthesised |
 | `src/zones/` | Buildings, roads, metro, trains, plants, traffic |
-| `src/terrain.js` | Hills, valleys and the level ground under stations and the metro yard |
-| `src/streaming.js`, `public/tiles/` | Loads the map in 260 m squares |
-| `src/kerala.js`, `public/kerala/` | Loads the rest of Kerala in 1,040 m squares |
-| `scripts/` | Turns OpenStreetMap data into the game's map |
+| `src/world/terrain.js` | Hills, valleys and the level ground under stations and the metro yard |
+| `src/world/streaming.js`, `public/tiles/` | Loads the map in 260 m squares |
+| `src/world/kerala.js`, `public/kerala/` | Loads the rest of Kerala in 1,040 m squares |
+| `scripts/` | Entry points and helpers for generating world and vehicle assets |
+| `scripts/validation/` | Read-only checks for the packaged Ambattukavu and Thrikkakara map data |
+| `scripts/kerala/` | Statewide pack generation, audit and validation |
+| `assembly/navigation.ts` | Source for the compiled routing solver |
+| `public/` | Runtime assets served at stable URLs |
+| `references/` | Survey inputs and source assets used by generators |
+| `factory/` | Separate automation, benchmarks and service definitions |
+
+The browser starts at `index.html` and loads `src/main.js` through Vite. Three.js is the runtime dependency. The routing worker and its built Wasm live together in `src/navigation/`. The [web engine notes](docs/web-engines.md) show how to compile the solver when its source changes.
+
+Run `node --test scripts/validation/*.test.mjs` for the local map checks or `node scripts/kerala/check.mjs` for statewide packs. Both read the existing data. The generator scripts write map and asset outputs, so run them only when intentionally rebuilding those outputs. CI builds the site into `dist/` for Cloudflare deployment through Wrangler. Factory services use their own working directory and are separate from the site build.
 
 Distances are in metres. North is negative Z.
 

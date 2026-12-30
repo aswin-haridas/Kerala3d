@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createCorridor, describeUse, LAND } from './corridor.mjs';
 import { densify, round, simplify, toWorld } from './geometry.mjs';
-import { createGrid } from '../src/grid.js';
-import { closestOnSegment } from '../src/polyline.js';
-import { TILE, tileKey, tileNeighbours } from '../src/tiles.js';
+import { createGrid } from '../src/geometry/grid.js';
+import { closestOnSegment } from '../src/geometry/polyline.js';
+import { TILE, tileKey, tileNeighbours } from '../src/world/tiles.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const base = process.argv[2] && path.resolve(process.argv[2]);
@@ -18,7 +18,8 @@ const fromBase = (file) => path.join(base, file);
 const read = (file) => JSON.parse(fs.readFileSync(file));
 const write = (file, content) => fs.writeFileSync(at(file), JSON.stringify(content));
 
-const geo = read(fromBase('src/geo.json'));
+const baseGeo = fromBase('src/world/geo.json');
+const geo = read(fs.existsSync(baseGeo) ? baseGeo : fromBase('src/geo.json'));
 if (geo.medianOpenings) throw new Error('The base checkout already includes the BMC extension.');
 const { route, spine, turnLinks, elements } = read(at('references/osm-bmc.json'));
 const region = read(at('references/osm-ombrulla.json'));
@@ -139,6 +140,6 @@ corridor.trees.forEach((tree) => contents.get(tileKey(tree[0], tree[1]))?.trees.
 corridor.writeImages(run, at, geo.roads, (p) => inOriginal(p) ? originalMapAt(p) : undefined);
 run('magick', [at('public/textures/minimap.webp'), '-resize', '1000x1000', '-quality', '86', at('public/textures/minimap-small.webp')]);
 geo.bounds = corridor.bounds;
-write('src/geo.json', geo);
+write('src/world/geo.json', geo);
 contents.forEach((content, key) => write(`public/tiles/${key}.json`, content));
 console.log({ tiles: tiles.size, roadsAdded: extension.length, mappedBuildingsAdded: corridor.mapped });

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { terrain, BOUNDS } from '../mapData.js';
-import { createRandom } from '../shapes.js';
-import { CELL } from '../terrain.js';
+import { terrain, BOUNDS } from '../world/mapData.js';
+import { createRandom } from '../geometry/shapes.js';
+import { CELL } from '../world/terrain.js';
 
 export const NOISE = `
   float worldHash(vec2 p) {
@@ -172,10 +172,15 @@ const FLAT = 'float relief = 0.0;';
 export const roadWetness = { value: 0 };
 const WET_SURFACE = `
   float puddle = smoothstep(0.5, 0.66, worldNoise(vWorld.xz * 0.24 + 31.0) * 0.72 + worldNoise(vWorld.xz * 1.4) * 0.28);
-  float gloss = mix(0.45, 0.95, puddle) * uRoadWetness;
-  normal = normalize(mix(normal, nonPerturbedNormal, gloss));
-  roughnessFactor = mix(roughnessFactor, mix(0.42, 0.1, puddle), uRoadWetness);
-  diffuseColor.rgb *= 1.0 - gloss * 0.45;
+  float gloss = mix(0.5, 0.97, puddle) * uRoadWetness;
+  normal = normalize(mix(normal, nonPerturbedNormal, gloss * mix(0.7, 1.0, puddle)));
+  roughnessFactor = mix(roughnessFactor, mix(0.4, 0.08, puddle), uRoadWetness);
+  diffuseColor.rgb *= 1.0 - gloss * 0.62;
+`;
+const SOAKED = `
+  float faceUp = smoothstep(0.3, 0.8, normalize(vFacing).y);
+  diffuseColor.rgb *= 1.0 - uRoadWetness * mix(0.2, 0.42, faceUp);
+  roughnessFactor = mix(roughnessFactor, 0.62, uRoadWetness * 0.7);
 `;
 const WET_ALPHA = 'gl_FragColor.a = 1.0 - gloss;';
 
@@ -183,7 +188,7 @@ export function shadeByWorld(material, colorCode, { uniforms = {}, declarations 
   const allUniforms = {
     ...uniforms,
     ...(photo ? photoUniforms(photo) : {}),
-    ...(wettable ? { uRoadWetness: roadWetness } : {}),
+    uRoadWetness: roadWetness,
   };
   const photoRelief = photo && useNormal ? `
     vec3 pAcross = dFdx(-vViewPosition);
@@ -206,14 +211,14 @@ export function shadeByWorld(material, colorCode, { uniforms = {}, declarations 
         vSpan = uv;
         vWorld = (modelMatrix * worldSpot).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vFacing;\nvarying vec2 vSpan;\n${NOISE}\n${RELIEF_NORMAL}\n${photo ? PHOTO_LOOKUP : ''}\n${wettable ? 'uniform float uRoadWetness;' : ''}\n${declarations}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vFacing;\nvarying vec2 vSpan;\n${NOISE}\n${RELIEF_NORMAL}\n${photo ? PHOTO_LOOKUP : ''}\nuniform float uRoadWetness;\n${declarations}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${colorCode}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${relief}
         float reliefFade = 1.0 - smoothstep(14.0, 50.0, length(vViewPosition));
         normal = reliefNormal(normal, -vViewPosition, relief * reliefFade);
         ${photoRelief}
-        ${wettable ? WET_SURFACE : ''}`)
+        ${wettable ? WET_SURFACE : SOAKED}`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${wettable ? WET_ALPHA : ''}`);
   };
   material.customProgramCacheKey = () => colorCode + relief + photoRelief + wettable;
@@ -245,6 +250,7 @@ const weathering = (amount, soilHeight, metres) => `
   float hairline = smoothstep(0.018, 0.0, abs(worldNoise(skin * 0.9 + grain * 0.08) - 0.5)) * smoothstep(0.62, 0.7, blotches);
   float damp = smoothstep(${soilHeight.toFixed(1)}, 0.0, vWorld.y - landAt(vWorld.xz) + blotches * 0.5);
   float grime = clamp(smoothstep(0.52, 0.95, streaks * 0.6 + blotches * 0.5) + damp * 0.7, 0.0, 1.0) * ${amount.toFixed(2)};
+  diffuseColor.rgb *= 0.86;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.36, 0.37, 0.30), grime);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.285, 0.26), peel * 0.2);
   diffuseColor.rgb *= photoAt(skin / ${metres.toFixed(1)}) * (1.0 - hairline * 0.15);
@@ -338,15 +344,24 @@ export function createMaterials() {
   const weatheredPlaster = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.92 }), weathering(0.55, 0.9, 2), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster' });
   const oldWall = shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.96 }), weathering(0.6, 1.1, 3), { ...ON_WALLS, relief: ROUGHCAST, photo: 'stained' });
   const concrete = shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.94 }), weathering(0.6, 0.6, 2.6), { ...ON_WALLS, relief: ROUGHCAST, photo: 'plaster', bump: 1.4 });
-  const worn = `
+  const worn = (across) => `
+    float across = ${across};
     float patches = worldNoise(vWorld.xz * 0.35);
     float fine = worldNoise(vWorld.xz * 2.3);
-    float crack = smoothstep(0.035, 0.0, abs(worldNoise(vWorld.xz * 0.8 + fine * 0.5) - 0.5)) * step(0.55, patches);
-    diffuseColor.rgb *= 0.86 + patches * 0.26 + fine * 0.06;
-    float repair = smoothstep(0.66, 0.69, worldNoise(vWorld.xz * vec2(0.16, 0.21) + 60.0) + fine * 0.05);
-    diffuseColor.rgb *= vec3(1.04, 1.0, 0.95) * mix(1.0, 0.68, repair);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.095, 0.085), crack * 0.8 * (1.0 - repair));
+    float jagged = worldNoise(vWorld.xz * 11.0) - 0.5;
+    float crack = smoothstep(0.62, 0.78, patches) * (1.0 - smoothstep(10.0, 32.0, length(vViewPosition)));
+    if (crack > 0.0) crack *= smoothstep(0.012, 0.0, abs(worldNoise(vWorld.xz * 1.9 + jagged * 0.35 + fine * 0.6) - 0.5));
+    diffuseColor.rgb *= 0.86 + patches * 0.24 + fine * 0.06;
+    float repair = smoothstep(0.78, 0.8, worldNoise(vWorld.xz * vec2(0.16, 0.21) + 60.0) + fine * 0.04);
+    diffuseColor.rgb *= vec3(1.02, 1.0, 0.97) * mix(1.0, 0.78, repair);
+    float lane = abs(fract(across * 2.0) - 0.5);
+    float wheels = 1.0 - smoothstep(0.02, 0.13, abs(lane - 0.24) + (fine - 0.5) * 0.05);
+    float oil = 1.0 - smoothstep(0.0, 0.1, lane + (fine - 0.5) * 0.06);
+    diffuseColor.rgb *= 1.0 - (wheels * 0.13 + oil * 0.2) * step(0.0, across);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.066, 0.06), crack * 0.55 * (1.0 - repair));
     diffuseColor.rgb *= photoAt(vWorld.xz / 4.0);
+    float dust = smoothstep(0.88, 1.06, abs(across - 0.5) * 2.0 + (fine - 0.5) * 0.12 + jagged * 0.1) * step(0.0, across);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.21, 0.155, 0.1) * (0.75 + fine * 0.5), dust * 0.8);
   `;
   const aggregate = `
     float relief = patches * 0.01 + (photoHeight - 0.5) * 0.014 - crack * (1.0 - repair) * 0.006 + repair * 0.006;
@@ -360,11 +375,32 @@ export function createMaterials() {
     vec3 soilTint = soilAt(vWorld.xz) * (0.8 + drift * 0.6);
     diffuseColor = vec4(mix(vec3(0.05), soilTint, step(0.02, dust)), max(dust * 0.92, tracks));
   `;
+  const ragged = `
+    float fray = abs(vSpan.x - 0.5) * 2.0 + (worldNoise(vWorld.xz * 0.9) - 0.5) * 0.1
+      + (worldNoise(vWorld.xz * 6.0) - 0.5) * 0.08 + (worldHash(floor(vWorld.xz * 45.0)) - 0.5) * 0.14;
+    if (fray > 0.95) discard;
+    diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);
+  `;
+  const paintedWindows = `
+    vec3 facing = normalize(vFacing);
+    float along = dot(vWorld.xz, normalize(vec2(-facing.z, facing.x) + 1e-5));
+    float rise = vWorld.y - landAt(vWorld.xz);
+    vec2 cell = vec2(along / 3.2, rise / 3.2);
+    vec2 inside = abs(fract(cell) - vec2(0.5, 0.55));
+    float soft = clamp(fwidth(along) * 0.4, 0.01, 0.3);
+    float opening = (1.0 - smoothstep(0.24 - soft, 0.24 + soft, inside.x)) * (1.0 - smoothstep(0.2 - soft, 0.2 + soft, inside.y))
+      * (1.0 - smoothstep(0.3, 0.7, abs(facing.y))) * step(0.22, worldHash(floor(cell)));
+    float stain = worldNoise(vec2(along * 1.4, vWorld.y * 0.2));
+    float damp = 1.0 - smoothstep(0.0, 1.2, rise);
+    diffuseColor.rgb *= (0.68 + stain * 0.22) * (1.0 - damp * 0.45);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.065, 0.075) * (0.7 + worldHash(floor(cell) + 9.0)), opening);
+  `;
   const faded = 'diffuseColor.rgb *= mix(0.32, 1.0, smoothstep(0.3, 0.52, worldNoise(vWorld.xz * 3.1) * 0.55 + worldNoise(vWorld.xz * 17.0) * 0.45));';
   const layered = (step) => ({ polygonOffset: true, polygonOffsetFactor: -step, polygonOffsetUnits: -step * 4 });
   const [sheet, pavers] = [sheetTexture(), paverTexture()];
   const [sheetNormal, paverNormal] = [normalMapFromCanvas(sheet.image, 4.0), normalMapFromCanvas(pavers.image, 5.0)];
   const materials = {
+    facade: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.85 }), paintedWindows, ON_WALLS),
     plaster: weatheredPlaster,
     oldWall,
     concrete,
@@ -391,8 +427,8 @@ export function createMaterials() {
       metalness: 0.25,
       side: THREE.DoubleSide,
     }),
-    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
-    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('-1.0'), { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn('-1.0'), { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
     paver: shadeByWorld(new THREE.MeshStandardMaterial({
       map: pavers,
       normalMap: paverNormal,
@@ -402,6 +438,8 @@ export function createMaterials() {
       roughness: 0.92,
       ...layered(2),
     }), `diffuseColor.rgb *= 0.8 + worldNoise(vWorld.xz * 0.5) * 0.35;`),
+    lane: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('vSpan.x'), { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    shoulder: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), ragged, { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
     dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
     verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { declarations: SOIL, photo: 'laterite', useNormal: false }),
     gravel: shadeByWorld(new THREE.MeshStandardMaterial({

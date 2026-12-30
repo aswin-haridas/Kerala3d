@@ -1,5 +1,5 @@
 import { densify, insidePolygon, orientedBox, round, segmentDistance, toWorld } from './geometry.mjs';
-import { TILE, tileCentre, tileKey } from '../src/tiles.js';
+import { TILE, tileCentre, tileKey } from '../src/world/tiles.js';
 import { PLANTING, speciesFor } from './planting.mjs';
 
 const CELL = 1.3;

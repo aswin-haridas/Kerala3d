@@ -1,4 +1,4 @@
-import { closestOnLine } from '../polyline.js';
+import { closestOnLine } from '../geometry/polyline.js';
 import { chain, filter } from './audio.js';
 import { createNatureSound } from './nature.js';
 import { createTrafficSound } from './traffic.js';

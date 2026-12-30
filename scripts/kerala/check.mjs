@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import index from '../../src/kerala.json' with { type: 'json' };
+import index from '../../src/world/kerala.json' with { type: 'json' };
 
 let cells = 0,
   footprints = 0,

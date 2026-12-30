@@ -7,7 +7,7 @@ for f in sorted(Path('logs').glob('*.csv'))[-2:]:
             if r.get('boot'): groups[r['phase']].append(r)
 for phase,rows in groups.items():
     print(phase,len(rows),'samples',[(k,round(max(float(r[k]) for r in rows),2)) for k in ('watts','gpu_c','used_gib','model_gib','ctx')], 'boots',len(set(r['boot'] for r in rows)))
-for name,file in (('tiles','map/src/shopfronts.json'),('areas','map/public/kerala/styles.json')):
+for name,file in (('tiles','map/src/world/shopfronts.json'),('areas','map/public/kerala/styles.json')):
     if Path(file).exists(): print('Finished',name,len(json.load(open(file))))
 agents=Path('agents')
 history=[]

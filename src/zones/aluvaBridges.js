@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { heightAt, HIGHWAY } from '../mapData.js';
-import { createBatch, localFrame } from '../batch.js';
-import { closestOnLine } from '../polyline.js';
-import { addMerged } from '../shapes.js';
-import { createSignTexture } from '../textures.js';
+import { heightAt, HIGHWAY } from '../world/mapData.js';
+import { createBatch, localFrame } from '../render/batch.js';
+import { closestOnLine } from '../geometry/polyline.js';
+import { addMerged } from '../geometry/shapes.js';
+import { createSignTexture } from '../render/textures.js';
 import { createTexture } from './materials.js';
 
 const HIGHWAY_CLEAR = HIGHWAY.halfWidth + 1.0;

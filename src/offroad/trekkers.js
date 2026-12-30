@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { follow } from '../roadPaths.js';
+import { follow } from '../world/roadPaths.js';
 import { vehicleCopy } from '../zones/trafficModels.js';
 import { height, heightsReady } from './mountains.js';
 import { inCamp, onTracks } from './region.js';

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { geo, heightAt } from '../mapData.js';
-import { createBatch, localFrame } from '../batch.js';
-import { closestOnLine } from '../polyline.js';
-import { addMerged } from '../shapes.js';
-import { createSignTexture } from '../textures.js';
+import { geo, heightAt } from '../world/mapData.js';
+import { createBatch, localFrame } from '../render/batch.js';
+import { closestOnLine } from '../geometry/polyline.js';
+import { addMerged } from '../geometry/shapes.js';
+import { createSignTexture } from '../render/textures.js';
 import { buildAdvaitaAshram, buildMahadevaTemple, buildManappuramFootbridge, buildManappuramProps } from './aluvaTemple.js';
 import { buildAluvaRailwayBridge, buildMangalapuzhaBridge, buildMarthandaVarmaTwinBridges, buildRiverJetty } from './aluvaBridges.js';
 import { buildPumpJunction } from './pumpJunction.js';

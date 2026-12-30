@@ -5,8 +5,8 @@ root=Path(__file__).resolve().parent
 os.chdir(root)
 model='kerala-coder:latest'
 tasks={
- 'tiles':('src/tiles.js','Extend tileNeighbours(key, radius=1) to return every key in a square of integer radius >=0, excluding the center. Preserve x-outer, z-inner ascending order, default output and negative coordinates. Radius zero returns [].'),
- 'light':('src/daylight.js','Make daylight(weather) handle any finite hour, wrapping modulo 24 before interpolation. Hours 24 and 0 must give identical results. Preserve normal behavior and never mutate the input.'),
+ 'tiles':('src/world/tiles.js','Extend tileNeighbours(key, radius=1) to return every key in a square of integer radius >=0, excluding the center. Preserve x-outer, z-inner ascending order, default output and negative coordinates. Radius zero returns [].'),
+ 'light':('src/environment/daylight.js','Make daylight(weather) handle any finite hour, wrapping modulo 24 before interpolation. Hours 24 and 0 must give identical results. Preserve normal behavior and never mutate the input.'),
  'audio':('src/sound/traffic.js','Protect dopplerRate against extreme vehicle velocities. Floor its denominator at 1 before division, clamp the returned playback rate to [0.5,2], and preserve existing normal-speed results.')}
 def log(*args):print(datetime.datetime.now().isoformat(timespec='seconds'),*args,flush=True)
 def measure():
@@ -51,6 +51,8 @@ def run(task,mode,rep):
     if work.exists():shutil.rmtree(work)
     shutil.copytree('base',work)
     path,description=tasks[task]
+    if not (work/path).is_file():
+        path='src/'+Path(path).name
     prompt=f'Kerala3D task. Modify only {path} using file tools. {description} Make the smallest patch, keep all other code intact. Do not add tests or run commands. External tests follow. End with one short sentence.'
     for _ in range(30):
         if measure()[2]<=57: break

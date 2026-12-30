@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parent
 work = root / 'map'
 MODEL = 'muse-glimmer-1.5:latest'
 AUTHOR = ['-c', 'user.name=Spark', '-c', 'user.email=spark@localhost']
-SHOPFRONTS = 'src/shopfronts.json'
+SHOPFRONTS = 'src/world/shopfronts.json'
 AREAS = 'public/kerala/styles.json'
 FIXES = 'public/kerala/fixes.json'
 AUDIT = 'scripts/kerala/audit.mjs'

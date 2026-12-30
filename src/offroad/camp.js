@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { holdStill } from '../batch.js';
+import { holdStill } from '../render/batch.js';
 import { vehicleCopy } from '../zones/trafficModels.js';
 import { height, heightsReady } from './mountains.js';
 import { CAMP, MOUNTAIN_STARTS } from './region.js';

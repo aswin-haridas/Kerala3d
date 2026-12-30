@@ -125,7 +125,7 @@ def status():
         'paused': read_text('paused') if (root / 'paused').exists() else None,
         'reading': latest_reading(),
         'history': history(int(time.time() // 60)),
-        'streetscapes': len(read_json('map/src/shopfronts.json', {})),
+        'streetscapes': len(read_json('map/src/world/shopfronts.json', {})),
         'areas': len(read_json('map/public/kerala/styles.json', {})),
         'bugs': [bug for bug in read_json('agents/bugs.json', []) if bug['status'] != 'gone'],
         'commits': commits(),

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, inUTurn, isMedianOpening, landmark, METRO_LINE } from '../mapData.js';
-import { createBatch, localFrame } from '../batch.js';
-import { branchPath } from '../branch.js';
-import { pierFeet } from '../piers.js';
-import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../polyline.js';
-import { addMerged, addSpread, beam, drape, drapeArea, flatten, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
-import { createSignTexture } from '../textures.js';
+import { geo, heightAt, HIGHWAY, inUTurn, isMedianOpening, landmark, METRO_LINE } from '../world/mapData.js';
+import { createBatch, localFrame } from '../render/batch.js';
+import { branchPath } from '../world/branch.js';
+import { pierFeet } from '../world/piers.js';
+import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../geometry/polyline.js';
+import { addMerged, addSpread, beam, drape, drapeArea, flatten, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../geometry/shapes.js';
+import { createSignTexture } from '../render/textures.js';
 import { createTexture } from './materials.js';
 import { roadClearance } from './roads.js';
 import { createMetroTrain, createRailTrain, placeTrain } from './trains.js';
@@ -46,22 +46,20 @@ const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
 const railProfile = (offset, top) => [beam(0.09, top - 0.16, top, offset - 0.72), beam(0.09, top - 0.16, top, offset + 0.72)];
 
 function pierBandTexture() {
-  return createTexture(512, 128, (ctx) => {
-    ctx.fillStyle = '#18a3a0';
-    ctx.fillRect(0, 0, 512, 128);
-    [['#f0c330', 0], ['#22508f', 40]].forEach(([color, drop]) => {
-      ctx.fillStyle = color;
-      for (let x = 0; x < 512; x += 64) {
-        ctx.beginPath();
-        ctx.moveTo(x, 20 + drop);
-        ctx.lineTo(x + 32, 56 + drop);
-        ctx.lineTo(x + 64, 20 + drop);
-        ctx.lineTo(x + 64, 44 + drop);
-        ctx.lineTo(x + 32, 80 + drop);
-        ctx.lineTo(x, 44 + drop);
-        ctx.fill();
-      }
+  return createTexture(512, 512, (ctx, random) => {
+    ctx.fillStyle = '#4f9d9b';
+    [0, 256].forEach((x) => {
+      ctx.beginPath();
+      ctx.moveTo(x + 24, 512);
+      ctx.lineTo(x + 128, 6);
+      ctx.lineTo(x + 232, 512);
+      ctx.fill();
     });
+    ctx.globalCompositeOperation = 'source-atop';
+    for (let i = 0; i < 260; i++) {
+      ctx.fillStyle = `rgba(60,58,50,${0.05 + random() * 0.12})`;
+      ctx.fillRect(random() * 512, random() * 512, 2 + random() * 7, 30 + random() * 160);
+    }
   });
 }
 
@@ -74,7 +72,7 @@ function buildPiers(scene, { colliders, culler, materials }) {
   const round = new THREE.CylinderGeometry(1, 1, 1, 12);
   const columns = createBatch(round, materials.concrete, { castShadow: true });
   const plinths = createBatch(round, materials.oldWall, { far: 500 });
-  const bands = createBatch(round, new THREE.MeshStandardMaterial({ map: pierBandTexture(), roughness: 0.8 }), { far: 500 });
+  const bands = createBatch(round, new THREE.MeshStandardMaterial({ map: pierBandTexture(), alphaTest: 0.5, roughness: 0.85 }), { far: 500 });
   const caps = createBatch(capGeometry(), materials.concrete, { castShadow: true });
   frames(resample(METRO_LINE, PIER_SPACING)).forEach(({ x, z, y, yaw }) => {
     if (isMedianOpening(x, z, 1.2)) return;
@@ -84,8 +82,8 @@ function buildPiers(scene, { colliders, culler, materials }) {
     if (inWater(x, z) || inUTurn(x, z, 4)) return;
     if (geo.railTracks.some((track) => closestOnLine(x, z, track).distance < 5) || (!inMedian && roadClearance(x, z) < 1.3)) return;
     columns.add(x, (base + y + 7.9) / 2, z, 0.95, y + 7.9 - base, 0.95, yaw, 0xffffff);
-    plinths.add(x, base + 0.75, z, 1.12, 1.1, 1.12, yaw, 0xd6ae35);
-    bands.add(x, base + 2.35, z, 0.97, 1.7, 0.97, yaw, 0xffffff);
+    plinths.add(x, base + 0.75, z, 1.12, 1.1, 1.12, yaw, 0xb4b0a4);
+    bands.add(x, base + 3.8, z, 0.965, 5, 0.965, yaw, 0xffffff);
     caps.add(x, y + 7.85, z, 1, 1, 1, yaw, 0xffffff);
     colliders.add({ x, z, hw: 1, hd: 1 });
   });
@@ -200,6 +198,9 @@ function buildStation(scene, { animatables, colliders, culler, materials }, stat
     put(glass, across + side * 5.03, 5.4, along, 0.1, 7, 14, 0x6f9bb4);
     put(glass, across - side * 5.03, 2.1, along, 0.1, 3.2, 8, 0x32485a);
     put(painted, across, 10.6, along, 10.3, 0.8, 20.3, 0x2a6f9e);
+    for (let y = 1.6; y < 10; y += 1.6) put(painted, across, y, along, 10.03, 0.04, 20.03, 0x8b9293);
+    for (let step = -7.5; step <= 7.5; step += 2.5) put(painted, across, 5.5, along + step, 10.03, 11, 0.04, 0x8b9293);
+    for (let step = -2.5; step <= 2.5; step += 2.5) put(painted, across + step, 5.5, along, 0.04, 11, 20.03, 0x8b9293);
     put(painted, side * (HIGHWAY.halfWidth + 3), concourseFloor + 1.8, along, 9, 3.4, 5, 0xc9ced2);
     const [px, pz] = at(across, along);
     colliders.add({ x: px, z: pz, hw: 5, hd: 10, r: yaw });
@@ -213,7 +214,7 @@ function buildStation(scene, { animatables, colliders, culler, materials }, stat
   roof.rotation.y = yaw;
   roof.castShadow = true;
   scene.add(roof);
-  [-1, 1].forEach((end) => addStationSign(scene, animatables, station, at(0, end * (length * 0.36 + 0.2)), yaw + (end > 0 ? 0 : Math.PI), concourseFloor + 2.4, 15));
+  [-1, 1].forEach((end) => addStationSign(scene, animatables, station, at(0, end * (length / 2 + 0.3)), yaw + (end > 0 ? 0 : Math.PI), concourseFloor + 2.4, 15));
 }
 
 const stationSignMats = new Map();
