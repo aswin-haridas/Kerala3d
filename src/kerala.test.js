@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createTileStream } from './streaming.js';
-import { buildCell, packKey, starts, inOriginal } from './kerala.js';
+import { buildCell, nearestRoad, packKey, starts, inOriginal } from './kerala.js';
 
 test('negative cell coordinates use floor division', () => {
   assert.equal(packKey(-1, -5), '-1_-2');
@@ -22,6 +22,15 @@ test('each district and mountain start has drivable road geometry and finite mes
     assert.ok(array.every((n) => Math.abs(n) < 5000), name + ' keeps vertices near the cell origin');
     mesh.geometry.dispose();
   }
+});
+
+test('fast travel lands on the nearest road, facing along it, and ignores buildings', () => {
+  const road = [45, 900000, 0, 901000, 0];
+  const building = [-50, [900400, 200, 900600, 200, 900600, 400]];
+  const hit = nearestRoad([building, [45, 900000, 5000, 901000, 5000], road], 90050, 30);
+  assert.deepEqual([hit.x, hit.z, hit.distance], [90050, 0, 30]);
+  assert.ok(Math.abs(hit.yaw - Math.PI / 2) < 1e-9);
+  assert.equal(nearestRoad([building], 90050, 30).distance, Infinity);
 });
 
 test('building wall colliders follow the footprint and leave courtyards open', () => {

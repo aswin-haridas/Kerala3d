@@ -1,4 +1,4 @@
-import { starts, inOriginal, locationLabel } from './kerala.js';
+import { starts, findRoad, inOriginal, locationLabel } from './kerala.js';
 import { createWaypoint } from './waypoint.js';
 import { drawMapBase } from './minimap.js';
 import { clampToKerala, createFullMap } from './fullMap.js';
@@ -1044,7 +1044,7 @@ function frameGarageCamera() {
 }
 
 function syncPauseUI() {
-  const loc = (inOriginal(state.x, state.z) ? neighbourhoodAt : locationLabel)(state.x, state.z);
+  const loc = placeName(state.x, state.z);
   pauseLocationEl.textContent = loc;
   if (nfsStatLocEl) nfsStatLocEl.textContent = loc;
   if (nfsStatTimeEl) nfsStatTimeEl.textContent = TIMES[timeIdx].name;
@@ -1230,6 +1230,8 @@ function toggleMapView(forceState) {
   }
 }
 
+const placeName = (x, z) => (inOriginal(x, z) ? neighbourhoodAt : locationLabel)(x, z);
+
 function nearestDrivePoint(x, z) {
   const hw = closestOnLine(x, z, HIGHWAY.centre);
   let best = { x: hw.x, z: hw.z, yaw: hw.yaw, distance: hw.distance, onHighway: true };
@@ -1275,6 +1277,10 @@ function jumpToLocation(id) {
       target = { x: px, z: pz, heading, label: place.name };
     }
   }
+  arriveAt(target);
+}
+
+function arriveAt(target) {
   if (state.mapView) toggleMapView(false);
   mountainDrive.leave();
   putCar(target.x, target.z, target.heading);
@@ -1285,6 +1291,35 @@ function jumpToLocation(id) {
   poseCar(false, 0.016);
   placeCarCamera(CAMERA_SETTLE_SECONDS);
   showToast(`Jumped to ${target.label}`);
+}
+
+const FAST_TRAVEL_REACH = 1000;
+async function fastTravel(place) {
+  if (place.id) {
+    jumpToLocation(place.id);
+    return true;
+  }
+  const local = nearestDrivePoint(place.x, place.z);
+  let road = inOriginal(local.x, local.z) ? local : { distance: Infinity };
+  if (!inOriginal(place.x, place.z)) {
+    try {
+      const far = await findRoad(place.x, place.z);
+      if (far.distance < road.distance) road = far;
+    } catch (error) {
+      console.error(error);
+      showToast('Could not load the roads there. Try again.');
+      return false;
+    }
+  }
+  if (road.distance > FAST_TRAVEL_REACH) {
+    showToast('No road near there. Zoom in and click closer to one.');
+    return false;
+  }
+  const shift = road.onHighway ? HIGHWAY.carriagewayOffset : 0;
+  const x = road.x + Math.cos(road.yaw) * shift;
+  const z = road.z - Math.sin(road.yaw) * shift;
+  arriveAt({ x, z, heading: road.yaw, label: placeName(x, z) });
+  return true;
 }
 
 function applyDriverView() {
@@ -1713,7 +1748,7 @@ function drawMinimap() {
 
 let shownNeighbourhood = '';
 function showNeighbourhood() {
-  const name = (inOriginal(state.x, state.z) ? neighbourhoodAt : locationLabel)(state.x, state.z);
+  const name = placeName(state.x, state.z);
   if (name === shownNeighbourhood) return;
   shownNeighbourhood = name;
   nextTargetEl.textContent = `${name} · Free Roam`;
@@ -2043,6 +2078,6 @@ state.x = car.x;
 state.z = car.z;
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
-const waypoint = createWaypoint(scene, camera, state, showToast);
+const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel);
 showToast(savedPose ? 'Restored your last car position!' : 'Welcome to Kochi & Aluva! Free Roam.');
 animate();
