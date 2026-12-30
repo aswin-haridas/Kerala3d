@@ -3,12 +3,22 @@ import index from './kerala.json' with { type: 'json' };
 import { geo, heightAt } from './mapData.js';
 import { tileKey } from './tiles.js';
 import { createColliders } from './grid.js';
+import { createSatelliteGround } from './satellite.js';
 
 export const starts = index.starts;
 const size = index.cellSize;
 const packs = new Set(index.groups);
 const original = new Set(geo.tiles);
 export const packKey = (i, j) => Math.floor(i / 4) + '_' + Math.floor(j / 4);
+const PACK_SPAN = size * 4;
+const packCorners = index.groups.map((name) => name.split('_').map(Number));
+const extent = (axis, pick) => packCorners.reduce((best, corner) => pick(best, corner[axis]), packCorners[0][axis]);
+export const mapBounds = {
+  x0: extent(0, Math.min) * PACK_SPAN,
+  x1: (extent(0, Math.max) + 1) * PACK_SPAN,
+  z0: extent(1, Math.min) * PACK_SPAN,
+  z1: (extent(1, Math.max) + 1) * PACK_SPAN,
+};
 export const inOriginal = (x, z) => original.has(tileKey(x, z));
 
 export function locationLabel(x, z) {
@@ -123,6 +133,63 @@ async function download(name, signal) {
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
 
+const KEEP_ROAD_PACKS = 120;
+const ROAD_PACKS_AT_ONCE = 6;
+const MAJOR_ROAD_WIDTH = 55;
+
+function roadPaths(records, originX, originZ) {
+  const major = new Path2D();
+  const minor = new Path2D();
+  for (const record of records) {
+    if (record[0] < 0) continue;
+    const path = record[0] >= MAJOR_ROAD_WIDTH ? major : minor;
+    path.moveTo(record[1] / 10 - originX, record[2] / 10 - originZ);
+    for (let i = 3; i < record.length; i += 2) path.lineTo(record[i] / 10 - originX, record[i + 1] / 10 - originZ);
+  }
+  return { origin: [originX, originZ], major, minor };
+}
+
+export function packRoads(onLoad) {
+  const loaded = new Map();
+  let loading = 0;
+
+  async function load(name) {
+    loading++;
+    loaded.set(name, {});
+    try {
+      const cells = Object.entries(await download(name)).map(([key, records]) => {
+        const [i, j] = key.split('_').map(Number);
+        return roadPaths(records, i * size, j * size);
+      });
+      loaded.set(name, { cells });
+    } catch (error) {
+      console.error(error);
+      loaded.set(name, { retryAt: performance.now() + 15000 });
+    } finally {
+      loading--;
+      onLoad();
+    }
+  }
+
+  return ({ x0, x1, z0, z1 }) => {
+    const visible = [];
+    for (let i = Math.floor(x0 / PACK_SPAN); i <= Math.floor(x1 / PACK_SPAN); i++) {
+      for (let j = Math.floor(z0 / PACK_SPAN); j <= Math.floor(z1 / PACK_SPAN); j++) {
+        const name = `${i}_${j}`;
+        if (!packs.has(name)) continue;
+        const entry = loaded.get(name);
+        if ((!entry || entry.retryAt < performance.now()) && loading < ROAD_PACKS_AT_ONCE) load(name);
+        if (!entry?.cells) continue;
+        loaded.delete(name);
+        loaded.set(name, entry);
+        visible.push(...entry.cells.filter(({ origin: [x, z] }) => x < x1 && x + size > x0 && z < z1 && z + size > z0));
+      }
+    }
+    while (loaded.size > KEEP_ROAD_PACKS) loaded.delete(loaded.keys().next().value);
+    return visible;
+  };
+}
+
 export function expandWorld(scene, stream, onRoadsChanged) {
   const active = new Map(),
     cache = new Map();
@@ -133,10 +200,12 @@ export function expandWorld(scene, stream, onRoadsChanged) {
   land.rotation.x = -Math.PI / 2;
   land.receiveShadow = true;
   scene.add(land);
+  const showSatelliteAround = createSatelliteGround(scene);
   let pending = false;
   function update(x, z, ...args) {
     stream.update(x, z, ...args);
-    land.position.set(x, -0.06, z);
+    land.position.set(x, -0.4, z);
+    showSatelliteAround(x, z);
     const i = Math.floor(x / size),
       j = Math.floor(z / size);
     const keep = new Set(),

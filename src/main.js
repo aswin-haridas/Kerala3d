@@ -1,6 +1,7 @@
 import { starts, inOriginal, locationLabel } from './kerala.js';
 import { createWaypoint } from './waypoint.js';
 import { drawMapBase } from './minimap.js';
+import { clampToKerala, createFullMap } from './fullMap.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -13,7 +14,6 @@ import {
   geo,
   LANDMARKS,
   SPAWN,
-  BOUNDS,
   HIGHWAY,
   heightAt,
   landmark,
@@ -86,7 +86,7 @@ renderer.toneMappingExposure = 1.08;
 const scene = new THREE.Scene();
 const NEAREST_VIEW = 0.15;
 const DRIVE_FAR = 4200;
-const MAP_FAR = 16000;
+const MAP_FAR = 600000;
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, DRIVE_FAR);
 
 const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x8a7a55, 0.95);
@@ -920,8 +920,7 @@ function cycleVehicle() {
 const DRIVER_EYE = new THREE.Vector3(0.34, 1.13, -0.22);
 const DRIVER_PITCH = -0.05;
 const CAMERA_SETTLE_SECONDS = 10;
-const WORLD_SPAN = Math.max(BOUNDS.x1 - BOUNDS.x0, BOUNDS.z1 - BOUNDS.z0);
-const MAP_ZOOM = { start: 1800, min: 90, max: Math.max(4500, Math.ceil(WORLD_SPAN * 0.92)) };
+const MAP_ZOOM = { start: 1800, min: 90, max: 500000 };
 const state = {
   mapView: false,
   paused: false,
@@ -1219,6 +1218,7 @@ function toggleMapView(forceState) {
   camera.far = state.mapView ? MAP_FAR : DRIVE_FAR;
   camera.updateProjectionMatrix();
   if (!state.mapView) {
+    fullMap.hide();
     camera.up.set(0, 1, 0);
   } else {
     state.mapZoom = MAP_ZOOM.start;
@@ -1364,6 +1364,9 @@ window.addEventListener('blur', () => {
   Object.keys(keys).forEach((code) => { keys[code] = false; });
 });
 
+const mapMetresPerPixel = () => (2 * state.mapZoom * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / window.innerHeight;
+const fullMap = createFullMap(document.getElementById('full-map'));
+
 window.addEventListener('wheel', (e) => {
   if (!state.mapView) return;
   e.preventDefault();
@@ -1373,9 +1376,8 @@ window.addEventListener('wheel', (e) => {
 
 window.addEventListener('pointermove', (e) => {
   if (!state.mapView || !dragging) return;
-  const scale = (2 * state.mapZoom * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / window.innerHeight;
-  state.mapPanX = THREE.MathUtils.clamp(state.mapPanX - e.movementX * scale, state.x - 1100, state.x + 1100);
-  state.mapPanZ = THREE.MathUtils.clamp(state.mapPanZ - e.movementY * scale, state.z - 1100, state.z + 1100);
+  const scale = mapMetresPerPixel();
+  [state.mapPanX, state.mapPanZ] = clampToKerala(state.mapPanX - e.movementX * scale, state.mapPanZ - e.movementY * scale);
 });
 
 let mapPress;
@@ -1624,7 +1626,7 @@ const MAP_MARKER_INSET = 28;
 const markerPoint = new THREE.Vector3();
 
 function toScreen(x, z) {
-  markerPoint.set(x, heightAt(x, z), z).project(camera);
+  markerPoint.set(x, 0, z).project(camera);
   return [((markerPoint.x + 1) / 2) * window.innerWidth, ((1 - markerPoint.y) / 2) * window.innerHeight];
 }
 
@@ -1723,7 +1725,7 @@ let lastEngineText = '';
 let startMenuQueued = false;
 function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
-  return arrivalReady && !state.mapView ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
+  return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
 const TRAFFIC_REACH = 850;
 function keepAround(t, centre, reach) {
@@ -1891,8 +1893,8 @@ function animate() {
   grass.uniforms.uTime.value = t;
   grass.update(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
-  culler.update(state.x, state.z, state.mapView);
-  stream.update(state.x, state.z, state.mapView, buildBudget(arrivalReady), camera, car.vx, car.vz);
+  culler.update(state.x, state.z, false);
+  stream.update(state.x, state.z, false, buildBudget(arrivalReady), camera, car.vx, car.vz);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     loading.show(Object.values(loadedShares));
@@ -1969,7 +1971,8 @@ function animate() {
   look.uMotionBlur.value = (state.mapView || state.paused) ? 0.0 : damp(look.uMotionBlur.value, speedBlur, 6, dt);
   look.uTime.value = t;
 
-  pipeline.render();
+  if (state.mapView) fullMap.draw(state.mapPanX, state.mapPanZ, mapMetresPerPixel());
+  else pipeline.render();
 }
 
 const CAR_POSE_KEY = 'kerala3d_car_pose_true_scale';
