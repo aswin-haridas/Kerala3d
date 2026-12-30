@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import index from './kerala.json' with { type: 'json' };
 import { geo, heightAt } from './mapData.js';
+import { closestOnSegment } from './polyline.js';
 import { tileKey } from './tiles.js';
 import { createColliders } from './grid.js';
 import { createSatelliteGround } from './satellite.js';
@@ -147,6 +148,29 @@ async function download(name, signal) {
   const response = await fetch('kerala/' + name + '.bin', { signal });
   if (!response.ok) throw Error('Kerala pack ' + name + ' HTTP ' + response.status);
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+}
+
+export function nearestRoad(records, x, z) {
+  let best = { distance: Infinity };
+  for (const record of records) {
+    if (record[0] < 0) continue;
+    for (let i = 1; i + 3 < record.length; i += 2) {
+      const [ax, az, bx, bz] = record.slice(i, i + 4).map((n) => n / 10);
+      if (inOriginal((ax + bx) / 2, (az + bz) / 2)) continue;
+      const hit = closestOnSegment(x, z, [ax, az], [bx, bz]);
+      if (hit.distance < best.distance) best = hit;
+    }
+  }
+  return best;
+}
+
+const ROAD_SEARCH = 1000;
+export async function findRoad(x, z) {
+  const names = new Set([-ROAD_SEARCH, ROAD_SEARCH].flatMap((dx) => [-ROAD_SEARCH, ROAD_SEARCH]
+    .map((dz) => packKey(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))));
+  const found = await Promise.all([...names].filter((name) => packs.has(name))
+    .map(async (name) => nearestRoad(Object.values(await download(name)).flat(), x, z)));
+  return found.reduce((best, hit) => (hit.distance < best.distance ? hit : best), { distance: Infinity });
 }
 
 const KEEP_ROAD_PACKS = 120;

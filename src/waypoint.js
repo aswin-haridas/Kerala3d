@@ -7,10 +7,17 @@ import { createRouteOverlay } from './routeOverlay.js';
 const key = 'kerala3d_waypoint';
 const format = metres => metres >= 1000 ? (metres / 1000).toFixed(1) + ' km' : Math.round(metres) + ' m';
 
-export function createWaypoint(scene, camera, state, toast) {
+// Turn-by-turn directions only know the detailed Kochi and Aluva roads.
+const hasDirections = ({ x, z }) => {
+  const { x0, x1, z0, z1 } = geo.bounds;
+  return x >= x0 && x <= x1 && z >= z0 && z <= z1;
+};
+
+export function createWaypoint(scene, camera, state, toast, travel) {
   const panel = document.querySelector('#navigation');
   const picker = panel.querySelector('select');
-  const clear = panel.querySelector('button');
+  const go = panel.querySelector('#fast-travel');
+  const clear = panel.querySelector('#clear-waypoint');
   const label = panel.querySelector('output');
   const pin = document.querySelector('#waypoint-pin');
   const gpu = document.querySelector('#route-gpu');
@@ -93,7 +100,7 @@ export function createWaypoint(scene, camera, state, toast) {
       if (target) localStorage.setItem(key, JSON.stringify(target));
       else localStorage.removeItem(key);
     } catch {}
-    if (!target) return;
+    if (!target || !hasDirections(target)) return;
     if (!worker) start();
     request([state.x, state.z], true);
   }
@@ -103,6 +110,13 @@ export function createWaypoint(scene, camera, state, toast) {
     picker.blur();
   };
   clear.onclick = () => { set(null); clear.blur(); };
+  go.onclick = async () => {
+    go.blur();
+    go.disabled = true;
+    const place = target;
+    if (await travel(place) && target === place) set(null);
+    go.disabled = false;
+  };
   try {
     const saved = JSON.parse(localStorage.getItem(key));
     if (Number.isFinite(saved?.x) && Number.isFinite(saved?.z)) set(saved);
@@ -113,8 +127,6 @@ export function createWaypoint(scene, camera, state, toast) {
     ray.setFromCamera({ x: px / innerWidth * 2 - 1, y: 1 - py / innerHeight * 2 }, camera);
     ray.ray.at(-ray.ray.origin.y / ray.ray.direction.y, point);
     const { x, z } = point;
-    const { x0, x1, z0, z1 } = geo.bounds;
-    if (x < x0 || x > x1 || z < z0 || z > z1) return toast('Directions only cover Kochi and Aluva for now');
     set({ x, z, name: 'Waypoint' });
   }
 
@@ -130,7 +142,7 @@ export function createWaypoint(scene, camera, state, toast) {
   function minimap(context, mapX, mapZ, ground) {
     if (!target) return;
     const origin = [state.x, state.z, ground - heightAt(state.x, state.z)];
-    if (worker && !pending && Math.hypot(state.x - last[0], state.z - last[1]) > 5) request(origin, false);
+    if (worker && hasDirections(target) && !pending && Math.hypot(state.x - last[0], state.z - last[1]) > 5) request(origin, false);
     const direct = Math.hypot(state.x - target.x, state.z - target.z);
     const end = route.at(-1);
     const approach = end ? Math.hypot(end[0] - target.x, end[1] - target.z) : Infinity;
@@ -157,8 +169,9 @@ export function createWaypoint(scene, camera, state, toast) {
     const map = state.mapView;
     panel.hidden = !map && !target;
     picker.hidden = !map;
+    go.hidden = !map || !target;
     clear.hidden = !target;
-    if (!target) label.textContent = 'Click a road to set a waypoint';
+    if (!target) label.textContent = 'Click a road to travel there or set a waypoint';
     dots.visible = !map && !!target;
     pin.hidden = !target || !map;
     const visible = map && route.length > 1;

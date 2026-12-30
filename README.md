@@ -24,7 +24,7 @@ pnpm dev
 | E | Start or stop the engine |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
-| Click the full map or choose a destination | Set a waypoint. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
+| Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
 | L | Cycle lighting (Morning / Sunset / Evening / Monsoon) |
 | N, H | Sound, horn (nearby traffic reacts) |
 | Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
