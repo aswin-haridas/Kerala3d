@@ -1,2 +1,2 @@
-FROM muse-glimmer-1.5:latest
-PARAMETER num_ctx 16384
+FROM qwen4:35b-a3b
+PARAMETER num_ctx 32768

@@ -6,7 +6,7 @@ import { createKit } from './kit.js';
 
 const LOAD_DISTANCE = 2500;
 const DROP_DISTANCE = 3500;
-const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.88, metalness: 0 });
 
 export const ATTRACTION_STARTS = Object.fromEntries(sites.map(({ name, start }) => [name, start]));
 
@@ -14,7 +14,7 @@ export const isCleared = (x, z) => sites.some((site) => Math.hypot(x - site.x, z
 
 export async function loadPlace(id) {
   const { build } = await import(`./places/${id}.js`);
-  const kit = createKit();
+  const kit = createKit(sites.find((site) => site.id === id)?.roads);
   build(kit);
   return kit.finish();
 }

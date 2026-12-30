@@ -19,7 +19,7 @@ def review(key, area=False):
         messages=[dict(role='user', content=AREA if area else BUILDING, images=[image])],
         stream=False,
         think='low',
-        options=dict(num_ctx=16384, num_predict=768),
+        options=dict(num_ctx=32768, num_predict=768),
     )
     request = urllib.request.Request('http://127.0.0.1:11439/api/chat', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     text = json.load(urllib.request.urlopen(request, timeout=240))['message']['content'].strip()

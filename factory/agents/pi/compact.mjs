@@ -24,7 +24,7 @@ export function compact(payload) {
     else groups.push([msg]);
   }
   if (!groups.length) return payload;
-  const limit = 26000;
+  const limit = 52000;
   if (bytes(payload) <= limit) return payload;
   const base = bytes({...payload,messages:prefix});
   const kept = [];

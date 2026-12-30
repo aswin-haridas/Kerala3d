@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const WALKABLE_CLEARANCE = 2.5;
+const ROAD_MARGIN = 2.5;
 
 function gable(width, height, depth) {
   const [w, d] = [width / 2, depth / 2];
@@ -11,7 +12,29 @@ function gable(width, height, depth) {
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3));
 }
 
-export function createKit() {
+function distanceToRoad(x, z, [ax, az, bx, bz]) {
+  const [dx, dz] = [bx - ax, bz - az];
+  const share = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * share, z - az - dz * share);
+}
+
+function stretchesClearOf(roads, [ax, az], [bx, bz], thickness) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+  const at = (step) => [ax + ((bx - ax) * step) / steps, az + ((bz - az) * step) / steps];
+  const stretches = [];
+  let from = null;
+  for (let step = 0; step <= steps; step++) {
+    const clear = step < steps && roads.every((road) => distanceToRoad(...at(step + 0.5), road) > road[4] / 2 + thickness + ROAD_MARGIN);
+    if (clear) from ??= step;
+    else if (from !== null) {
+      stretches.push([at(from), at(step)]);
+      from = null;
+    }
+  }
+  return stretches;
+}
+
+export function createKit(roads = []) {
   const pieces = [];
   const colliders = [];
 
@@ -53,8 +76,8 @@ export function createKit() {
       place(roof.rotateY(Math.PI / 4).scale(width, 1, depth).translate(0, height / 2, 0), part);
     },
     wall({ points, height, thickness, ...part }) {
-      points.slice(1).forEach(([toX, toZ], i) => {
-        const [fromX, fromZ] = points[i];
+      const stretches = points.slice(1).flatMap((to, i) => stretchesClearOf(roads, points[i], to, thickness));
+      stretches.forEach(([[fromX, fromZ], [toX, toZ]]) => {
         kit.box({
           ...part, height, depth: thickness,
           x: (fromX + toX) / 2, z: (fromZ + toZ) / 2,

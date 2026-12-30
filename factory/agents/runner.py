@@ -112,13 +112,17 @@ def fresh_copy(name, revision='origin/main'):
     return work
 
 
-def play(work, places, audio=False):
-    phase('play')
-    shutil.rmtree(work / '.play', ignore_errors=True)
+def add_kit(work):
     shutil.copytree(code_dir / 'kit', work / '.kit', dirs_exist_ok=True)
     modules = work / '.kit' / 'node_modules'
     if not modules.is_symlink():
         modules.symlink_to('/opt/tools/node_modules')
+
+
+def play(work, places, audio=False):
+    phase('play')
+    shutil.rmtree(work / '.play', ignore_errors=True)
+    add_kit(work)
     flags = ['--audio'] if audio else []
     code, output = sandbox(work, 'node', '.kit/play.mjs', '/work/.play', *flags, *places, timeout=90 + 35 * len(places))
     report = work / '.play' / 'report.json'
@@ -180,7 +184,7 @@ def chat(model, prompt, images=(), limit=1200):
     message = {'role': 'user', 'content': prompt}
     if images:
         message['images'] = [base64.b64encode(Path(image).read_bytes()).decode() for image in images]
-    body = {'model': model, 'messages': [message], 'stream': False, 'think': 'low', 'options': {'num_ctx': 16384, 'num_predict': limit}}
+    body = {'model': model, 'messages': [message], 'stream': False, 'think': 'low', 'options': {'num_ctx': 32768, 'num_predict': limit}}
     request = urllib.request.Request(f'{OLLAMA}/api/chat', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     return json.load(urllib.request.urlopen(request, timeout=600))['message']['content'].strip()
 

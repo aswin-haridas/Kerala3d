@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createTileStream } from './streaming.js';
+import sites from '../attractions/sites.json' with { type: 'json' };
 import { buildCell, nearestRoad, packKey, starts, inOriginal } from './kerala.js';
 
 test('negative cell coordinates use floor division', () => {
@@ -10,7 +11,7 @@ test('negative cell coordinates use floor division', () => {
 });
 
 test('each district and mountain start has drivable road geometry and finite meshes', () => {
-  assert.equal(Object.keys(starts).length, 17);
+  assert.equal(Object.keys(starts).length, 17 + sites.length);
   for (const [name, [x, z]] of Object.entries(starts)) {
     const i = Math.floor(x / 1040),
       j = Math.floor(z / 1040);

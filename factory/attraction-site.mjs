@@ -39,5 +39,5 @@ const [sx, sz] = middle(nearest);
 const [dx, dz] = [nearest[2] - nearest[0], nearest[3] - nearest[1]];
 const facing = dx * -sx + dz * -sz >= 0 ? 1 : -1;
 const round = (value) => Math.round(value * 10) / 10;
-const roads = segments.filter((segment) => Math.hypot(...middle(segment)) < radius).map((segment) => segment.map(round));
+const roads = segments.filter((segment) => Math.hypot(...middle(segment)) < radius * 1.35 + 20).map((segment) => segment.map(round));
 console.log(JSON.stringify({ x, z, start: [round(x + sx), round(z + sz), Math.round(Math.atan2(dx * facing, dz * facing) * 1e4) / 1e4], roads }));
