@@ -3,7 +3,7 @@ import { createDistanceCuller } from './batch.js';
 import { createColliders, overlapsBox } from './grid.js';
 import { geo, HIGHWAY, HOME_ROAD } from './mapData.js';
 import { createTileStream } from './streaming.js';
-import { TILE, tileCentre, tileNeighbours } from './tiles.js';
+import { expandWorld } from './kerala.js';
 import { buildAluva } from './zones/aluva.js';
 import { buildAluvaDetails } from './zones/aluvaDetails.js';
 import { buildGround } from './zones/ground.js';
@@ -60,15 +60,6 @@ function buildTownRoutes() {
     .filter(Boolean);
 }
 
-function closeOffEdges(colliders) {
-  const playable = new Set(geo.playable);
-  const outside = new Set(geo.playable.flatMap(tileNeighbours).filter((key) => !playable.has(key)));
-  outside.forEach((key) => {
-    const [x, z] = tileCentre(key);
-    colliders.add({ x, z, hw: TILE / 2, hd: TILE / 2 });
-  });
-}
-
 export function buildAmbattukavuWorld(scene) {
   const materials = createMaterials();
   const uTime = { value: 0 };
@@ -92,9 +83,8 @@ export function buildAmbattukavuWorld(scene) {
     homeRoad: groundCurve(HOME_ROAD.points),
     townRoutes: buildTownRoutes(),
   });
-  closeOffEdges(fixed);
 
-  const stream = createTileStream(scene, context, geo.tiles);
+  const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), animatables.grass.setStreamedRoads);
   const nearResults = [];
   const near = (x, z) => {
     nearResults.length = 0;
