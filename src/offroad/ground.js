@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { createSatelliteMap } from '../satellite.js';
-import { heightsReady, landHeight, sample } from './mountains.js';
+import { view } from '../viewDistance.js';
+import { wildSurface } from '../zones/wildGround.js';
+import { heightsReady, landHeight, roadPieces, roadsChanged, sample } from './mountains.js';
+import { createMountainPlants } from './plants.js';
 import { inMountains, REGION } from './region.js';
 
 const CHUNK = 32;
@@ -14,6 +17,22 @@ const HILL_PATCH = 60;
 const HILL_VIEW = 9000;
 const PHOTO_METRES = 16; // satellite metres per pixel
 const PHOTO_REFRESH_MS = 700;
+const ROAD_MAP_PIXELS = 2048;
+const ROAD_MAP_METRES = 5120; // roads drawn on hillsides beyond the detailed ground
+const ROAD_MAP_MOVE = 700;
+
+const LOOKUPS = `
+  uniform sampler2D uPhoto;
+  uniform vec4 uPhotoBox;
+  uniform vec2 uDetailCentre;
+  uniform sampler2D uRoads;
+  uniform vec3 uRoadBox;
+`;
+const DUCK = `
+  #ifdef DISTANT_HILLS
+    // Detailed ground covers the area around the car, so the coarse hills duck under it.
+    if (distance(vWildXZ, uDetailCentre) < ${(CHUNK * (VIEW - 1.6)).toFixed(1)}) transformed.y -= 60.0;
+  #endif`;
 
 function gridIndex(cells) {
   const row = cells + 3;
@@ -27,47 +46,14 @@ function gridIndex(cells) {
   return new THREE.BufferAttribute(new Uint16Array(index), 1);
 }
 
-function grainTexture() {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext('2d');
-  const image = context.createImageData(size, size);
-  for (let i = 0; i < size * size; i++) {
-    const shade = 175 + Math.random() * 80;
-    image.data.set([shade, shade, shade, 255], i * 4);
-  }
-  context.putImageData(image, 0, 0);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
-  return texture;
-}
-
-const VERTEX = `
-  vWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
-  vZone = zone;
-  #ifdef DISTANT_HILLS
-    // Detailed ground covers the area around the car, so the coarse hills duck under it.
-    if (distance(vWorldXZ, uDetailCentre) < ${(CHUNK * (VIEW - 1.6)).toFixed(1)}) transformed.y -= 60.0;
-  #endif`;
-const COLOUR = `
-  vec2 photoUv = (vWorldXZ - uPhotoBox.xy) / uPhotoBox.zw;
-  vec3 hill = texture2D(uPhoto, photoUv).rgb * vec3(1.5, 1.6, 1.25);
-  float grain = texture2D(uGrain, vUv).r * texture2D(uGrain, vUv * 0.125).r * 1.4;
-  hill = mix(hill, vec3(0.30, 0.135, 0.055), vZone.y);
-  hill = mix(hill, vec3(0.045, 0.022, 0.011), vZone.z);
-  hill = mix(hill, vec3(0.055, 0.057, 0.06), vZone.x);
-  diffuseColor.rgb *= hill * grain;`;
-
-export function createMountainGround(scene) {
-  const grain = grainTexture();
+export function createMountainGround(scene, species, surroundings) {
   const { x0, z0, step, columns, rows } = REGION;
   const width = (columns - 1) * step;
   const depth = (rows - 1) * step;
   const group = new THREE.Group();
   group.visible = false;
   scene.add(group);
+  const plants = createMountainPlants(group, species, surroundings);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width / PHOTO_METRES);
@@ -90,30 +76,51 @@ export function createMountainGround(scene) {
     photo.needsUpdate = true;
   }
 
+  const roadCanvas = document.createElement('canvas');
+  roadCanvas.width = roadCanvas.height = ROAD_MAP_PIXELS;
+  const roadContext = roadCanvas.getContext('2d');
+  const roadMap = new THREE.CanvasTexture(roadCanvas);
+  roadMap.flipY = false;
+  roadMap.anisotropy = 4;
+  const roadBox = new THREE.Vector3(Infinity, Infinity, ROAD_MAP_METRES);
+  let roadsDrawn = -1;
+  let roadsDue = 0;
+  function refreshRoads(x, z) {
+    const half = ROAD_MAP_METRES / 2;
+    const moved = !(Math.hypot(x - half - roadBox.x, z - half - roadBox.y) < ROAD_MAP_MOVE);
+    if ((!moved && roadsDrawn === roadsChanged()) || performance.now() < roadsDue) return;
+    roadsDrawn = roadsChanged();
+    roadsDue = performance.now() + PHOTO_REFRESH_MS;
+    roadBox.set(x - half, z - half, ROAD_MAP_METRES);
+    const scale = ROAD_MAP_PIXELS / ROAD_MAP_METRES;
+    roadContext.setTransform(1, 0, 0, 1, 0, 0);
+    roadContext.fillStyle = '#000';
+    roadContext.fillRect(0, 0, ROAD_MAP_PIXELS, ROAD_MAP_PIXELS);
+    roadContext.setTransform(scale, 0, 0, scale, -roadBox.x * scale, -roadBox.y * scale);
+    roadContext.lineCap = 'round';
+    for (const { ax, az, dx, dz, half: halfWidth, unpaved } of roadPieces()) {
+      roadContext.strokeStyle = unpaved ? '#0f0' : '#f00';
+      roadContext.lineWidth = halfWidth * 2 + 1;
+      roadContext.beginPath();
+      roadContext.moveTo(ax, az);
+      roadContext.lineTo(ax + dx, az + dz);
+      roadContext.stroke();
+    }
+    roadMap.needsUpdate = true;
+  }
+
   const uniforms = {
     uPhoto: { value: photo },
-    uGrain: { value: grain },
     uPhotoBox: { value: new THREE.Vector4(x0, z0, width, depth) },
     uDetailCentre: { value: new THREE.Vector2(Infinity, Infinity) },
+    uRoads: { value: roadMap },
+    uRoadBox: { value: roadBox },
   };
-  function groundMaterial(options = {}) {
-    const material = new THREE.MeshStandardMaterial({ roughness: 1, ...options });
-    material.defines = { ...material.defines, USE_UV: '' };
-    material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 zone;\nvarying vec3 vZone;\nvarying vec2 vWorldXZ;\nuniform vec2 uDetailCentre;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX}`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vZone;\nvarying vec2 vWorldXZ;\nuniform sampler2D uPhoto;\nuniform sampler2D uGrain;\nuniform vec4 uPhotoBox;')
-        .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOUR}`)
-        // Mud is wet, so it is shinier than the rest.
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.45, vZone.z);');
-    };
-    return material;
-  }
-  const material = groundMaterial({ bumpMap: grain, bumpScale: 0.6 });
-  const distantMaterial = groundMaterial();
+  const surface = {
+    photo: 'texture2D(uPhoto, (vWildXZ - uPhotoBox.xy) / uPhotoBox.zw).rgb', uniforms, declarations: LOOKUPS, vertex: DUCK, zones: true,
+  };
+  const material = wildSurface(new THREE.MeshStandardMaterial(), surface);
+  const distantMaterial = wildSurface(new THREE.MeshStandardMaterial(), surface);
   distantMaterial.defines.DISTANT_HILLS = '';
 
   const hills = [];
@@ -124,14 +131,13 @@ export function createMountainGround(scene) {
         const across = Math.min(HILL_PATCH, columns - 1 - column) + 1;
         const down = Math.min(HILL_PATCH, rows - 1 - row) + 1;
         const [left, top] = [x0 + column * step, z0 + row * step];
-        const [positions, normals, uvs, index] = [[], [], [], []];
+        const [positions, normals, index] = [[], [], []];
         for (let j = 0; j < down; j++) {
           for (let i = 0; i < across; i++) {
             const [x, z] = [left + i * step, top + j * step];
             positions.push(i * step, landHeight(x, z), j * step);
             normal.set(landHeight(x - step, z) - landHeight(x + step, z), 2 * step, landHeight(x, z - step) - landHeight(x, z + step)).normalize();
             normals.push(normal.x, normal.y, normal.z);
-            uvs.push((i * step) / 4, (j * step) / 4);
             if (!i || !j) continue;
             const corner = j * across + i;
             index.push(corner - across - 1, corner - 1, corner - across, corner - 1, corner, corner - across);
@@ -141,7 +147,6 @@ export function createMountainGround(scene) {
         geometry.setIndex(index);
         geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         geometry.setAttribute('zone', new THREE.BufferAttribute(new Float32Array(positions.length), 3));
         const mesh = new THREE.Mesh(geometry, distantMaterial);
         mesh.position.set(left, 0, top);
@@ -162,7 +167,6 @@ export function createMountainGround(scene) {
     const positions = new Float32Array(row * row * 3);
     const normals = new Float32Array(row * row * 3);
     const zones = new Float32Array(row * row * 3);
-    const uvs = new Float32Array(row * row * 2);
 
     for (let j = 0, k = 0; j < row; j++) {
       for (let i = 0; i < row; i++, k++) {
@@ -183,7 +187,6 @@ export function createMountainGround(scene) {
         const z = (gj - 1) * cell;
         positions.set([x, heights[g] - (g === k ? 0 : SKIRT), z], k * 3);
         normal.set(heights[g - 1] - heights[g + 1], 2 * cell, heights[g - row] - heights[g + row]).normalize().toArray(normals, k * 3);
-        uvs.set([x / 4, z / 4], k * 2);
       }
     }
 
@@ -192,7 +195,6 @@ export function createMountainGround(scene) {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute('zone', new THREE.BufferAttribute(zones, 3));
-    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(cx * CHUNK, 0, cz * CHUNK);
     mesh.receiveShadow = true;
@@ -246,15 +248,19 @@ export function createMountainGround(scene) {
     uniforms.uDetailCentre.value.set(x, z);
   }
 
-  return (x, z) => {
-    group.visible = heightsReady() && inMountains(x, z, HILL_VIEW);
+  function update(x, z) {
+    group.visible = heightsReady() && inMountains(x, z, Math.max(HILL_VIEW, view.far));
     if (!group.visible) {
       if (chunks.size) clear();
+      plants.clear();
       return;
     }
     if (!hills.length) buildHills();
     refreshPhoto();
+    refreshRoads(x, z);
+    plants.update(x, z);
     if (inMountains(x, z)) showDetail(x, z);
     else if (chunks.size) clear();
-  };
+  }
+  return { update, near: plants.near };
 }

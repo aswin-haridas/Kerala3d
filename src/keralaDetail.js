@@ -148,6 +148,22 @@ function palmGeometry() {
 
 const palm = palmGeometry();
 
+export function palmMaterial(uTime) {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float sway = pow(max(position.y, 0.0) / 7.0, 2.0);
+        float phase = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.19;
+        float frond = length(position.xz) * 0.09 * sin(uTime * 2.6 + phase + position.x * 1.3 + position.z);
+        transformed.x += sway * 0.22 * sin(uTime * 1.1 + phase);
+        transformed.y += frond * step(6.0, position.y);`);
+  };
+  return material;
+}
+
 export function buildTrees(trees, material, groundAt, originX, originZ) {
   if (!trees.length) return null;
   const mesh = new THREE.InstancedMesh(palm, material, trees.length);

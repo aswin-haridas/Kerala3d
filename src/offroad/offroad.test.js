@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { createCar } from '../car.js';
 import { createMountainDrive } from './drive.js';
 import * as mountains from './mountains.js';
+import { plantPatch } from './plants.js';
 import { MOUNTAIN_STARTS, REGION } from './region.js';
 import { createVehicle, STEP } from './vehicle.js';
 
@@ -124,4 +125,17 @@ test('a building stops the car in the mountains too', () => {
   const wall = [{ x: 0, z: 30, hw: 10, hd: 0.15 }];
   for (let i = 0; i < 600; i++) drive.step(car, { throttle: 1, steer: 0, handbrake: false }, wall, 1 / 60);
   assert.ok(car.z > 20 && car.z < 29, `${car.z}`);
+});
+
+test('mountain plants stand on the ground, clear of roads, the same every time', () => {
+  const [cx, cz] = [Math.floor(MOUNTAIN_STARTS.Kolukkumalai[0] / 200), Math.floor(MOUNTAIN_STARTS.Kolukkumalai[1] / 200)];
+  const plants = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dz) => plantPatch(cx + dx, cz + dz)));
+  assert.ok(new Set(plants.map(({ kind }) => kind)).size >= 3);
+  for (const { x, y, z } of plants) {
+    const ground = mountains.sample(x, z);
+    assert.equal(y, ground.height);
+    assert.equal(ground.asphalt + ground.trail, 0);
+  }
+  assert.deepEqual(plantPatch(cx, cz), plantPatch(cx, cz));
+  assert.equal(plantPatch(cx, cz, () => true).length, 0);
 });

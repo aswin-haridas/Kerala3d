@@ -23,7 +23,7 @@ const fade = (from, to, value) => {
 
 MathUtils.seededRandom(7);
 const simplex = new SimplexNoise({ random: () => MathUtils.seededRandom() });
-const noise = (x, z) => simplex.noise(x, z);
+export const noise = (x, z) => simplex.noise(x, z);
 
 let heights = null;
 let loading = null;
@@ -64,13 +64,21 @@ export function landHeight(x, z) {
 const roadGrid = new Map();
 const gridKey = (column, row) => column * 65536 + row;
 
+const isUnpaved = (x, z, width) => width <= FOOTPATH_WIDTH
+  || (width < NARROWEST_PAVED && Math.hypot(x - TRACKS.x, z - TRACKS.z) < TRACKS.radius);
+
+let roadsVersion = 0;
+export const roadsChanged = () => roadsVersion;
+/** Every stretch of mountain road that is loaded, for drawing roads on far hillsides. */
+export const roadPieces = () => new Set([...roadGrid.values()].flat());
+
 export function addRoads(owner, roads) {
   for (const [x, z, u, v, width] of roads) {
     const length = Math.hypot(u - x, v - z);
     const middle = [(x + u) / 2, (z + v) / 2];
     if (!inMountains(...middle)) continue;
-    const unpaved = width <= FOOTPATH_WIDTH
-      || (width < NARROWEST_PAVED && Math.hypot(middle[0] - TRACKS.x, middle[1] - TRACKS.z) < TRACKS.radius);
+    roadsVersion++;
+    const unpaved = isUnpaved(...middle, width);
     const count = Math.ceil(length / PIECE);
     for (let i = 0; i < count; i++) {
       const at = (t) => [x + ((u - x) * t) / count, z + ((v - z) * t) / count];
@@ -142,6 +150,7 @@ export function sample(x, z, out = {}) {
   }
 
   out.height = height;
+  out.bench = bench;
   out.asphalt = asphalt;
   out.mud = mud;
   out.dirt = 1 - asphalt - mud;
