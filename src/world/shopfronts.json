@@ -747,5 +747,33 @@
     "prop": "planter",
     "stripes": 3,
     "side": 1
+  },
+  "-2_6": {
+    "canopy": "#B45309",
+    "trim": "#E0F2FE",
+    "prop": "bench",
+    "stripes": 4,
+    "side": -1
+  },
+  "-4_6": {
+    "canopy": "#0F766E",
+    "trim": "#FACC15",
+    "prop": "barrel",
+    "stripes": 2,
+    "side": -1
+  },
+  "2_6": {
+    "canopy": "#3730A3",
+    "trim": "#F1F5F9",
+    "prop": "planter",
+    "stripes": 5,
+    "side": 1
+  },
+  "7_-2": {
+    "canopy": "#9A3412",
+    "trim": "#FDE68A",
+    "prop": "bench",
+    "stripes": 3,
+    "side": -1
   }
 }
