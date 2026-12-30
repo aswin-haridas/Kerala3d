@@ -1,5 +1,6 @@
 import { starts, inOriginal, locationLabel } from './kerala.js';
 import { createWaypoint } from './waypoint.js';
+import { drawMapBase } from './minimap.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -1611,9 +1612,6 @@ function isCarBlocking(v, tanX, tanZ) {
   return ahead > 0 && ahead < 8 && aside < v.box.hw + carReachAcross(car) + 0.5;
 }
 
-const mapImage = new Image();
-mapImage.src = 'textures/minimap-small.webp';
-
 async function streamSharpImages() {
   await sharpenPhotos();
 }
@@ -1682,12 +1680,7 @@ function drawMinimap() {
   const toMapX = (x) => (x - centerX + half) * scale;
   const toMapY = (z) => (z - centerZ + half) * scale;
 
-  mmCtx.fillStyle = '#0e1a1f';
-  mmCtx.fillRect(0, 0, size, size);
-  if (mapImage.complete && mapImage.naturalWidth > 0) {
-    mmCtx.drawImage(mapImage, toMapX(BOUNDS.x0), toMapY(BOUNDS.z0), (BOUNDS.x1 - BOUNDS.x0) * scale, (BOUNDS.z1 - BOUNDS.z0) * scale);
-  }
-
+  drawMapBase(mmCtx, centerX, centerZ, half, toMapX, toMapY, scale);
   stream.drawRoads(mmCtx, toMapX, toMapY, scale);
   const nextTarget = LANDMARKS.find((lm) => !collected.has(lm.id));
   LANDMARKS.filter((lm) => lm !== nextTarget).forEach((lm) => {
@@ -1730,7 +1723,7 @@ let lastEngineText = '';
 let startMenuQueued = false;
 function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
-  return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
+  return arrivalReady && !state.mapView ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
 const TRAFFIC_REACH = 850;
 function keepAround(t, centre, reach) {
