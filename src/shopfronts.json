@@ -82,5 +82,12 @@
     "prop": "barrel",
     "stripes": 3,
     "side": 1
+  },
+  "-1_2": {
+    "canopy": "#2F5D4A",
+    "trim": "#C96A3B",
+    "prop": "planter",
+    "stripes": 3,
+    "side": -1
   }
 }
