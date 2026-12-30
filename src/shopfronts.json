@@ -264,5 +264,12 @@
     "prop": "barrel",
     "stripes": 3,
     "side": 1
+  },
+  "2_-3": {
+    "canopy": "#C1551F",
+    "trim": "#F5E6C8",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
   }
 }
