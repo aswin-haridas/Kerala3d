@@ -705,5 +705,12 @@
     "prop": "planter",
     "stripes": 3,
     "side": 1
+  },
+  "-6_3": {
+    "canopy": "#0F766E",
+    "trim": "#FACC15",
+    "prop": "bench",
+    "stripes": 4,
+    "side": -1
   }
 }
