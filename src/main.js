@@ -29,6 +29,7 @@ import { createSharpness } from './sharpness.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
+import { pivotWheels } from './wheels.js';
 import { gunzipText } from './gunzip.js';
 import { sharpenPhotos } from './zones/materials.js';
 import { createCarShadowTexture, createTyrePBR } from './textures.js';
@@ -865,7 +866,6 @@ function selectVehicle(idx) {
   loadVehicleModel(
     spec,
     (root) => {
-      const wheels = [];
       const toRemove = [];
       root.traverse((child) => {
         if (child.isMesh) {
@@ -875,9 +875,6 @@ function selectVehicle(idx) {
           }
           child.castShadow = true;
           child.receiveShadow = true;
-        }
-        if (/wheel|tyre|tire/i.test(child.name || '') && (child.isMesh || child.isGroup)) {
-          wheels.push(child);
         }
       });
       toRemove.forEach((child) => child.removeFromParent());
@@ -894,6 +891,7 @@ function selectVehicle(idx) {
       const wrap = new THREE.Group();
       wrap.add(root);
       wrap.visible = false;
+      const wheels = pivotWheels(wrap);
       chassis.add(wrap);
       altVehicleCache.set(spec.id, { group: wrap, wheels });
       if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
