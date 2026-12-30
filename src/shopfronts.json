@@ -607,5 +607,19 @@
     "prop": "bench",
     "stripes": 5,
     "side": 1
+  },
+  "-5_4": {
+    "canopy": "#166534",
+    "trim": "#FDE68A",
+    "prop": "barrel",
+    "stripes": 2,
+    "side": 1
+  },
+  "0_-7": {
+    "canopy": "#7F1D1D",
+    "trim": "#E7E5E4",
+    "prop": "planter",
+    "stripes": 3,
+    "side": -1
   }
 }
