@@ -1188,5 +1188,47 @@
     ],
     "trim": "#1E4B4F",
     "trees": 3
+  },
+  "13_39": {
+    "walls": [
+      "#E3E4DC",
+      "#AEB489",
+      "#8CA2B8",
+      "#C3ADBB"
+    ],
+    "roofs": [
+      "#7E3A2C",
+      "#6B6560"
+    ],
+    "trim": "#2E4055",
+    "trees": 2
+  },
+  "0_4": {
+    "walls": [
+      "#C9AE7B",
+      "#A8C9C1",
+      "#C79C93",
+      "#EDEBE2"
+    ],
+    "roofs": [
+      "#A85A3C",
+      "#7F8B86"
+    ],
+    "trim": "#2F5B3C",
+    "trees": 1
+  },
+  "-26_-52": {
+    "walls": [
+      "#D9C77A",
+      "#B87F8C",
+      "#6FA0A0",
+      "#EAE3C4"
+    ],
+    "roofs": [
+      "#94402B",
+      "#ADAEAC"
+    ],
+    "trim": "#7A2E2E",
+    "trees": 2
   }
 }
