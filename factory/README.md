@@ -1,6 +1,6 @@
 # Kerala3D Spark worker
 
-On Spark the private workspace lives under `~/kerala-loop`. `map` is a clone of the GitHub repository on `main`, and only `publish.py` sends its work to GitHub. Before each run the worker moves `map` to the latest `main` and keeps finished designs that are not merged yet. `map-snapshot` is the workspace used before 30 December 2026.
+On Spark, `~/aswindev/Kerala3d` is the game on its own, a plain clone of `main` that is updated every 10 minutes while it has no conflicting edits. The factory is separate from it. The private workspace lives under `~/aswindev/kerala-loop`. `map` is a clone of the GitHub repository on `main`, and only `publish.py` sends its work to GitHub. Before each run the worker moves `map` to the latest `main` and keeps finished designs that are not merged yet. `map-snapshot` is the workspace used before 30 December 2026.
 
 Each run does this:
 
@@ -14,7 +14,7 @@ The private Ollama user service listens on 127.0.0.1 port 11439. Ollama processe
 ## Operations on Spark
 
 ```sh
-cd ~/kerala-loop
+cd ~/aswindev/kerala-loop
 python3 report.py
 systemctl --user list-timers kerala-factory.timer
 journalctl --user -u kerala-factory -n 25
@@ -30,18 +30,22 @@ The monitor records GPU sensor watts, GPU temperature, unified memory use, loade
 
 `queue.mjs` and `areas.mjs` build the two queues, which are rebuilt whenever `main` changes. The map worker leaves publishing to the separate publisher.
 
+## Dashboard
+
+`kerala-dashboard.service` serves a live, read-only page on port 8765. It has no sign-in, so anyone who can reach the port can see it. Open http://127.0.0.1:8765 on Spark, or use Spark's Tailscale address from another device. Spark's firewall blocks other local network devices until the port is allowed with `ufw`.
+
 ## Publishing
 
 `kerala-publish.timer` runs `publish.py` every 10 minutes. It copies fixes and finished designs from `map` into its own clone in `publish` as one combined commit per run, runs tests and a production build, then pushes directly to `main` without opening a PR. If main advances, the next cycle retries from the new tip. Values already in the repository win, so edits made on GitHub are kept.
 
 Before each publish, `update.py` installs the newest `factory/` folder from `main`, including the systemd units. It first runs the scripts' own checks and keeps the current version if one fails. A job that is already running finishes on the old version. It does not rebuild the model from `agents/Modelfile`, restart Ollama, enable new timers or install npm packages. Whoever can push to `main` can therefore run code on Spark.
 
-It needs one GitHub sign-in, kept in `~/kerala-loop/gh` and used only by this service. Use a fine-grained token for this repository with Contents set to read and write.
+It needs one GitHub sign-in, kept in `~/aswindev/kerala-loop/gh` and used only by this service. Use a fine-grained token for this repository with Contents set to read and write.
 
 ```sh
-GH_CONFIG_DIR=~/kerala-loop/gh gh auth login --hostname github.com --git-protocol https
+GH_CONFIG_DIR=~/aswindev/kerala-loop/gh gh auth login --hostname github.com --git-protocol https
 journalctl --user -u kerala-publish -n 20
-touch ~/kerala-loop/publish-paused
+touch ~/aswindev/kerala-loop/publish-paused
 ```
 
 The last command pauses publishing. Remove that file to resume.
@@ -52,7 +56,7 @@ The last command pauses publishing. Remove that file to resume.
 
 Two independent systemd timers start the next turn one second after the previous turn ends. The primary rotation runs tester, fixer, infrastructure and profiler. The parallel rotation runs sound engineer, automobiles and roads. Each rotation has its own checkout, lock, state, Docker container and model socket. The map worker has a separate lock. The model server queues inference so only one request uses the model at a time. Both rotations back off for one minute when every role is waiting.
 
-Run `python3 report.py` from `~/kerala-loop` to see both rotations. Stop or resume both timers together using `systemctl --user stop kerala-agents.timer kerala-parallel.timer` or `systemctl --user start kerala-agents.timer kerala-parallel.timer`. Stopping the timers lets running jobs finish. The resource guard stops both services and the map worker. Use `journalctl --user -u kerala-agents -u kerala-parallel` for combined logs.
+Run `python3 report.py` from `~/aswindev/kerala-loop` to see both rotations. Stop or resume both timers together using `systemctl --user stop kerala-agents.timer kerala-parallel.timer` or `systemctl --user start kerala-agents.timer kerala-parallel.timer`. Stopping the timers lets running jobs finish. The resource guard stops both services and the map worker. Use `journalctl --user -u kerala-agents -u kerala-parallel` for combined logs.
 
 | Agent | What it does |
 |---|---|
@@ -78,7 +82,7 @@ Agents write and run code in a Docker container with no network, no access to th
 python3 report.py
 journalctl --user -u kerala-agents -n 40
 systemctl --user start --no-block kerala-agents
-touch ~/kerala-loop/agents/paused
+touch ~/aswindev/kerala-loop/agents/paused
 ```
 
 `VISION_MODEL` sets the model that looks at screenshots. molmo3 was tried on 30 December 2026, but its Ollama version needs Apple's MLX and does not run on Spark.
@@ -87,4 +91,4 @@ touch ~/kerala-loop/agents/paused
 
 The coding model and Pi use 16,384 tokens. Install `agents/Modelfile` as `kerala-coder` on the private Ollama endpoint. The sandbox mounts `agents/pi` read-only. Its settings reserve 5,120 tokens for Pi's native compaction and keep 3,072 recent tokens. The explicit Pi extension also shortens large tool results during a single coding turn, keeps the original instructions and recent tool pairs, and condenses older tool calls into a short activity log. Its 26,000-byte trigger is a size heuristic. The model's context setting is the token limit. The reviewer returns oversized diffs for revision.
 
-On Spark, run `cd ~/kerala-loop && python3 stability.py` to see per-phase peaks and boot IDs since the rollout. The timestamp is in `stability-start`. A new boot ID indicates a reboot without establishing its cause. The watts column is the GPU sensor reading. Look for `[auto-compact]` in the agent log after a coding attempt finishes.
+On Spark, run `cd ~/aswindev/kerala-loop && python3 stability.py` to see per-phase peaks and boot IDs since the rollout. The timestamp is in `stability-start`. A new boot ID indicates a reboot without establishing its cause. The watts column is the GPU sensor reading. Look for `[auto-compact]` in the agent log after a coding attempt finishes.

@@ -1,7 +1,7 @@
 [Unit]
 Description=Kerala Spark telemetry
 [Service]
-WorkingDirectory=%h/kerala-loop
+WorkingDirectory=%h/aswindev/kerala-loop
 ExecStart=/usr/bin/python3 monitor.py
 Restart=always
 RestartSec=10

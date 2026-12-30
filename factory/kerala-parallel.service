@@ -2,16 +2,16 @@
 Description=Kerala3D parallel agents
 After=kerala-model.service kerala-monitor.service
 Wants=kerala-monitor.service
-ConditionPathExists=!%h/kerala-loop/paused
-ConditionPathExists=!%h/kerala-loop/agents/paused
-ConditionPathExists=!%h/kerala-loop/agents-parallel/paused
+ConditionPathExists=!%h/aswindev/kerala-loop/paused
+ConditionPathExists=!%h/aswindev/kerala-loop/agents/paused
+ConditionPathExists=!%h/aswindev/kerala-loop/agents-parallel/paused
 StartLimitIntervalSec=0
 [Service]
 Environment=KERALA_LANE=parallel
 Type=oneshot
-WorkingDirectory=%h/kerala-loop
+WorkingDirectory=%h/aswindev/kerala-loop
 Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/bin:/bin
-Environment=GH_CONFIG_DIR=%h/kerala-loop/gh
+Environment=GH_CONFIG_DIR=%h/aswindev/kerala-loop/gh
 ExecStart=/usr/bin/flock parallel.lock /usr/bin/python3 -u agents/runner.py
 ExecStopPost=-/usr/bin/docker rm -f kerala-agent-parallel
 ExecStopPost=-/bin/sh -c 'echo idle > phase-parallel'

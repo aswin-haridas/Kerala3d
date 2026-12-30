@@ -7,7 +7,7 @@ exec docker run --rm --name kerala-comparison --network none --read-only --cap-d
   --user "$(id -u):$(id -g)" --memory 5g --cpus 6 --pids-limit 256 --tmpfs /tmp:exec,size=1g,mode=1777 \
   -v /usr:/usr:ro -v /etc/alternatives:/etc/alternatives:ro -v /etc/ld.so.cache:/etc/ld.so.cache:ro \
   -v "$HOME/.npm-global:/opt/npm:ro" -v "$HOME/.hermes/hermes-agent:$HOME/.hermes/hermes-agent:ro" \
-  -v "$HOME/kerala-loop/map/node_modules:/work/node_modules:ro" -v "$here/config:/config:ro" \
+  -v "$HOME/aswindev/kerala-loop/map/node_modules:/work/node_modules:ro" -v "$here/config:/config:ro" \
   -v "$here/socket:/run/model:ro" -v "$work:/work" -w /work \
   -e HOME=/tmp -e PATH=/opt/npm/bin:/usr/local/bin:/usr/bin:/bin -e PI_OFFLINE=1 -e PI_TELEMETRY=0 \
   -e HERMES_HOME=/tmp/hermes -e HERMES_CODE="$HOME/.hermes/hermes-agent" -e PI_CODING_AGENT_DIR=/tmp/pi \

@@ -1,0 +1,10 @@
+[Unit]
+Description=Kerala3D factory dashboard
+[Service]
+WorkingDirectory=%h/aswindev/kerala-loop
+ExecStart=/usr/bin/python3 -u dashboard.py
+Restart=always
+RestartSec=10
+MemoryMax=512M
+[Install]
+WantedBy=default.target
