@@ -75,5 +75,12 @@
     "prop": "bench",
     "stripes": 3,
     "side": 1
+  },
+  "1_2": {
+    "canopy": "#8C3A2B",
+    "trim": "#F2D38A",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
   }
 }
