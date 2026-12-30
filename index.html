@@ -144,107 +144,152 @@
 
     <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
 
-    <dialog id="pause-menu" class="pause-dialog" closedby="any" aria-labelledby="pause-title">
-      <div class="pause-shell">
-        <header class="pause-header">
-          <div>
-            <p class="pause-eyebrow"><span lang="ml">കേരളം</span> · <span id="pause-location">Ambattukavu</span></p>
-            <h1 id="pause-title">Paused</h1>
+    <dialog id="pause-menu" class="pause-dialog nfs-garage" closedby="any" aria-labelledby="pause-title">
+      <div class="nfs-shell">
+        <header class="nfs-topbar">
+          <div class="nfs-brand">
+            <h1 id="pause-title">GARAGE</h1>
+            <div class="nfs-pips" role="tablist" aria-label="Menu sections">
+              <button type="button" class="nfs-pip" data-tab="overview" role="tab" aria-selected="true" aria-label="Overview"></button>
+              <button type="button" class="nfs-pip" data-tab="cars" role="tab" aria-selected="false" aria-label="Car Select"></button>
+              <button type="button" class="nfs-pip" data-tab="lighting" role="tab" aria-selected="false" aria-label="Lighting"></button>
+              <button type="button" class="nfs-pip" data-tab="controls" role="tab" aria-selected="false" aria-label="Controls"></button>
+              <button type="button" class="nfs-pip" data-tab="credits" role="tab" aria-selected="false" aria-label="Credits"></button>
+            </div>
           </div>
-          <button type="button" class="pause-close" command="close" commandfor="pause-menu" data-pause-close aria-label="Resume game">
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            </svg>
-          </button>
+          <div class="nfs-status">
+            <div class="nfs-status-text">
+              <span id="nfs-car-name" class="nfs-car-name">BMW E30</span>
+              <span class="nfs-meta"><span lang="ml">കേരളം</span> · <span id="pause-location">Ambattukavu</span></span>
+            </div>
+            <span class="nfs-badge" aria-hidden="true">KL</span>
+          </div>
         </header>
 
-        <button type="button" id="btn-resume" class="pause-resume" autofocus>
-          <span>Resume Drive</span>
-          <kbd>Esc</kbd>
-        </button>
+        <div class="nfs-body">
+          <nav class="nfs-nav" aria-label="Garage menu">
+            <button type="button" id="btn-resume" class="nfs-item nfs-item-primary" autofocus>
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M9 4H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h4M12 7l4 3-4 3M7 10h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Exit Garage</span>
+            </button>
+            <button type="button" class="nfs-item" data-tab="cars" aria-pressed="false">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 12l1.6-4.4A2 2 0 0 1 6.5 6.3h7a2 2 0 0 1 1.9 1.3L17 12v3a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H6v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="6.2" cy="12" r="1" fill="currentColor"/><circle cx="13.8" cy="12" r="1" fill="currentColor"/></svg>
+              <span>Car Select</span>
+            </button>
+            <button type="button" class="nfs-item" data-tab="lighting" aria-pressed="false">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span>Environment</span>
+            </button>
+            <button type="button" id="pause-sound" class="nfs-item" aria-pressed="false">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M4 8h3l4-3v10l-4-3H4V8zM14 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.5 6.5 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Sound: On</span>
+            </button>
+            <button type="button" class="nfs-item" data-tab="controls" aria-pressed="false">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="2.5" y="5.5" width="15" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 9h1.5M9.2 9h1.6M12.5 9H14M7 12h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span>Controls</span>
+            </button>
+            <button type="button" class="nfs-item" data-tab="credits" aria-pressed="false">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v4.5M10 6.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>Credits</span>
+            </button>
+            <button type="button" id="btn-reset-car" class="nfs-item nfs-item-accent">
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M4.5 10a5.5 5.5 0 1 0 1.6-3.9L4 8.2M4 4.5v3.7h3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Reset Car</span>
+            </button>
+          </nav>
 
-        <div class="pause-settings" aria-label="Quick settings">
-          <div class="pause-row pause-row-stack">
-            <span class="pause-label">Vehicle</span>
-            <div id="pause-vehicles" class="pause-segment pause-vehicles" role="group" aria-label="Choose vehicle"></div>
-          </div>
-          <div class="pause-row">
-            <span class="pause-label">Sound</span>
-            <button type="button" id="pause-sound" class="pause-toggle" aria-pressed="false">On</button>
-          </div>
-          <div class="pause-row">
-            <span class="pause-label">Camera</span>
-            <div class="pause-segment" role="group" aria-label="Camera view">
-              <button type="button" data-camera="chase" aria-pressed="true">Chase</button>
-              <button type="button" data-camera="driver" aria-pressed="false">Driver</button>
-            </div>
-          </div>
-          <div class="pause-row">
-            <span class="pause-label">Lighting</span>
-            <div class="pause-segment" role="group" aria-label="Time of day">
-              <button type="button" data-time="0" aria-pressed="true">Morning</button>
-              <button type="button" data-time="1" aria-pressed="false">Sunset</button>
-              <button type="button" data-time="2" aria-pressed="false">Evening</button>
-            </div>
-          </div>
+          <aside class="nfs-panel" aria-live="polite">
+            <section class="nfs-card" data-panel="overview">
+              <h2 class="nfs-card-title">Current Setup</h2>
+              <ul class="nfs-stats">
+                <li><span>Vehicle</span><strong id="nfs-stat-car">BMW E30</strong></li>
+                <li><span>Location</span><strong id="nfs-stat-loc">Ambattukavu</strong></li>
+                <li><span>Lighting</span><strong id="nfs-stat-time">Morning</strong></li>
+                <li><span>Camera</span><strong id="nfs-stat-cam">Chase</strong></li>
+                <li><span>Shivaratri Lights</span><strong>Always On</strong></li>
+              </ul>
+            </section>
+
+            <section class="nfs-card" data-panel="cars" hidden>
+              <h2 class="nfs-card-title">Car Select</h2>
+              <div id="pause-vehicles" class="nfs-list" role="group" aria-label="Choose vehicle"></div>
+            </section>
+
+            <section class="nfs-card" data-panel="lighting" hidden>
+              <h2 class="nfs-card-title">Environment</h2>
+              <p class="nfs-sublabel">Lighting</p>
+              <div class="nfs-list" role="group" aria-label="Time of day">
+                <button type="button" class="nfs-opt" data-time="0" aria-pressed="true">Morning</button>
+                <button type="button" class="nfs-opt" data-time="1" aria-pressed="false">Sunset</button>
+                <button type="button" class="nfs-opt" data-time="2" aria-pressed="false">Evening</button>
+                <button type="button" class="nfs-opt" data-time="3" aria-pressed="false">Monsoon</button>
+              </div>
+              <p class="nfs-sublabel">Camera</p>
+              <div class="nfs-list nfs-list-row" role="group" aria-label="Camera view">
+                <button type="button" class="nfs-opt" data-camera="chase" aria-pressed="true">Chase</button>
+                <button type="button" class="nfs-opt" data-camera="driver" aria-pressed="false">Driver</button>
+              </div>
+            </section>
+
+            <section class="nfs-card" data-panel="controls" hidden>
+              <h2 class="nfs-card-title">Controls</h2>
+              <dl class="pause-keys nfs-keys">
+                <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Drive &amp; steer</dd></div>
+                <div><dt><kbd>Space</kbd></dt><dd>Handbrake</dd></div>
+                <div><dt><kbd>E</kbd></dt><dd>Engine on / off</dd></div>
+                <div><dt><kbd>C</kbd></dt><dd>Camera view</dd></div>
+                <div><dt><kbd>M</kbd></dt><dd>Full map</dd></div>
+                <div><dt><kbd>L</kbd></dt><dd>Cycle lighting</dd></div>
+                <div><dt><kbd>N</kbd> / <kbd>H</kbd></dt><dd>Sound / Horn</dd></div>
+                <div><dt><kbd>Esc</kbd> / <kbd>P</kbd></dt><dd>Garage menu</dd></div>
+              </dl>
+            </section>
+
+            <section class="nfs-card" data-panel="credits" hidden>
+              <h2 class="nfs-card-title">Credits</h2>
+              <ul class="pause-credits nfs-credits">
+                <li>
+                  <a href="https://sketchfab.com/3d-models/maruti-suzuki-zen-x-outlaw-project-52d9638214c74b358ce6857279670030" target="_blank" rel="noopener noreferrer">Maruti Suzuki Zen x Outlaw Project</a>
+                  by <a href="https://sketchfab.com/subink" target="_blank" rel="noopener noreferrer">Subin</a>
+                  · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+                </li>
+                <li>
+                  <a href="https://sketchfab.com/3d-models/2024-maruti-suzuki-eeco-6d1931e262534c96a096b2d18bbc54b9" target="_blank" rel="noopener noreferrer">2024 Maruti Suzuki Eeco</a>
+                  by <a href="https://sketchfab.com/BHP3D" target="_blank" rel="noopener noreferrer">BHP3D</a>
+                  · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+                </li>
+                <li>
+                  <a href="https://sketchfab.com/3d-models/2013-suzuki-wagonr-71112627f42342099ff95b59e7532663" target="_blank" rel="noopener noreferrer">2013 Suzuki WagonR</a>
+                  by <a href="https://sketchfab.com/BHP3D" target="_blank" rel="noopener noreferrer">BHP3D</a>
+                  · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+                </li>
+                <li>
+                  <a href="https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91" target="_blank" rel="noopener noreferrer">BMW M3 Coupe (E30) 1986</a>
+                  by Lexyc16
+                  · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>
+                </li>
+                <li>
+                  <a href="https://freesound.org/s/478597/" target="_blank" rel="noopener noreferrer">Car, BMW M6, Start, Idle, Accelerate</a>
+                  by Kinoton · CC0
+                </li>
+                <li>
+                  Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL
+                </li>
+                <li>
+                  Elevation: NASA/USGS SRTM via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a>
+                </li>
+                <li>
+                  Surface textures: <a href="https://polyhaven.com" target="_blank" rel="noopener noreferrer">Poly Haven</a> · CC0
+                </li>
+              </ul>
+            </section>
+          </aside>
         </div>
 
-        <button type="button" id="btn-reset-car" class="pause-secondary">Reset car to start</button>
-
-        <div class="pause-drawers">
-          <details class="pause-drawer" name="pause-drawer">
-            <summary>Controls</summary>
-            <dl class="pause-keys">
-              <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Drive &amp; steer</dd></div>
-              <div><dt><kbd>Space</kbd></dt><dd>Handbrake</dd></div>
-              <div><dt><kbd>E</kbd></dt><dd>Engine on / off</dd></div>
-              <div><dt><kbd>C</kbd></dt><dd>Camera view</dd></div>
-              <div><dt><kbd>M</kbd></dt><dd>Full map</dd></div>
-              <div><dt><kbd>L</kbd></dt><dd>Cycle lighting</dd></div>
-              <div><dt><kbd>N</kbd> / <kbd>H</kbd></dt><dd>Sound / Horn</dd></div>
-              <div><dt><kbd>Esc</kbd> / <kbd>P</kbd></dt><dd>Pause menu</dd></div>
-            </dl>
-          </details>
-
-          <details class="pause-drawer" name="pause-drawer">
-            <summary>Credits</summary>
-            <ul class="pause-credits">
-              <li>
-                <a href="https://sketchfab.com/3d-models/maruti-suzuki-zen-x-outlaw-project-52d9638214c74b358ce6857279670030" target="_blank" rel="noopener noreferrer">Maruti Suzuki Zen x Outlaw Project</a>
-                by <a href="https://sketchfab.com/subink" target="_blank" rel="noopener noreferrer">Subin</a>
-                · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
-              </li>
-              <li>
-                <a href="https://sketchfab.com/3d-models/2024-maruti-suzuki-eeco-6d1931e262534c96a096b2d18bbc54b9" target="_blank" rel="noopener noreferrer">2024 Maruti Suzuki Eeco</a>
-                by <a href="https://sketchfab.com/BHP3D" target="_blank" rel="noopener noreferrer">BHP3D</a>
-                · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
-              </li>
-              <li>
-                <a href="https://sketchfab.com/3d-models/2013-suzuki-wagonr-71112627f42342099ff95b59e7532663" target="_blank" rel="noopener noreferrer">2013 Suzuki WagonR</a>
-                by <a href="https://sketchfab.com/BHP3D" target="_blank" rel="noopener noreferrer">BHP3D</a>
-                · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
-              </li>
-              <li>
-                <a href="https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91" target="_blank" rel="noopener noreferrer">BMW M3 Coupe (E30) 1986</a>
-                by Lexyc16
-                · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>
-              </li>
-              <li>
-                <a href="https://freesound.org/s/478597/" target="_blank" rel="noopener noreferrer">Car, BMW M6, Start, Idle, Accelerate</a>
-                by Kinoton · CC0
-              </li>
-              <li>
-                Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL
-              </li>
-              <li>
-                Elevation: NASA/USGS SRTM via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a>
-              </li>
-              <li>
-                Surface textures: <a href="https://polyhaven.com" target="_blank" rel="noopener noreferrer">Poly Haven</a> · CC0
-              </li>
-            </ul>
-          </details>
-        </div>
+        <footer class="nfs-bottombar">
+          <div class="nfs-hint"><kbd>Esc</kbd><span id="nfs-exit-hint">Exit Garage</span></div>
+          <div class="nfs-hint"><kbd>↑↓</kbd><span>Navigate</span><kbd>Enter</kbd><span>Select</span></div>
+        </footer>
       </div>
     </dialog>
 

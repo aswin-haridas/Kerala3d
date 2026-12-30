@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { buildAmbattukavuWorld } from './world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
@@ -21,6 +22,7 @@ import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine 
 import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './loading.js';
 import { createPipeline } from './render.js';
+import { createAtmosphere } from './zones/atmosphere.js';
 import { createSharpness } from './sharpness.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
@@ -49,6 +51,16 @@ const resumeLabelEl = document.querySelector('#btn-resume span');
 const pauseLocationEl = document.getElementById('pause-location');
 const pauseVehiclesEl = document.getElementById('pause-vehicles');
 const pauseSoundBtn = document.getElementById('pause-sound');
+const pauseSoundLabel = pauseSoundBtn.querySelector('span');
+const nfsCarNameEl = document.getElementById('nfs-car-name');
+const nfsStatCarEl = document.getElementById('nfs-stat-car');
+const nfsStatLocEl = document.getElementById('nfs-stat-loc');
+const nfsStatTimeEl = document.getElementById('nfs-stat-time');
+const nfsStatCamEl = document.getElementById('nfs-stat-cam');
+const nfsExitHintEl = document.getElementById('nfs-exit-hint');
+const nfsTabBtns = Array.from(pauseMenu.querySelectorAll('.nfs-item[data-tab]'));
+const nfsPips = Array.from(pauseMenu.querySelectorAll('.nfs-pip[data-tab]'));
+const nfsPanels = Array.from(pauseMenu.querySelectorAll('.nfs-card[data-panel]'));
 const pauseCameraBtns = Array.from(pauseMenu.querySelectorAll('[data-camera]'));
 const pauseTimeBtns = Array.from(pauseMenu.querySelectorAll('[data-time]'));
 const winOverlay = document.getElementById('win-overlay');
@@ -104,7 +116,9 @@ const pipeline = createPipeline(renderer, scene, camera);
 
 const sky = new Sky();
 sky.scale.setScalar(3800);
+sky.renderOrder = -2;
 scene.add(sky);
+const atmosphere = createAtmosphere(scene);
 const pmrem = softwareRendering ? null : new THREE.PMREMGenerator(renderer);
 let envRT = null;
 
@@ -147,6 +161,8 @@ const TIMES = [
     fogDensity: 0.0011,
     exposure: 0.42,
     balance: [1.07, 1, 0.9],
+    hazeStrength: 0.09,
+    contrast: 1.04,
     sunColor: 0xffe9c4,
     sunIntensity: 5.6,
     hemiIntensity: 0.7,
@@ -167,6 +183,8 @@ const TIMES = [
     fogDensity: 0.0015,
     exposure: 0.8,
     balance: [1.02, 1, 0.98],
+    hazeStrength: 0.12,
+    contrast: 1.05,
     sunColor: 0xffa65c,
     sunIntensity: 3.2,
     hemiIntensity: 0.8,
@@ -187,6 +205,8 @@ const TIMES = [
     fogDensity: 0.0022,
     exposure: 1.3,
     balance: [1, 1, 1],
+    hazeStrength: 0.05,
+    contrast: 1.06,
     sunColor: 0x6f96c4,
     sunIntensity: 1.1,
     hemiIntensity: 1.5,
@@ -208,6 +228,8 @@ const TIMES = [
     fogDensity: 0.0036,
     exposure: 0.56,
     balance: [0.88, 0.96, 1.08],
+    hazeStrength: 0.16,
+    contrast: 1.04,
     sunColor: 0xaec4d8,
     sunIntensity: 1.9,
     hemiIntensity: 1.15,
@@ -221,62 +243,6 @@ const TIMES = [
   },
 ];
 let timeIdx = 0;
-
-// GPU-friendly rain streak system (LineSegments following camera, visible only in Monsoon)
-const RAIN_COUNT = 1200;
-const RAIN_SPAN_X = 48;
-const RAIN_SPAN_Y = 26;
-const RAIN_STREAK = 0.85;
-const rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
-const rainSpeeds = new Float32Array(RAIN_COUNT);
-for (let i = 0; i < RAIN_COUNT; i++) {
-  const rx = (Math.random() - 0.5) * RAIN_SPAN_X;
-  const ry = Math.random() * RAIN_SPAN_Y;
-  const rz = (Math.random() - 0.5) * RAIN_SPAN_X;
-  const idx = i * 6;
-  rainPositions[idx] = rx;
-  rainPositions[idx + 1] = ry;
-  rainPositions[idx + 2] = rz;
-  rainPositions[idx + 3] = rx - 0.14;
-  rainPositions[idx + 4] = ry - RAIN_STREAK;
-  rainPositions[idx + 5] = rz + 0.06;
-  rainSpeeds[i] = 22 + Math.random() * 14;
-}
-const rainGeo = new THREE.BufferGeometry();
-rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-const rainMat = new THREE.LineBasicMaterial({
-  color: 0xcfe2f3,
-  transparent: true,
-  opacity: 0.36,
-  depthWrite: false,
-});
-const rain = new THREE.LineSegments(rainGeo, rainMat);
-rain.frustumCulled = false;
-rain.visible = false;
-scene.add(rain);
-
-function updateRain(dt) {
-  rain.visible = timeIdx === 3 && !state.mapView;
-  if (!rain.visible) return;
-  rain.position.set(camera.position.x, camera.position.y - 6, camera.position.z);
-  const attr = rainGeo.attributes.position;
-  const arr = attr.array;
-  for (let i = 0; i < RAIN_COUNT; i++) {
-    const idx = i * 6;
-    const dy = rainSpeeds[i] * dt;
-    let y = arr[idx + 1] - dy;
-    if (y < -4) {
-      y += RAIN_SPAN_Y;
-      arr[idx] = (Math.random() - 0.5) * RAIN_SPAN_X;
-      arr[idx + 2] = (Math.random() - 0.5) * RAIN_SPAN_X;
-    }
-    arr[idx + 1] = y;
-    arr[idx + 3] = arr[idx] - 0.14;
-    arr[idx + 4] = y - RAIN_STREAK;
-    arr[idx + 5] = arr[idx + 2] + 0.06;
-  }
-  attr.needsUpdate = true;
-}
 
 const AREA_LIGHT_SPECS = [
   { id: 'ambattukavu-metro', y: 8.8, color: 0xe0f4ff, base: 160, dist: 70 },
@@ -349,12 +315,12 @@ function updateAreaLights(x, z, scale) {
 let bmwHeadMat = null;
 const bmwHeadlights = [];
 
-function applyTime(idx) {
+function applyTime(idx, lx, lz) {
   const t = TIMES[idx];
   const u = sky.material.uniforms;
   u.turbidity.value = t.turbidity;
   u.rayleigh.value = t.rayleigh;
-  u.mieCoefficient.value = 0.005;
+  u.mieCoefficient.value = idx === 3 ? 0.002 : 0.005;
   u.mieDirectionalG.value = 0.82;
 
   const phi = THREE.MathUtils.degToRad(90 - t.elevation);
@@ -368,7 +334,7 @@ function applyTime(idx) {
   hemiLight.intensity = t.hemiIntensity;
   hemiLight.color.setHex(t.hemiSky ?? 0xfff1dc);
   renderer.toneMappingExposure = t.exposure;
-  scene.environmentIntensity = idx === 0 ? 0.25 : idx === 1 ? 0.4 : 0.22;
+  scene.environmentIntensity = idx === 0 ? 0.25 : idx === 1 ? 0.4 : idx === 3 ? 0.32 : 0.22;
 
   if (pmrem) {
     const envScene = new THREE.Scene();
@@ -398,9 +364,7 @@ function applyTime(idx) {
       b.material.emissiveIntensity = lit ? t.lampGlow * 1.4 : 0;
     }
   });
-  const lx = typeof state === 'undefined' ? SPAWN.x : state.x;
-  const lz = typeof state === 'undefined' ? SPAWN.z : state.z;
-  updateAreaLights(lx, lz, t.areaLightScale);
+  updateAreaLights(lx ?? state.x, lz ?? state.z, t.areaLightScale);
   bmwHeadlights.forEach((hl) => {
     hl.intensity = t.headlightIntensity;
     hl.visible = hl.intensity > 0;
@@ -409,10 +373,10 @@ function applyTime(idx) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
   }
   setTrafficLightGlow(animatables.traffic, t.trafficHeadGlow ?? 0, t.trafficTailGlow ?? 0);
-  rain.visible = idx === 3 && (typeof state === 'undefined' ? true : !state.mapView);
+  atmosphere.setTime(idx, sunDirVec, t.fog, t.sunColor);
   timeBtn.textContent = t.name;
 }
-applyTime(0);
+applyTime(0, SPAWN.x, SPAWN.z);
 
 const collected = new Set();
 const beacons = [];
@@ -614,8 +578,24 @@ let bmwWheelRig = null;
 let activeVehicleIdx = 0;
 const altVehicleCache = new Map();
 const gltfLoader = new GLTFLoader();
+const FLAT_NORMAL_TEX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaPgPAAODAgAApfuJAAAAAElFTkSuQmCC';
+const WHITE_TEX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC';
+const ZEN_TEXTURES = new Set([
+  'Car_paint_Base_Color.jpg', 'Car_paint_Metallic.jpg', 'Car_paint_Roughness.jpg',
+  'Fender_front_Base_Color.jpg', 'Fender_front_Metallic.jpg', 'Fender_front_Roughness.jpg',
+  'fender_rear_Base_Color.jpg', 'fender_rear_Metallic.jpg', 'fender_rear_Roughness.jpg',
+  'Grnd_Shadow2.png', 'headlamp.jpg',
+  'Radiator_Base_Color.jpg', 'Radiator_Metallic.jpg', 'Radiator_Normal.jpg', 'Radiator_Roughness.jpg',
+  'TurbofanTexture_F_Base_Color.jpg', 'TurbofanTexture_F_Metallic.jpg', 'TurbofanTexture_F_Roughness.jpg',
+  'TurbofanTexture_R_Base_Color.jpg', 'TurbofanTexture_R_Metallic.jpg', 'TurbofanTexture_R_Normal.jpg', 'TurbofanTexture_R_Roughness.jpg',
+  'Turbofan_Base_Color.jpg', 'Turbofan_Metallic.jpg', 'Turbofan_Roughness.jpg',
+  'Tyre_Base_Color.jpg', 'Tyre_Height.jpg', 'Tyre_Metallic.jpg', 'Tyre_Roughness.jpg',
+  'Zen_windows_Glass_BaseColor.jpg', 'Zen_windows_Glass_Roughness.jpg',
+]);
 const VEHICLE_SPECS = [
   { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
+  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/source/Zen_Cyber.fbx', texBase: 'models/zen/textures/', texMap: ZEN_TEXTURES, targetLen: 3.5, eye: [0.28, 1.04, -0.05], wheelRadius: 0.28 },
+  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.fbx', parts: 2, texBase: 'models/eeco/', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
   { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
   { id: 'jeep', label: '4x4 Jeep', url: 'models/vehicles/off-road-4x4.glb', targetLen: 4.2, eye: [0.34, 1.38, -0.1], wheelRadius: 0.38 },
   { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
@@ -785,9 +765,46 @@ const pauseVehicleBtns = VEHICLE_SPECS.map((spec, idx) => {
 });
 
 function syncVehicleUI() {
+  const label = VEHICLE_SPECS[activeVehicleIdx]?.label ?? 'BMW E30';
+  if (nfsCarNameEl) nfsCarNameEl.textContent = label;
+  if (nfsStatCarEl) nfsStatCarEl.textContent = label;
   pauseVehicleBtns.forEach((btn, i) => {
     btn.setAttribute('aria-pressed', String(i === activeVehicleIdx));
   });
+}
+
+function loadVehicleModel(spec, onLoad, onError) {
+  if (!/\.fbx$/i.test(spec.url)) {
+    gltfLoader.load(spec.url, (gltf) => onLoad(gltf.scene), undefined, onError);
+    return;
+  }
+  const manager = new THREE.LoadingManager();
+  if (spec.texMap) {
+    manager.setURLModifier((url) => {
+      if (/\.fbx$/i.test(url) || url.startsWith('data:')) return url;
+      const base = url.split(/[\\/]/).pop() || '';
+      if (spec.texMap.has(base)) return spec.texBase + base;
+      const jpg = base.replace(/\.png$/i, '.jpg');
+      if (spec.texMap.has(jpg)) return spec.texBase + jpg;
+      return /normal/i.test(base) ? FLAT_NORMAL_TEX : WHITE_TEX;
+    });
+  }
+  const loader = new FBXLoader(manager);
+  if (!spec.parts) {
+    loader.load(spec.url, onLoad, undefined, onError);
+    return;
+  }
+
+  // The Eeco FBX exceeds the per-file limit for Workers Static Assets.
+  const parts = Array.from({ length: spec.parts }, async (_, index) => {
+    const response = await fetch(`${spec.url}.part${index + 1}`);
+    if (!response.ok) throw new Error(`Could not load ${response.url} (HTTP ${response.status})`);
+    return response.blob();
+  });
+  Promise.all(parts)
+    .then((chunks) => new Blob(chunks).arrayBuffer())
+    .then((buffer) => onLoad(loader.parse(buffer, spec.texBase)))
+    .catch(onError);
 }
 
 function selectVehicle(idx) {
@@ -802,17 +819,20 @@ function selectVehicle(idx) {
     return;
   }
   if (vehicleBtn) vehicleBtn.textContent = `Loading ${spec.label}…`;
-  gltfLoader.load(
-    spec.url,
-    (gltf) => {
-      const root = gltf.scene;
+  loadVehicleModel(
+    spec,
+    (root) => {
       const wheels = [];
       root.traverse((child) => {
         if (child.isMesh) {
+          if (/ground|shadow|studio|dome/i.test(child.name || '')) {
+            child.visible = false;
+            return;
+          }
           child.castShadow = true;
           child.receiveShadow = true;
         }
-        if (/wheel/i.test(child.name || '') && (child.isMesh || child.isGroup)) {
+        if (/wheel|tyre|tire/i.test(child.name || '') && (child.isMesh || child.isGroup)) {
           wheels.push(child);
         }
       });
@@ -836,7 +856,6 @@ function selectVehicle(idx) {
         if (state.paused) pipeline.render();
       }
     },
-    undefined,
     (err) => {
       console.warn('Vehicle load error:', err);
       showToast(`Could not load ${spec.label}`);
@@ -959,10 +978,32 @@ function pauseSoundWhenHidden() {
   else state.audioCtx.resume();
 }
 
+function setGarageTab(tab) {
+  nfsTabBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.tab === tab)));
+  nfsPips.forEach((pip) => pip.setAttribute('aria-selected', String(pip.dataset.tab === tab)));
+  nfsPanels.forEach((panel) => { panel.hidden = panel.dataset.panel !== tab; });
+}
+
+function frameGarageCamera() {
+  bmwWindows.forEach((pane) => { pane.visible = true; });
+  const angle = car.heading + 0.58;
+  camera.up.set(0, 1, 0);
+  camera.position.set(
+    car.x + Math.sin(angle) * 5.2,
+    car.y + 1.32,
+    car.z + Math.cos(angle) * 5.2
+  );
+  camera.lookAt(car.x - Math.cos(car.heading) * 0.45, car.y + 0.78, car.z + Math.sin(car.heading) * 0.45);
+}
+
 function syncPauseUI() {
-  pauseLocationEl.textContent = neighbourhoodAt(state.x, state.z);
+  const loc = neighbourhoodAt(state.x, state.z);
+  pauseLocationEl.textContent = loc;
+  if (nfsStatLocEl) nfsStatLocEl.textContent = loc;
+  if (nfsStatTimeEl) nfsStatTimeEl.textContent = TIMES[timeIdx].name;
+  if (nfsStatCamEl) nfsStatCamEl.textContent = state.driverView ? 'Driver' : 'Chase';
   syncVehicleUI();
-  pauseSoundBtn.textContent = muted ? 'Muted' : 'On';
+  if (pauseSoundLabel) pauseSoundLabel.textContent = muted ? 'Sound: Muted' : 'Sound: On';
   pauseSoundBtn.setAttribute('aria-pressed', String(muted));
   pauseCameraBtns.forEach((btn) => {
     const isDriver = btn.dataset.camera === 'driver';
@@ -984,9 +1025,14 @@ function openPause(isStart = false) {
   state.paused = true;
   pipeline.look.uMotionBlur.value = 0;
   pauseBtn.setAttribute('aria-expanded', 'true');
-  if (pauseTitleEl) pauseTitleEl.textContent = isStart === true ? 'Kerala 3D' : 'Menu';
-  if (resumeLabelEl) resumeLabelEl.textContent = isStart === true ? 'Start Drive' : 'Resume Drive';
+  const exitText = isStart === true ? 'Start Drive' : 'Exit Garage';
+  if (pauseTitleEl) pauseTitleEl.textContent = 'GARAGE';
+  if (resumeLabelEl) resumeLabelEl.textContent = exitText;
+  if (nfsExitHintEl) nfsExitHintEl.textContent = exitText;
+  setGarageTab('overview');
   syncPauseUI();
+  frameGarageCamera();
+  pipeline.render();
   state.audioCtx?.suspend();
   pauseMenu.showModal();
 }
@@ -999,6 +1045,8 @@ function onPauseClosed() {
   state.paused = false;
   pauseBtn.setAttribute('aria-expanded', 'false');
   clearKeys();
+  applyDriverView();
+  placeCarCamera(CAMERA_SETTLE_SECONDS);
   if (!document.hidden) state.audioCtx?.resume();
 }
 
@@ -1222,6 +1270,13 @@ window.addEventListener('keydown', (e) => {
   if (/^(SELECT|INPUT|TEXTAREA)$/.test(e.target?.tagName)) return;
   if (pauseMenu.open) {
     if (!e.repeat && e.code === 'KeyP') closePause();
+    if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+      const items = Array.from(pauseMenu.querySelectorAll('.nfs-item'));
+      const i = items.indexOf(document.activeElement);
+      const next = (i + (e.code === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      e.preventDefault();
+      items[next]?.focus();
+    }
     return;
   }
   if (DRIVE_SCROLL_KEYS.has(e.code)) e.preventDefault();
@@ -1357,7 +1412,8 @@ touchButtons.forEach((btn) => {
 pauseBtn.addEventListener('click', openPause);
 pauseMenu.addEventListener('close', onPauseClosed);
 document.getElementById('btn-resume').addEventListener('click', closePause);
-pauseMenu.querySelector('[data-pause-close]').addEventListener('click', closePause);
+nfsTabBtns.forEach((btn) => btn.addEventListener('click', () => setGarageTab(btn.dataset.tab)));
+nfsPips.forEach((pip) => pip.addEventListener('click', () => setGarageTab(pip.dataset.tab)));
 pauseSoundBtn.addEventListener('click', () => {
   toggleSound();
   syncPauseUI();
@@ -1367,6 +1423,7 @@ pauseCameraBtns.forEach((btn) => {
     const wantDriver = btn.dataset.camera === 'driver';
     if (wantDriver !== state.driverView) toggleDriverView();
     syncPauseUI();
+    frameGarageCamera();
     pipeline.render();
   });
 });
@@ -1409,6 +1466,7 @@ window.addEventListener('resize', () => {
 
 function showAtSharpness(ratio) {
   renderer.setPixelRatio(ratio);
+  atmosphere.setPixelRatio(ratio);
   pipeline.resize();
 }
 
@@ -1778,7 +1836,7 @@ function animate() {
 
   updateSignals?.(t);
   updateBoats?.(t);
-  updateRain(dt);
+  atmosphere.update(t, camera, state.mapView, sunDirVec);
   hearSurroundings(dt);
   const uniforms = animatables.shaderUniforms;
   for (let i = 0; i < uniforms.length; i++) uniforms[i].uTime.value = t;
@@ -1846,6 +1904,9 @@ function animate() {
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);
   look.uBalance.value.fromArray(curTime.balance);
+  look.uHazeColor.value.setHex(curTime.fog);
+  look.uHazeStrength.value = state.mapView ? 0.0 : curTime.hazeStrength;
+  look.uContrast.value = state.mapView ? 1.0 : curTime.contrast;
   const sunWorld = tmpPt.copy(sunDirVec).multiplyScalar(500).add(camera.position).project(camera);
   if (Number.isFinite(sunWorld.x) && Number.isFinite(sunWorld.y)) {
     look.uSunScreen.value.set(
@@ -1854,8 +1915,8 @@ function animate() {
     );
   }
   const facingSun = Math.max(0, camera.getWorldDirection(tmpAhead).dot(sunDirVec));
-  look.uSunStrength.value = (timeIdx === 1 ? 0.28 : timeIdx === 0 ? 0.05 : timeIdx === 3 ? 0.02 : 0.04) * facingSun;
-  const volBase = timeIdx === 1 ? 0.92 : timeIdx === 3 ? 0.36 : timeIdx === 0 ? 0.3 : 0.0;
+  look.uSunStrength.value = (timeIdx === 1 ? 0.16 : timeIdx === 0 ? 0.04 : timeIdx === 3 ? 0.03 : 0.04) * facingSun;
+  const volBase = timeIdx === 1 ? 0.52 : timeIdx === 3 ? 0.34 : timeIdx === 0 ? 0.26 : 0.0;
   look.uVolumetric.value = state.mapView ? 0.0 : volBase * facingSun;
   look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : 1.0, 8, dt);
   const speedBlur = THREE.MathUtils.clamp((Math.abs(car.speed) - 10) / 22, 0, 1);

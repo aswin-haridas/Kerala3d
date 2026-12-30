@@ -83,6 +83,9 @@ const COMPOSITE_FRAGMENT = `
   uniform vec3 uSunColor;
   uniform float uSunStrength;
   uniform float uVolumetric;
+  uniform vec3 uHazeColor;
+  uniform float uHazeStrength;
+  uniform float uContrast;
   uniform float uStrength;
   uniform vec3 uBalance;
   ${VIEW_Z}
@@ -110,36 +113,57 @@ const COMPOSITE_FRAGMENT = `
     vec3 color = max(texture2D(tScene, vUv).rgb, vec3(0.0));
     if (uStrength > 0.001) {
       float here = viewZAt(vUv);
+      float hereDist = max(0.0, -here);
       color *= mix(1.0, softOcclusion(here), uStrength);
+
+      // Gentle dual-lobe Mie sun halo (soft glow through humid tropical air)
       float sunDistance = length((vUv - uSunScreen) * vec2(uAspect, 1.0));
-      color += uSunColor * exp(-sunDistance * 3.8) * uSunStrength * uStrength * 0.4;
+      float halo = exp(-sunDistance * 3.8) * 0.22 + exp(-sunDistance * 16.0) * 0.14;
+      color += uSunColor * halo * uSunStrength * uStrength;
+
+      // 360-degree humid Kerala aerial perspective & horizon scattering
+      float horizon = exp(-abs(vUv.y - 0.5) * 4.8);
+      if (uHazeStrength > 0.002) {
+        float distHaze = smoothstep(70.0, 560.0, hereDist);
+        float skyBand = smoothstep(1400.0, 3800.0, hereDist) * horizon * 0.36;
+        float scatter = (distHaze * (0.14 + 0.86 * horizon) + skyBand) * uHazeStrength * uStrength;
+        float sunWarm = exp(-sunDistance * 1.9) * 0.34;
+        vec3 hazeTint = mix(uHazeColor, uSunColor, clamp(sunWarm, 0.0, 0.38));
+        color += hazeTint * scatter;
+      }
+
+      // Refined 8-tap volumetric light shafts when facing the sun
       if (uVolumetric > 0.005) {
         vec2 toSun = uSunScreen - vUv;
         float toSunLen = max(length(toSun), 1e-4);
-        float marchDist = min(toSunLen * 0.72, 0.62);
-        vec2 marchStep = (toSun / toSunLen) * (marchDist / 6.0);
+        float marchDist = min(toSunLen * 0.74, 0.65);
+        vec2 marchStep = (toSun / toSunLen) * (marchDist / 8.0);
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         vec2 sampleUv = vUv + marchStep * jitter;
         float shafts = 0.0;
         float decay = 1.0;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 8; i++) {
           float inBounds = step(0.0, sampleUv.x) * step(sampleUv.x, 1.0) * step(0.0, sampleUv.y) * step(sampleUv.y, 1.0);
           vec2 suv = clamp(sampleUv, vec2(0.001), vec2(0.999));
           float sDist = max(0.0, -viewZAt(suv));
-          shafts += smoothstep(180.0, 950.0, sDist) * decay * inBounds;
-          decay *= 0.84;
+          shafts += smoothstep(160.0, 920.0, sDist) * decay * inBounds;
+          decay *= 0.86;
           sampleUv += marchStep;
         }
-        shafts *= (1.0 / 6.0);
-        float hereDist = max(0.0, -here);
-        float distHaze = smoothstep(50.0, 420.0, hereDist);
-        float horizon = exp(-abs(vUv.y - 0.5) * 5.2);
-        float haze = distHaze * (0.2 + 0.8 * horizon);
-        color += uSunColor * (shafts * exp(-sunDistance * 2.4) * 0.42 + haze * 0.08) * uVolumetric * uStrength;
+        shafts *= (1.0 / 8.0);
+        float shaftFalloff = exp(-sunDistance * 2.2) * (0.72 + 0.28 * horizon);
+        color += uSunColor * shafts * shaftFalloff * 0.26 * uVolumetric * uStrength;
       }
+
+      // Subtle time-of-day color balance & clean linear contrast pivot
       color *= mix(vec3(1.0), uBalance, uStrength);
+      float cAmt = mix(1.0, uContrast, uStrength);
+      if (abs(cAmt - 1.0) > 0.001) {
+        const float pivot = 0.18;
+        color = max(pivot * pow(max(color / pivot, vec3(1e-4)), vec3(cAmt)), vec3(0.0));
+      }
       vec2 edge = vUv - 0.5;
-      color *= 1.0 - dot(edge, edge) * 0.28 * uStrength;
+      color *= 1.0 - dot(edge, edge) * 0.26 * uStrength;
     }
     gl_FragColor = vec4(color, 1.0);
   }
@@ -212,6 +236,9 @@ export function createPipeline(renderer, scene, camera) {
     uSunColor: { value: new THREE.Color(0xfff5dc) },
     uSunStrength: { value: 0 },
     uVolumetric: { value: 0 },
+    uHazeColor: { value: new THREE.Color(0xb7d4e2) },
+    uHazeStrength: { value: 0.06 },
+    uContrast: { value: 1.0 },
     uStrength: { value: 1 },
     uBalance: { value: new THREE.Vector3(1, 1, 1) },
     uTime: { value: 0 },
@@ -224,6 +251,9 @@ export function createPipeline(renderer, scene, camera) {
     uSunColor: look.uSunColor,
     uSunStrength: look.uSunStrength,
     uVolumetric: look.uVolumetric,
+    uHazeColor: look.uHazeColor,
+    uHazeStrength: look.uHazeStrength,
+    uContrast: look.uContrast,
     uStrength: look.uStrength,
     uBalance: look.uBalance,
     tScene: { value: sceneTarget.texture },

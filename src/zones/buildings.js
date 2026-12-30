@@ -6,6 +6,8 @@ import { closestOnLine, frames, insidePolygon, resample } from '../polyline.js';
 import { addMerged, hash } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
 import { buildHeroHouse } from './heroHouse.js';
+import shopfronts from '../shopfronts.json' with { type: 'json' };
+import { dressShop } from '../shopfront.js';
 import { tileKey } from '../tiles.js';
 import { lanesInTile, roadClearance } from './roads.js';
 
@@ -49,7 +51,7 @@ function facingRoad(building) {
 const heroCentre = localFrame(HOME.x, HOME.z, HOME.yaw)(0, -(HOME.roadWidth / 2 + 6));
 const daycareSpot = localFrame(HOME.x, HOME.z, HOME.yaw)(32, -12);
 
-function selectBuildings(mapped) {
+export function selectBuildings(mapped) {
   const list = mapped
     .filter((b) => Math.hypot(b.x - heroCentre[0], b.z - heroCentre[1]) > 13 || b.name)
     .filter((b) => Math.hypot(b.x + 273.9, b.z - 473.9) > 6)
@@ -71,12 +73,14 @@ function createKit(scene, { culler, materials }) {
     walls: createBatch(unitBox, materials.plaster, { castShadow: true }),
     slabs: createBatch(unitBox, materials.plaster, { castShadow: true, far: 700 }),
     trim: createBatch(unitBox, materials.paint, { castShadow: true, far: DETAIL_RANGE }),
+    details: createBatch(unitBox, materials.paint, { far: 170 }),
     glass: createBatch(unitBox, materials.glass, { far: DETAIL_RANGE }),
     steel: createBatch(unitBox, materials.metal, { castShadow: true, far: DETAIL_RANGE }),
     tanks: createBatch(unitCylinder, materials.paint, { castShadow: true, far: 600 }),
     columns: createBatch(unitCylinder, materials.plaster, { castShadow: true, far: DETAIL_RANGE }),
     pipes: createBatch(unitCylinder, materials.paint, { castShadow: true, far: 200 }),
     grills: createBatch(unitBox, materials.metal, { far: 130 }),
+    lamps: createBatch(unitBox, materials.lampGlow, { far: 185 }),
     compound: createBatch(unitBox, materials.oldWall, { castShadow: true, far: 420 }),
   };
   return {
@@ -94,9 +98,9 @@ function createKit(scene, { culler, materials }) {
 
 function placer(batches, { x, z, yaw, base = heightAt(x, z) }) {
   const at = localFrame(x, z, yaw);
-  return (batch, across, y, along, w, h, d, color) => {
+  return (batch, across, y, along, w, h, d, color, tilt = 0, turn = 0) => {
     const [px, pz] = at(across, along);
-    batches[batch].place(px, base + y, pz, w, h, d, yaw, color);
+    batches[batch].place(px, base + y, pz, w, h, d, yaw + turn, color, tilt);
   };
 }
 
@@ -138,34 +142,67 @@ function pitchedRoof({ x, z, yaw, base }, width, depth, eaves, rise, hipped, col
   return geometry;
 }
 
-function addWindow(put, side, offset, y, span, { width, depth }, trim) {
+const SHUTTER_PAINTS = [WOOD, 0x3b605b, 0x4b6a7a, 0x5c3c28, 0x2d5044, 0x6b4a34];
+
+function addWindow(put, side, offset, y, span, { width, depth, seed = 0, roof = '' }, trim, shutterColor = null) {
   const front = side === 'front' || side === 'back';
   const sign = side === 'front' || side === 'right' ? 1 : -1;
   const reach = sign * ((front ? depth : width) / 2);
   const place = (batch, out, dy, w, h, thick, color) => (front
     ? put(batch, offset, y + dy, reach + sign * out, w, h, thick, color)
     : put(batch, reach + sign * out, y + dy, offset, thick, h, w, color));
-  place('trim', 0.02, 0, span + 0.16, 1.36, 0.12, trim);
-  place('glass', 0.05, 0, span, 1.2, 0.12, pick(PANES, hash(offset + reach, y)));
-  [-0.25, 0.25].forEach((rise) => place('grills', 0.12, rise, span, 0.025, 0.025, 0x3b3f42));
-  for (let bar = -1; bar <= 1; bar++) place('trim', 0.09, 0, 0.05, 1.2, 0.08, trim);
-  place('trim', 0.27, 0.82, span + 0.5, 0.09, 0.6, 0xe9e6dd);
+  const placeSide = (batch, alongShift, out, dy, w, h, thick, color) => (front
+    ? put(batch, offset + alongShift, y + dy, reach + sign * out, w, h, thick, color)
+    : put(batch, reach + sign * out, y + dy, offset + alongShift, thick, h, w, color));
+  const chajjaColor = roof === 'tile' ? 0xe7dfd0 : 0xe9e6dd;
+  place('trim', 0.02, 0, span + 0.18, 1.38, 0.13, trim);
+  place('glass', 0.05, 0, span, 1.2, 0.11, pick(PANES, hash(offset + reach, y)));
+  // Sill with subtle rain drip overhang
+  place('details', 0.09, -0.7, span + 0.28, 0.08, 0.22, chajjaColor);
+  // Security grille bars (horizontal & center vertical)
+  [-0.28, 0.0, 0.28].forEach((rise) => place('grills', 0.12, rise, span, 0.024, 0.024, 0x3b3f42));
+  // Mullions
+  for (let bar = -1; bar <= 1; bar++) placeSide('details', (bar * span) / 3, 0.09, 0, 0.045, 1.2, 0.075, trim);
+  // Optional open Kerala wooden shutters on front/side windows
+  if (shutterColor !== null && (front || seed > 0.35)) {
+    const sw = Math.min(0.42, span * 0.34);
+    [-1, 1].forEach((s) => {
+      const sx = s * (span / 2 + sw / 2 + 0.07);
+      placeSide('details', sx, 0.07, 0, sw, 1.26, 0.045, shutterColor);
+      // Recessed slat accent strip
+      placeSide('details', sx, 0.1, 0, sw * 0.72, 0.9, 0.02, 0x2b1d14);
+    });
+  }
+  // Chajja (sunshade) slab with drip fascia and side cheeks
+  place('trim', 0.28, 0.82, span + 0.54, 0.085, 0.62, chajjaColor);
+  place('details', 0.57, 0.77, span + 0.54, 0.075, 0.06, 0xd8d3c8);
+  [-1, 1].forEach((s) => {
+    placeSide('details', s * (span / 2 + 0.24), 0.26, 0.67, 0.07, 0.28, 0.56, chajjaColor);
+  });
+  // Louvered ventilator strip above front windows on traditional homes
+  if (front && roof === 'tile') {
+    place('details', 0.04, 0.95, span * 0.76, 0.22, 0.08, trim);
+    place('grills', 0.09, 0.95, span * 0.68, 0.04, 0.02, 0x2d241e);
+  }
 }
 
 function addWindows(put, house, floors, trim) {
   const frontCount = Math.max(2, Math.floor(house.width / 3.4));
   const sideCount = Math.max(1, Math.floor(house.depth / 4));
+  const shutterColor = house.roof === 'tile' || house.seed > 0.55
+    ? pick(SHUTTER_PAINTS, hash(house.z, house.seed))
+    : null;
   for (let floor = 0; floor < floors; floor++) {
     const y = 0.45 + floor * FLOOR + 1.75;
     for (let i = 0; i < frontCount; i++) {
       const offset = ((i + 0.5) / frontCount - 0.5) * house.width;
-      if (floor > 0 || i !== house.doorSlot) addWindow(put, 'front', offset, y, 1.5, house, trim);
-      if (i % 2 === 0) addWindow(put, 'back', offset, y, 1.2, house, trim);
+      if (floor > 0 || i !== house.doorSlot) addWindow(put, 'front', offset, y, 1.5, house, trim, shutterColor);
+      if (i % 2 === 0) addWindow(put, 'back', offset, y, 1.2, house, trim, null);
     }
     for (let i = 0; i < sideCount; i++) {
       const offset = ((i + 0.5) / sideCount - 0.5) * house.depth;
-      addWindow(put, 'left', offset, y, 1.1, house, trim);
-      addWindow(put, 'right', offset, y, 1.1, house, trim);
+      addWindow(put, 'left', offset, y, 1.1, house, trim, shutterColor);
+      addWindow(put, 'right', offset, y, 1.1, house, trim, shutterColor);
     }
   }
 }
@@ -173,40 +210,113 @@ function addWindows(put, house, floors, trim) {
 function addPorch(put, house, floors, trim, doorAcross) {
   const front = house.depth / 2;
   const span = Math.min(house.width * 0.55, 4.6);
-  put('trim', doorAcross, 1.5, front + 0.04, 1.15, 2.15, 0.12, WOOD);
+  // Front door frame, recessed panels, handle, and transom fanlight
+  put('trim', doorAcross, 1.5, front + 0.04, 1.22, 2.18, 0.12, WOOD);
+  [-0.28, 0.28].forEach((side) => [0.95, 2.02].forEach((y) => put('details', doorAcross + side, y, front + 0.11, 0.42, 0.84, 0.04, 0x422818)));
+  put('details', doorAcross + 0.08, 1.38, front + 0.13, 0.03, 0.22, 0.04, 0xc9a84c);
+  put('glass', doorAcross, 2.74, front + 0.05, 1.12, 0.28, 0.08, 0x1e2c33);
+  put('details', doorAcross, 2.74, front + 0.1, 1.16, 0.04, 0.05, WOOD);
   if (roadClearance(...localFrame(house.x, house.z, house.yaw)(doorAcross, front + 2.7)) < 0.6) return;
-  put('slabs', doorAcross, 0.24, front + 1.1, span, 0.42, 2.2, 0xa56a52);
-  put('slabs', doorAcross, 0.1, front + 2.4, span * 0.6, 0.2, 0.6, 0xa56a52);
-  put('slabs', doorAcross, FLOOR + 0.35, front + 1.15, span + 0.4, 0.2, 2.5, 0xf3f0e8);
-  [-1, 1].forEach((side) => put('columns', doorAcross + side * (span / 2 - 0.2), 1.85, front + 2, 0.3, 2.9, 0.3, 0xf6f4ee));
-  [-0.28, 0.28].forEach((side) => [0.95, 2.02].forEach((y) => put('trim', doorAcross + side, y, front + 0.11, 0.42, 0.86, 0.04, 0x4a2e1c)));
+  // Sit-out plinth with dark damp skirting and two entry steps
+  const stepColor = hash(house.x, house.z + 1) > 0.45 ? 0xa56a52 : 0x8d867c;
+  put('slabs', doorAcross, 0.24, front + 1.1, span, 0.42, 2.2, stepColor);
+  put('details', doorAcross, 0.08, front + 1.1, span + 0.06, 0.16, 2.26, 0x625a52);
+  put('slabs', doorAcross, 0.2, front + 2.34, span * 0.62, 0.22, 0.42, stepColor);
+  put('slabs', doorAcross, 0.07, front + 2.66, span * 0.56, 0.14, 0.34, stepColor);
+  // Porch roof slab + crisp drip band
+  put('slabs', doorAcross, FLOOR + 0.35, front + 1.15, span + 0.46, 0.2, 2.56, 0xf3f0e8);
+  put('details', doorAcross, FLOOR + 0.46, front + 2.41, span + 0.5, 0.07, 0.1, trim);
+  const porch = shopfronts[tileKey(house.x, house.z)];
+  if (porch && span >= 2.7) {
+    const shade = parseInt(porch.canopy.slice(1), 16);
+    const x = doorAcross + porch.side * (span / 2 - 0.5);
+    put('tanks', x, 0.63, front + 1.25, 0.4, 0.36, 0.4, shade);
+    put('tanks', x, 0.8, front + 1.25, 0.45, 0.06, 0.45, 0x9f5838);
+    put('tanks', x, 0.94, front + 1.25, 0.35, 0.25, 0.35, 0x4f7138);
+  }
+  // Warm porch ceiling lantern (auto-illuminates at evening/night/monsoon)
+  put('details', doorAcross, FLOOR + 0.21, front + 1.28, 0.22, 0.08, 0.22, 0x3a3530);
+  put('lamps', doorAcross, FLOOR + 0.11, front + 1.28, 0.16, 0.14, 0.16, 0xffe4a0);
+  // Columns with base plinths and top capitals
+  [-1, 1].forEach((side) => {
+    const cx = doorAcross + side * (span / 2 - 0.2);
+    put('columns', cx, 1.85, front + 2, 0.3, 2.9, 0.3, 0xf6f4ee);
+    put('details', cx, 0.62, front + 2, 0.4, 0.34, 0.4, trim);
+    put('details', cx, 3.28, front + 2, 0.38, 0.14, 0.38, 0xe8e4d8);
+    // Low side parapet wall flanking sit-out
+    put('details', cx, 0.85, front + 1.0, 0.16, 0.78, 1.9, 0xe8e3d6);
+    put('details', cx, 1.27, front + 1.0, 0.22, 0.07, 1.96, trim);
+  });
   if (floors < 2) return;
-  put('steel', doorAcross, FLOOR + 1.35, front + 2.25, span + 0.2, 0.06, 0.06, 0xc9ced1);
-  for (let i = 0; i <= 8; i++) put('steel', doorAcross + (i / 8 - 0.5) * (span + 0.1), FLOOR + 0.9, front + 2.25, 0.05, 0.95, 0.05, 0xc9ced1);
+  // Upper-floor balcony railing with concrete bottom curb, steel rails & balusters
+  put('details', doorAcross, FLOOR + 0.58, front + 2.26, span + 0.28, 0.26, 0.16, 0xedeae1);
+  put('steel', doorAcross, FLOOR + 1.38, front + 2.26, span + 0.26, 0.06, 0.06, 0xc9ced1);
+  put('details', doorAcross, FLOOR + 1.04, front + 2.26, span + 0.2, 0.035, 0.035, 0xc9ced1);
+  for (let i = 0; i <= 10; i++) {
+    put('details', doorAcross + (i / 10 - 0.5) * (span + 0.1), FLOOR + 0.98, front + 2.26, 0.04, 0.78, 0.04, 0xb8bec2);
+  }
+  [-1, 1].forEach((side) => put('steel', doorAcross + side * (span / 2 + 0.08), FLOOR + 1.38, front + 1.15, 0.06, 0.06, 2.26, 0xc9ced1));
 }
 
 function addFittings(put, { width, depth, seed }, top, trim) {
   const front = depth / 2 + 0.07;
   const side = seed > 0.5 ? 1 : -1;
+  // Rainwater downpipes with wall clamp rings
   put('pipes', side * (width / 2 - 0.25), top / 2, front, 0.1, top, 0.1, 0xb9b4a8);
   put('pipes', -side * (width / 2 + 0.07), top / 2, -depth * 0.3, 0.1, top, 0.1, 0xb9b4a8);
+  for (let y = 1.2; y < top - 0.4; y += 2.2) {
+    put('grills', side * (width / 2 - 0.25), y, front - 0.02, 0.15, 0.045, 0.13, 0x52565a);
+  }
+  // Electric meter box and service conduit
   put('trim', side * (width / 2 - 0.7), 1.75, front, 0.34, 0.46, 0.14, 0x6f7478);
+  put('details', side * (width / 2 - 0.7), 1.82, front + 0.08, 0.18, 0.12, 0.02, 0x26292c);
   put('pipes', side * (width / 2 - 0.7), (top + 1.9) / 2, front, 0.035, top - 1.9, 0.035, 0x2c2e30);
+  // Wall plinth skirting & damp-course molding
+  put('details', 0, 0.12, 0, width + 0.22, 0.24, depth + 0.22, 0x665f56);
+  put('slabs', 0, 0.62, 0, width + 0.05, 0.36, depth + 0.05, trim);
+  // Subtle front corner pilasters on mid-detail houses
+  if (seed > 0.35) {
+    [-1, 1].forEach((s) => {
+      put('details', s * (width / 2 - 0.12), top / 2, depth / 2 + 0.02, 0.28, top, 0.08, trim);
+    });
+  }
   if (seed < 0.35) return;
+  // AC outdoor unit with fan grille & L-brackets
   put('trim', side * (width / 2 + 0.24), top - 1.1, depth * 0.12, 0.36, 0.6, 0.86, 0xdedfda);
   put('grills', side * (width / 2 + 0.43), top - 1.1, depth * 0.12, 0.03, 0.46, 0.46, 0x2b2e30);
-  put('slabs', 0, 0.62, 0, width + 0.05, 0.36, depth + 0.05, trim);
+  [-0.3, 0.3].forEach((dz) => put('grills', side * (width / 2 + 0.22), top - 1.44, depth * 0.12 + dz, 0.42, 0.04, 0.05, 0x45494d));
 }
 
-function addEaves(put, { width, depth }, base, rise, hipped, color) {
+function addEaves(put, { width, depth }, base, rise, hipped, color, tiled = false) {
   const [w, d] = [width + 1.7, depth + 1.7];
+  // Fascia boards around all four eaves
   [-1, 1].forEach((side) => {
     put('trim', 0, base - 0.06, side * (d / 2), w, 0.2, 0.07, color);
     put('trim', side * (w / 2), base - 0.06, 0, 0.07, 0.2, d, color);
+    if (tiled) {
+      // Rain gutter along front and back eaves
+      put('details', 0, base - 0.14, side * (d / 2 + 0.07), w + 0.06, 0.07, 0.1, 0x5c5752);
+    }
   });
+  // Exposed timber eaves rafters on tiled Kerala roofs
+  if (tiled) {
+    const count = Math.max(4, Math.floor(w / 1.0));
+    [-1, 1].forEach((side) => {
+      for (let i = 0; i <= count; i++) {
+        const across = (i / count - 0.5) * (w - 0.4);
+        put('details', across, base - 0.16, side * (depth / 2 + 0.4), 0.065, 0.09, 0.85, 0x4e2d1b);
+      }
+    });
+  }
   const ridge = Math.max(0.5, Math.abs(w - d) + (hipped ? Math.min(w, d) * 0.05 : Math.min(w, d)));
-  if (w >= d) put('trim', 0, base + rise, 0, ridge, 0.16, 0.3, color);
-  else put('trim', 0, base + rise, 0, 0.3, 0.16, ridge, color);
+  const ridgeColor = tiled ? 0x7c3824 : color;
+  if (w >= d) {
+    put('trim', 0, base + rise, 0, ridge, 0.18, 0.32, ridgeColor);
+    if (tiled) [-1, 1].forEach((s) => put('details', s * (ridge / 2), base + rise + 0.1, 0, 0.26, 0.2, 0.36, 0x6b2f1d));
+  } else {
+    put('trim', 0, base + rise, 0, 0.32, 0.18, ridge, ridgeColor);
+    if (tiled) [-1, 1].forEach((s) => put('details', 0, base + rise + 0.1, s * (ridge / 2), 0.36, 0.2, 0.26, 0x6b2f1d));
+  }
 }
 
 function addFlatRoof(put, house, top, trim, roofs, seed) {
@@ -217,16 +327,49 @@ function addFlatRoof(put, house, top, trim, roofs, seed) {
   [-1, 1].forEach((side) => {
     put('slabs', 0, top + 0.98, side * (depth / 2), width + 0.34, 0.07, 0.3, 0xd2cec2);
     put('slabs', side * (width / 2), top + 0.98, 0, 0.3, 0.07, depth + 0.34, 0xd2cec2);
+    // Corner parapet pillars with cap blocks
+    [-1, 1].forEach((other) => {
+      put('details', side * (width / 2), top + 0.62, other * (depth / 2), 0.34, 0.96, 0.34, trim);
+      put('details', side * (width / 2), top + 1.12, other * (depth / 2), 0.44, 0.07, 0.44, 0xe8e4d8);
+    });
   });
+  // Rooftop stair-headroom box with door & vent
   put('walls', -width * 0.22, top + 1.3, -depth * 0.24, 2.6, 2.4, 3, 0xe9e4d6);
   put('slabs', -width * 0.22, top + 2.55, -depth * 0.24, 3, 0.12, 3.4, 0xa9a598);
+  put('details', -width * 0.22, top + 1.15, -depth * 0.24 + 1.52, 0.9, 1.95, 0.06, WOOD);
+  put('details', -width * 0.22, top + 2.28, -depth * 0.24 + 1.52, 0.72, 0.24, 0.06, 0x565a5e);
   if (house.canopy || (seed > 0.55 && Math.min(width, depth) > 6)) {
     const color = house.canopy ?? pick([0x7f9db8, 0xa24b3c, 0x9aa3a6, 0x4f7a68, 0xb0b5b8], hash(seed, 2));
     [-1, 1].forEach((a) => [-1, 0, 1].forEach((b) => put('steel', a * (width / 2 - 0.1), top + 1.6, b * (depth / 2 - 0.1), 0.1, 3, 0.1, 0x8d9498)));
     roofs.sheet.push(pitchedRoof(house, width + 1.6, depth + 1.6, top + 3, Math.min(width, depth) * 0.16, false, color));
     return;
   }
-  put('tanks', width * 0.28, top + 0.95, -depth * 0.28, 1.25, 1.5, 1.25, seed > 0.25 ? 0x1b1c1e : 0xe8e8e4);
+  // Overhead Sintex water tank on 4-legged metal stand
+  const tx = width * 0.28;
+  const tz = -depth * 0.28;
+  [-0.45, 0.45].forEach((lx) => [-0.45, 0.45].forEach((lz) => put('grills', tx + lx, top + 0.5, tz + lz, 0.06, 0.92, 0.06, 0x474c50)));
+  put('details', tx, top + 0.98, tz, 1.38, 0.07, 1.38, 0x5a6065);
+  put('tanks', tx, top + 1.72, tz, 1.22, 1.44, 1.22, seed > 0.25 ? 0x1b1c1e : 0xe8e8e4);
+  put('details', tx, top + 2.47, tz, 0.45, 0.08, 0.45, seed > 0.25 ? 0x2f3134 : 0xd0d0cc);
+  // Kerala rooftop solar water heater (tilted panel + horizontal drum)
+  if (seed > 0.48 && Math.min(width, depth) > 5.5) {
+    const sx = -width * 0.18;
+    const sz = depth * 0.22;
+    [-0.55, 0.55].forEach((lx) => {
+      put('grills', sx + lx, top + 0.45, sz - 0.35, 0.05, 0.9, 0.05, 0x6f757a);
+      put('grills', sx + lx, top + 0.25, sz + 0.42, 0.05, 0.5, 0.05, 0x6f757a);
+    });
+    put('details', sx, top + 0.61, sz + 0.08, 1.56, 0.05, 1.18, 0xc9ced1, 0.48);
+    put('details', sx, top + 0.64, sz + 0.08, 1.48, 0.04, 1.1, 0x1b2b42, 0.48);
+    put('tanks', sx, top + 1.08, sz - 0.42, 0.46, 1.6, 0.46, 0xd8dce0, Math.PI / 2, Math.PI / 2);
+  }
+  // DTH satellite dish near parapet corner
+  if (seed > 0.3) {
+    const dx = -width * 0.36;
+    const dz = depth * 0.36;
+    put('pipes', dx, top + 1.25, dz, 0.045, 0.65, 0.045, 0x62676c);
+    put('tanks', dx, top + 1.6, dz + 0.05, 0.68, 0.05, 0.68, 0xd5d8dc, -0.78);
+  }
 }
 
 function houseFloors({ use, levels, roof, seed, width, depth }) {
@@ -244,7 +387,8 @@ function addHouse(house, kit) {
   const { seed, width, depth } = house;
   const floors = houseFloors(house);
   const paint = house.paint ?? pick(WALL_PAINTS, hash(house.x, seed));
-  const trim = pick(TRIMS, hash(seed, house.z));
+  const style = shopfronts[tileKey(house.x, house.z)];
+  const trim = style && seed < 0.45 ? parseInt(style.trim.slice(1), 16) : pick(TRIMS, hash(seed, house.z));
   const top = 0.45 + floors * FLOOR;
   const slots = Math.max(2, Math.floor(width / 3.4));
   house.doorSlot = Math.floor(seed * 97) % slots;
@@ -262,7 +406,7 @@ function addHouse(house, kit) {
     const color = tiled ? pick([0xb5563a, 0xa04a34, 0x8f4a38, 0xc26a48], seed) : pick([0x4f7fae, 0x9aa3a6, 0xa24b3c, 0x7d8d92], seed);
     const rise = Math.min(width, depth) * (tiled ? 0.34 : 0.2);
     kit.roofs[tiled ? 'tile' : 'sheet'].push(pitchedRoof(house, width + 1.7, depth + 1.7, top - 0.12, rise, tiled, color));
-    addEaves(put, house, top - 0.12, rise, tiled, tiled ? 0x6e3a28 : 0x7f868a);
+    addEaves(put, house, top - 0.12, rise, tiled, tiled ? 0x6e3a28 : 0x7f868a, tiled);
   }
 }
 
@@ -309,16 +453,46 @@ function addShop(shop, kit, sign) {
 
   const units = Math.max(1, Math.round(width / 3.6));
   const unit = width / units;
+  const style = width >= 5 && shop.use === 'shop' && shopfronts[tileKey(shop.x, shop.z)];
+  if (style) dressShop(put, width, front, style);
+  const awningColor = style ? parseInt(style.canopy.slice(1), 16) : pick([0x2d6a8e, 0xb5442f, 0x9aa3a6, 0x3f7a58], hash(seed, 8));
   for (let i = 0; i < units; i++) {
     const across = (i + 0.5) * unit - width / 2;
-    if (showroom) put('glass', across, 1.75, front + 0.05, unit - 0.25, 3, 0.14, 0x3d5866);
-    else put('steel', across, 1.5, front + 0.05, unit - 0.5, 2.6, 0.14, shop.shutters ? shop.shutters[i % 2] : hash(across, seed) > 0.4 ? 0x7f8a92 : 0x3a5f85);
+    if (showroom) {
+      put('glass', across, 1.75, front + 0.05, unit - 0.25, 3, 0.14, 0x3d5866);
+      put('details', across, 0.35, front + 0.13, unit - 0.22, 0.3, 0.05, 0x363b40);
+      put('details', across, 1.75, front + 0.13, 0.05, 3.0, 0.05, 0xb8bec2);
+    } else {
+      const shutterTint = shop.shutters ? shop.shutters[i % 2] : hash(across, seed) > 0.4 ? 0x7f8a92 : 0x3a5f85;
+      put('steel', across, 1.5, front + 0.05, unit - 0.5, 2.6, 0.14, shutterTint);
+      // Shutter drum box housing, guide channels, bottom lock bar, and slats
+      put('details', across, 2.9, front + 0.14, unit - 0.36, 0.24, 0.24, 0x4b5156);
+      put('details', across, 0.26, front + 0.13, unit - 0.46, 0.08, 0.08, 0x2f3438);
+      [-1, 1].forEach((s) => put('grills', across + s * (unit / 2 - 0.24), 1.5, front + 0.12, 0.07, 2.68, 0.08, 0x3d4247));
+      for (let slat = 0; slat < 6; slat++) {
+        put('details', across, 0.6 + slat * 0.38, front + 0.125, unit - 0.52, 0.035, 0.03, 0x2d3236);
+      }
+    }
+    // Under-awning warm tube light (auto-lit in evening/night/monsoon)
+    put('lamps', across, 3.22, front + 0.9, Math.min(1.4, unit * 0.45), 0.06, 0.08, 0xfff0c2);
     for (let floor = 1; floor < floors; floor++) {
-      put('glass', across, 4 + (floor - 1) * 3.4 + 1.7, front + 0.04, unit - 0.7, 1.7, 0.12, 0x32505f);
-      put('trim', across, 4 + (floor - 1) * 3.4 + 2.7, front + 0.35, unit - 0.4, 0.09, 0.7, 0xe9e6dd);
+      const fy = 4 + (floor - 1) * 3.4;
+      put('glass', across, fy + 1.7, front + 0.04, unit - 0.7, 1.7, 0.12, 0x32505f);
+      put('details', across, fy + 0.84, front + 0.12, unit - 0.52, 0.07, 0.2, 0xe2dfd6);
+      put('trim', across, fy + 2.7, front + 0.35, unit - 0.4, 0.09, 0.7, 0xe9e6dd);
+      [-1, 1].forEach((s) => put('details', across + s * (unit / 2 - 0.24), fy + 2.52, front + 0.32, 0.07, 0.32, 0.64, 0xe2dfd6));
     }
   }
-  put('trim', 0, 3.45, front + 1.1, width, 0.12, 2.2, pick([0x2d6a8e, 0xb5442f, 0x9aa3a6, 0x3f7a58], hash(seed, 8)));
+  // Sloped corrugated awning with front fascia valance & slim support brackets
+  put('trim', 0, 3.32, front + 1.08, width + 0.12, 0.09, 2.25, awningColor, 0.14);
+  put('details', 0, 3.12, front + 2.18, width + 0.14, 0.18, 0.05, awningColor);
+  [-1, 1].forEach((s) => {
+    put('grills', s * (width / 2 - 0.15), 1.65, front + 2.08, 0.06, 3.0, 0.06, 0x4b5156);
+  });
+  // Curb edge strip along shopfront sidewalk
+  put('details', 0, 0.24, front + 2.58, width + 0.42, 0.08, 0.08, 0x6f6a62);
+  // Rainwater downpipe on corner
+  put('pipes', width / 2 - 0.12, top / 2, front + 0.08, 0.09, top, 0.09, 0xb5b0a4);
 
   const [word, detail] = pick(SHOP_WORDS, hash(shop.z, seed));
   const colors = pick(SIGN_COLORS, hash(seed, 11));
@@ -339,12 +513,20 @@ function addTemple(temple, kit) {
   const { width, depth } = temple;
   put('walls', 0, 1.7, 0, width, 3.4, depth, 0xe8d9b8);
   put('slabs', 0, 0.3, 0, width + 1.2, 0.6, depth + 1.2, 0x8c8478);
+  put('slabs', 0, 0.14, depth / 2 + 0.9, 2.6, 0.26, 0.8, 0x9a9285);
   put('trim', 0, 1.6, depth / 2 + 0.05, 1.5, 2.4, 0.15, WOOD);
+  put('details', 0, 2.86, depth / 2 + 0.22, 2.1, 0.12, 0.48, 0x8c4630);
+  [-1, 1].forEach((s) => {
+    put('pipes', s * 1.15, 1.15, depth / 2 + 0.85, 0.16, 1.5, 0.16, 0xc9a23a);
+    put('lamps', s * 1.15, 1.98, depth / 2 + 0.85, 0.14, 0.14, 0.14, 0xffd570);
+  });
   kit.roofs.tile.push(pitchedRoof(temple, width + 2.6, depth + 2.6, 3.2, Math.min(width, depth) * 0.36, true, 0xa04a34));
+  addEaves(put, { width: width + 0.9, depth: depth + 0.9 }, 3.2, Math.min(width, depth) * 0.36, true, 0x6b3220, true);
   const upper = Math.min(width, depth) * 0.45;
   put('walls', 0, 5.6, 0, upper, 2.4, upper, 0xb5563a);
   kit.roofs.tile.push(pitchedRoof(temple, upper + 1.8, upper + 1.8, 6.6, upper * 0.55, true, 0x8f4a38));
   put('columns', 0, 5, depth / 2 + 5, 0.28, 10, 0.28, 0xc9a23a);
+  put('details', 0, 10.12, depth / 2 + 5, 0.5, 0.24, 0.5, 0xd8b246);
 }
 
 let mosqueDomeMat = null;
@@ -387,6 +569,8 @@ function addTinShop(shop, kit) {
   const posts = Math.round(width / 1.2);
   for (let i = 0; i <= posts; i++) put('steel', (i / posts - 0.5) * width, 1.5, depth / 2 + 0.03, 0.06, 3, 0.06, 0x223a5e);
   [0.4, 1.1].forEach((out, i) => put('steel', 0, 3.2 - i * 0.28, depth / 2 + out, width + 0.8, 0.07, 0.86, rust));
+  [-1, 1].forEach((s) => put('grills', s * (width / 2 + 0.32), 1.45, depth / 2 + 1.42, 0.05, 2.9, 0.05, 0x45494d));
+  put('lamps', 0, 2.98, depth / 2 + 0.72, Math.min(1.1, width * 0.35), 0.07, 0.09, 0xffe9b0);
   put('compound', -width * 0.3, 0.9, depth / 2 + 1.4, width * 0.3, 1.8, 0.2, 0xe9e5da);
   kit.roofs.sheet.push(pitchedRoof(shop, width + 1.6, depth + 1.6, 5.5, 1.5, false, 0x7a5a48));
 }
@@ -416,7 +600,15 @@ function addBlock(block, kit) {
     for (let floor = 0; floor < floors; floor++) {
       const y = 0.5 + floor * STOREY;
       panel('slabs', 0, y + STOREY - 0.18, 0.3, length + 0.8, 0.14, 0.8, trim);
-      for (let i = 0; i < bays; i++) panel('glass', (i + 0.5) * bay - length / 2, y + 1.85, 0.04, bay - 1.3, 1.6, 0.12, pick(PANES, hash(i + reach, y)));
+      for (let i = 0; i < bays; i++) {
+        const bx = (i + 0.5) * bay - length / 2;
+        panel('glass', bx, y + 1.85, 0.04, bay - 1.3, 1.6, 0.12, pick(PANES, hash(i + reach, y)));
+        panel('details', bx, y + 1.04, 0.14, bay - 1.1, 0.07, 0.22, 0xe8e4da);
+        panel('details', bx, y + 2.7, 0.28, bay - 0.9, 0.07, 0.52, 0xe8e4da);
+        if (floor > 0 && face === 0) {
+          panel('details', bx, y + 0.9, 0.42, bay - 0.8, 0.05, 0.05, 0xbec3c7);
+        }
+      }
     }
     for (let i = 0; i <= bays; i++) panel('slabs', (i / bays - 0.5) * length, top / 2, 0.12, 0.4, top, 0.3, trim);
   });
@@ -424,7 +616,11 @@ function addBlock(block, kit) {
   addFlatRoof(put, block, top, trim, kit.roofs, 0.3);
   if (roadClearance(...localFrame(block.x, block.z, block.yaw)(0, depth / 2 + 3.4)) < 1.5) return;
   put('slabs', 0, 3.3, depth / 2 + 1.7, 6, 0.24, 3.4, 0xf3f0e8);
-  [-2.6, 2.6].forEach((across) => put('columns', across, 1.6, depth / 2 + 3, 0.36, 3.2, 0.36, 0xf6f4ee));
+  put('lamps', 0, 3.12, depth / 2 + 1.9, 0.4, 0.08, 0.2, 0xffe4a0);
+  [-2.6, 2.6].forEach((across) => {
+    put('columns', across, 1.6, depth / 2 + 3, 0.36, 3.2, 0.36, 0xf6f4ee);
+    put('details', across, 0.24, depth / 2 + 3, 0.5, 0.42, 0.5, trim);
+  });
 }
 
 function addChurch(church, kit) {
@@ -446,7 +642,7 @@ function addChurch(church, kit) {
     put('glass', side * (width / 2 + 0.02), height * 0.5, ((i + 0.5) / bays - 0.5) * depth, 0.12, height * 0.45, 1.1, 0x3d5866)));
 }
 
-const isShop = (building) => building.use === 'shop'
+export const isShop = (building) => building.use === 'shop'
   || /Hotel|Restaurant|Food|Thattukada/.test(building.name ?? '')
   || closestOnLine(building.x, building.z, HIGHWAY.centre).distance < HIGHWAY.halfWidth + 32;
 
@@ -482,11 +678,18 @@ function addBuilding(building, kit, sign, scene, materials) {
 function addGate(put, across, along, seed) {
   [-1, 1].forEach((side) => {
     put('compound', across, 1, along + side * 1.85, 0.5, 2, 0.5, 0xe6e1d4);
+    put('details', across, 0.16, along + side * 1.85, 0.56, 0.32, 0.56, 0x70695f);
     put('compound', across, 2.06, along + side * 1.85, 0.64, 0.14, 0.64, 0xf4f1e8);
+    // Warm entrance pillar lantern
+    put('details', across, 2.18, along + side * 1.85, 0.26, 0.08, 0.26, 0x35393d);
+    put('lamps', across, 2.34, along + side * 1.85, 0.18, 0.22, 0.18, 0xffe4a0);
+    put('details', across, 2.48, along + side * 1.85, 0.24, 0.06, 0.24, 0x35393d);
   });
   const color = pick([0x2b2f33, 0xaab2b7, 0x7a3b2a, 0x2f5d50, 0xd6d9da], seed);
   [0.25, 0.95, 1.65].forEach((y) => put('steel', across, y, along, 0.06, 0.08, 3.2, color));
   for (let i = -7; i <= 7; i++) put('steel', across, 0.95, along + i * 0.22, 0.04, 1.5, 0.05, color);
+  // Subtle center latch plate
+  put('details', across, 0.95, along, 0.09, 0.22, 0.18, 0x26292c);
 }
 
 const WALL_FOOTING = 0.5;
@@ -541,8 +744,10 @@ function* buildCompoundWalls(houses, kit, colliders, key) {
       if (house.seed > 0.93) return;
       const height = 1.25 + hash(house.x, 4) * 0.6;
       put('compound', 0, (height - WALL_FOOTING) / 2, 0, 0.18, height + WALL_FOOTING, 4.3, pick(COMPOUND_WALLS, hash(house.z, 6)));
+      put('details', 0, 0.1, 0, 0.24, 0.22, 4.3, 0x6f685f);
       put('compound', 0, height + 0.04, 0, 0.28, 0.09, 4.3, 0xb9b4a6);
       put('compound', 0, (height + 0.12) / 2, 2.1, 0.3, height + 0.12, 0.3, 0xc9c4b6);
+      put('details', 0, height + 0.09, 2.1, 0.34, 0.06, 0.34, 0xe2ddd0);
       put('compound', 0, height + 0.15, 2.1, 0.38, 0.07, 0.38, 0xb9b4a6);
       colliders.add({ x: px, z: pz, hw: 0.12, hd: 2.15, r: yaw });
     });
@@ -553,8 +758,8 @@ function* buildCompoundWalls(houses, kit, colliders, key) {
   }
 }
 
-function addHome(scene, colliders) {
-  const house = buildHeroHouse();
+function addHome(scene, colliders, materials) {
+  const house = buildHeroHouse(materials);
   const at = localFrame(HOME.x, HOME.z, HOME.yaw);
   const [x, z] = at(0, -(HOME.roadWidth / 2 + 7.2));
   house.position.set(x, heightAt(x, z), z);
@@ -593,7 +798,7 @@ export function* buildBuildings(scene, context, key, mapped) {
   const buildings = selectBuildings(mapped);
   const kit = createKit(scene, context);
   const sign = createSigns(scene, context);
-  if (tileKey(HOME.x, HOME.z) === key) addHome(scene, colliders);
+  if (tileKey(HOME.x, HOME.z) === key) addHome(scene, colliders, materials);
   for (const building of buildings) {
     addBuilding(building, kit, sign, scene, materials);
     colliders.add({ x: building.x, z: building.z, hw: building.width / 2, hd: building.depth / 2, r: building.yaw });
