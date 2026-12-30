@@ -41,7 +41,7 @@
 <rect x="965" y="303" width="426" height="58" rx="14" fill="#d9f4eb" stroke="none" stroke-width="1.5"/>
 <text x="986" y="341" font-size="25" font-weight="700" fill="#076b59" text-anchor="start" letter-spacing="0">Map worker</text>
 <text x="986" y="399" font-size="21" font-weight="500" fill="#10293e" text-anchor="start" letter-spacing="0">OSM packs → map audit</text>
-<text x="986" y="431" font-size="21" font-weight="500" fill="#10293e" text-anchor="start" letter-spacing="0">Hermes plans → Pi writes styles</text>
+<text x="986" y="431" font-size="21" font-weight="500" fill="#10293e" text-anchor="start" letter-spacing="0">Pi designs and writes styles</text>
 <text x="986" y="478" font-size="19" font-weight="400" fill="#41596d" text-anchor="start" letter-spacing="0">260 m tiles  ·  statewide areas</text>
 <path d="M1178 503V539" fill="none" stroke="#52677b" stroke-width="2.5" stroke-dasharray="none" marker-end="url(#arrow)"/>
 <rect x="48" y="542" width="886" height="142" rx="14" fill="#ffffff" stroke="#d5e0e7" stroke-width="1.5"/>

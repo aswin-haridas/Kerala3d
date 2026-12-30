@@ -9,7 +9,7 @@ Each run does this:
 
 To make Spark fix another kind of problem, add the rule to `audit.mjs` and raise `AUDIT_VERSION`. The worker does not write or change game code.
 
-The private Ollama user service listens on 127.0.0.1 port 11439. Ollama processes one inference request at a time while the workers run independently. Hermes proposes a design, Pi writes scene data, and the worker checks the schema, runs Node tests, builds with Vite and renders a representative building through Playwright and SwiftShader. Muse's visual notes are advisory. The browser test detects blank frames, not all placement errors. The preview uses simplified materials. No model-produced shell commands run.
+The private Ollama user service listens on 127.0.0.1 port 11439. Ollama processes one inference request at a time while the workers run independently. Pi designs the scene data, and the worker checks the schema, runs Node tests, builds with Vite and renders a representative building through Playwright and SwiftShader. Muse's visual notes are advisory. The browser test detects blank frames, not all placement errors. The preview uses simplified materials. No model-produced shell commands run.
 
 ## Operations on Spark
 
@@ -36,7 +36,7 @@ The monitor records GPU sensor watts, GPU temperature, unified memory use, loade
 
 ## Hermes
 
-`hermes/SKILL.md` teaches the user's own Hermes on Spark to check, start, stop and pause the factory. `update.py` installs it in `~/.hermes/skills/devops/kerala-factory`. The factory does not need Hermes to be running.
+`hermes/SKILL.md` teaches the user's own Hermes on Spark to check, start, stop and pause the factory. `update.py` installs it in `~/.hermes/skills/devops/kerala-factory`. Hermes is only the operator. Pi does all the agent work, so the factory runs without Hermes.
 
 ## Publishing
 
