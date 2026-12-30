@@ -1,0 +1,14 @@
+[Unit]
+Description=Kerala3D map worker
+After=kerala-model.service kerala-monitor.service
+Requires=kerala-monitor.service
+ConditionPathExists=!%h/kerala-loop/paused
+[Service]
+Type=oneshot
+WorkingDirectory=%h/kerala-loop
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/bin:/bin
+ExecStart=/usr/bin/flock -n -E 0 worker.lock /usr/bin/python3 worker.py
+ExecStopPost=-/usr/bin/flock -n worker.lock /bin/sh -c 'echo idle > phase'
+TimeoutStartSec=40min
+MemoryMax=12G
+NoNewPrivileges=yes

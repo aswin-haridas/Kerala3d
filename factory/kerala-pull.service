@@ -1,0 +1,15 @@
+[Unit]
+Description=Resume Muse download until verified
+After=kerala-model.service
+Requires=kerala-model.service
+ConditionPathExists=!%h/kerala-loop/accepted
+[Service]
+Type=oneshot
+WorkingDirectory=%h/kerala-loop
+Environment=OLLAMA_HOST=127.0.0.1:11439
+ExecStart=/bin/bash -ec 'runtime/bin/ollama show muse-glimmer-1.5 >/dev/null 2>&1 || runtime/bin/ollama pull muse-glimmer-1.5 >resume.log 2>&1'
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=infinity
+[Install]
+WantedBy=default.target

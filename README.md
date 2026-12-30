@@ -2,7 +2,7 @@
 
 A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544 and Aluva town roads with live traffic, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. Switch between Morning, Sunset, Evening and **Kerala Monsoon** rain, toggle **Maha Shivaratri festive lights** along Aluva Manappuram and the Mahadeva Temple ghats, or swap vehicles on the fly. Take Seaport Airport Road and Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
 
-**[Play it in your browser](https://aswin-haridas.github.io/Kerala3d/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
+**[Play it in your browser](https://kerala3d.chipped-falcon-67f.workers.dev/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. Keyboard controls work on desktop, and compact touch controls appear automatically on mobile devices.
 
 ![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
 
@@ -25,10 +25,16 @@ pnpm dev
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
 | Click the full map or choose a destination | Set a waypoint. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
-| L | Cycle lighting (Morning / Sunset / Evening / Monsoon) |
+| L | Jump to morning, sunset, evening or a monsoon storm |
 | N, H | Sound, horn (nearby traffic reacts) |
 | Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
+
+## Weather and time
+
+One minute of driving advances the clock by one hour. Each game day brings the next season, cycling through summer, southwest monsoon, northeast monsoon and winter. Open **Environment** to cycle seasons manually. The new forecast blends in over the remaining game hour. The **Monsoon** shortcut starts a storm immediately at 10 AM in the southwest monsoon.
+
+The lowlands, urban areas and Periyar river corridor have separate forecasts. Crossing a boundary changes the forecast immediately while the sky and rainfall continue from their current levels. Roads dry gradually after rain. Pausing freezes the clock, and the car autosave includes the current weather.
 
 ## Not in this repository
 

@@ -169,8 +169,22 @@ const ON_WALLS = { uniforms: LAND_UNIFORMS, declarations: LAND_LOOKUP };
 
 const FLAT = 'float relief = 0.0;';
 
-export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1, useNormal = true } = {}) {
-  const allUniforms = photo ? { ...uniforms, ...photoUniforms(photo) } : uniforms;
+export const roadWetness = { value: 0 };
+const WET_SURFACE = `
+  float puddle = smoothstep(0.5, 0.66, worldNoise(vWorld.xz * 0.24 + 31.0) * 0.72 + worldNoise(vWorld.xz * 1.4) * 0.28);
+  float gloss = mix(0.45, 0.95, puddle) * uRoadWetness;
+  normal = normalize(mix(normal, nonPerturbedNormal, gloss));
+  roughnessFactor = mix(roughnessFactor, mix(0.42, 0.1, puddle), uRoadWetness);
+  diffuseColor.rgb *= 1.0 - gloss * 0.45;
+`;
+const WET_ALPHA = 'gl_FragColor.a = 1.0 - gloss;';
+
+export function shadeByWorld(material, colorCode, { uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1, useNormal = true, wettable = false } = {}) {
+  const allUniforms = {
+    ...uniforms,
+    ...(photo ? photoUniforms(photo) : {}),
+    ...(wettable ? { uRoadWetness: roadWetness } : {}),
+  };
   const photoRelief = photo && useNormal ? `
     vec3 pAcross = dFdx(-vViewPosition);
     vec3 pUpward = dFdy(-vViewPosition);
@@ -192,15 +206,17 @@ export function shadeByWorld(material, colorCode, { uniforms = {}, declarations 
         vSpan = uv;
         vWorld = (modelMatrix * worldSpot).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vFacing;\nvarying vec2 vSpan;\n${NOISE}\n${RELIEF_NORMAL}\n${photo ? PHOTO_LOOKUP : ''}\n${declarations}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vFacing;\nvarying vec2 vSpan;\n${NOISE}\n${RELIEF_NORMAL}\n${photo ? PHOTO_LOOKUP : ''}\n${wettable ? 'uniform float uRoadWetness;' : ''}\n${declarations}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${colorCode}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${relief}
         float reliefFade = 1.0 - smoothstep(14.0, 50.0, length(vViewPosition));
         normal = reliefNormal(normal, -vViewPosition, relief * reliefFade);
-        ${photoRelief}`);
+        ${photoRelief}
+        ${wettable ? WET_SURFACE : ''}`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${wettable ? WET_ALPHA : ''}`);
   };
-  material.customProgramCacheKey = () => colorCode + relief + photoRelief;
+  material.customProgramCacheKey = () => colorCode + relief + photoRelief + wettable;
   return material;
 }
 
@@ -375,8 +391,8 @@ export function createMaterials() {
       metalness: 0.25,
       side: THREE.DoubleSide,
     }),
-    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
-    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6 }),
+    asphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
+    freshAsphalt: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x6b6a67, roughness: 0.95, ...layered(4) }), worn, { relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
     paver: shadeByWorld(new THREE.MeshStandardMaterial({
       map: pavers,
       normalMap: paverNormal,
@@ -400,7 +416,7 @@ export function createMaterials() {
       diffuseColor.rgb *= 0.4 + worldNoise(vWorld.xz * 26.0) * 0.6 + worldNoise(vWorld.xz * 11.0) * 0.3 + worldNoise(vWorld.xz * 0.4) * 0.2;`),
     lampGlow: new THREE.MeshBasicMaterial({ color: 0xe5e7eb }),
     rail: new THREE.MeshStandardMaterial({ color: 0x7a6455, roughness: 0.5, metalness: 0.6 }),
-    marking: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: 0.8, ...layered(4) }), faded),
+    marking: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: 0.8, ...layered(4) }), faded, { wettable: true }),
   };
   materials.roofs = Object.fromEntries(['tile', 'sheet'].map((kind) => {
     const roof = materials[kind].clone();

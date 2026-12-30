@@ -21,7 +21,7 @@ const ENGINE_LOOP_SECONDS = 1.6;
 const RASP_DECAY = 90;
 const HORN_LOOP_SECONDS = 0.25;
 const SATURATION = 2.6;
-const BUSYNESS = { Morning: 1, Sunset: 1, Evening: 0.5 };
+const BUSYNESS = { Morning: 1, Sunset: 1, Evening: 0.5, Monsoon: 0.7 };
 
 const SPONTANEOUS_GAP = [5, 15];
 const SPONTANEOUS_VOLUME = 0.7;

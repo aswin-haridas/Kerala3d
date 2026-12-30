@@ -1,3 +1,6 @@
+import { createWeather } from './weather.js';
+import { daylight, blendPresets } from './daylight.js';
+import { createWeatherEffects } from './zones/weatherEffects.js';
 import { createWaypoint } from './waypoint.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -21,14 +24,14 @@ import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './car.
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
 import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './loading.js';
+import { UNREFLECTED_LAYER } from './batch.js';
 import { createPipeline } from './render.js';
 import { createAtmosphere } from './zones/atmosphere.js';
-import { createSharpness } from './sharpness.js';
 import { closestOnLine } from './polyline.js';
 import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
 import { createBackfire } from './backfire.js';
 import { gunzipText } from './gunzip.js';
-import { sharpenPhotos } from './zones/materials.js';
+import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { createCarShadowTexture, createTyrePBR } from './textures.js';
 
 const canvas = document.getElementById('scene');
@@ -65,9 +68,12 @@ const pauseCameraBtns = Array.from(pauseMenu.querySelectorAll('[data-camera]'));
 const pauseTimeBtns = Array.from(pauseMenu.querySelectorAll('[data-time]'));
 const winOverlay = document.getElementById('win-overlay');
 
-const MAX_DPR = 1.5;
-const fullSharpness = () => Math.min(window.devicePixelRatio, MAX_DPR);
-let sharpness = createSharpness(fullSharpness());
+const TARGET_W = 1920;
+const TARGET_H = 1080;
+const fullSharpness = () => {
+  const fit1080p = Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
+  return Math.min(window.devicePixelRatio, Math.max(1, fit1080p));
+};
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(fullSharpness());
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -83,9 +89,10 @@ renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const NEAREST_VIEW = 0.15;
-const DRIVE_FAR = 4200;
+const DRIVE_FAR = 2700;
 const MAP_FAR = 16000;
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, DRIVE_FAR);
+camera.layers.enable(UNREFLECTED_LAYER);
 
 const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x8a7a55, 0.95);
 scene.add(hemiLight);
@@ -242,7 +249,31 @@ const TIMES = [
     trafficTailGlow: 1.3,
   },
 ];
+TIMES.forEach((p, i) => {
+  p.hemiSky ??= 0xfff1dc;
+  p.environment = [0.25, 0.4, 0.22, 0.32][i];
+  p.bloom = [0, 0.09, 0.16, 0.1][i];
+  p.halo = [0.04, 0.16, 0.04, 0.03][i];
+  p.shafts = [0.26, 0.52, 0, 0.34][i];
+});
+const weather = createWeather(SPAWN.x, SPAWN.z);
+const weatherEffects = createWeatherEffects(scene);
+const seasonBtn = document.getElementById('btn-season');
 let timeIdx = 0;
+let curTime = TIMES[0];
+let environmentHour = -1;
+let lightingElapsed = 0;
+
+function weatherLabel() {
+  const minutes = Math.floor(weather.hour * 60);
+  const digits = n => String(n).padStart(2, '0');
+  return digits(Math.floor(minutes / 60)) + ':' + digits(minutes % 60) + ' · ' + weather.name;
+}
+
+function jumpTime(idx) {
+  weather.jump(idx, state.x, state.z);
+  applyTime(true);
+}
 
 const AREA_LIGHT_SPECS = [
   { id: 'ambattukavu-metro', y: 8.8, color: 0xe0f4ff, base: 160, dist: 70 },
@@ -315,28 +346,38 @@ function updateAreaLights(x, z, scale) {
 let bmwHeadMat = null;
 const bmwHeadlights = [];
 
-function applyTime(idx, lx, lz) {
-  const t = TIMES[idx];
+function applyTime(refresh = false) {
+  const light = daylight(weather);
+  const t = blendPresets(TIMES, light.weights, ['sunColor', 'fog', 'hemiSky']);
+  curTime = t;
+  timeIdx = weather.rain >= 0.5 ? 3 : light.night >= 0.5 ? 2 : light.weights[1] > light.weights[0] ? 1 : 0;
+  t.fogDensity += weather.mist * 0.005 + weather.haze * 0.0013 + weather.rain * light.night * 0.002;
+  t.hazeStrength += weather.haze * 0.12;
+  t.turbidity += weather.haze * 4;
+  t.shafts *= 1 - light.cover;
+  t.halo *= 1 - light.cover;
   const u = sky.material.uniforms;
   u.turbidity.value = t.turbidity;
   u.rayleigh.value = t.rayleigh;
-  u.mieCoefficient.value = idx === 3 ? 0.002 : 0.005;
+  u.mieCoefficient.value = 0.005 - light.cover * 0.003;
   u.mieDirectionalG.value = 0.82;
 
-  const phi = THREE.MathUtils.degToRad(90 - t.elevation);
-  const theta = THREE.MathUtils.degToRad(t.azimuth);
+  const phi = THREE.MathUtils.degToRad(90 - light.elevation);
+  const theta = THREE.MathUtils.degToRad(light.azimuth);
   sunDirVec.setFromSphericalCoords(1, phi, theta);
   u.sunPosition.value.copy(sunDirVec);
 
-  sunLight.position.copy(sunDirVec).multiplyScalar(SUN_DISTANCE);
+  sunLight.position.copy(sunLight.target.position).addScaledVector(sunDirVec, SUN_DISTANCE);
   sunLight.color.setHex(t.sunColor);
   sunLight.intensity = t.sunIntensity;
   hemiLight.intensity = t.hemiIntensity;
   hemiLight.color.setHex(t.hemiSky ?? 0xfff1dc);
   renderer.toneMappingExposure = t.exposure;
-  scene.environmentIntensity = idx === 0 ? 0.25 : idx === 1 ? 0.4 : idx === 3 ? 0.32 : 0.22;
+  scene.environmentIntensity = t.environment;
 
-  if (pmrem) {
+  // Cache the expensive sky reflection probe between game hours.
+  if (pmrem && (refresh || environmentHour !== Math.floor(weather.hour))) {
+    environmentHour = Math.floor(weather.hour);
     const envScene = new THREE.Scene();
     const envSky = new Sky();
     envSky.scale.setScalar(10);
@@ -351,20 +392,26 @@ function applyTime(idx, lx, lz) {
     envSky.material.dispose();
   }
 
-  scene.fog = new THREE.FogExp2(t.fog, t.fogDensity);
+  roadWetness.value = weather.wetness;
+  pipeline.look.uWetness.value = roadWetness.value;
+
+  scene.fog ??= new THREE.FogExp2();
+  scene.fog.color.setHex(t.fog);
+  scene.fog.density = state.mapView ? 0 : t.fogDensity;
   animatables.signGlow = t.signGlow;
   animatables.signMats.forEach((m) => {
     m.emissiveIntensity = t.signGlow;
   });
+  const lampLevel = THREE.MathUtils.smoothstep(t.lampGlow, 0.3, 0.9);
+  const lampColor = new THREE.Color(0xe5e7eb).lerp(new THREE.Color(0xfff0b2), lampLevel);
   animatables.lamps.forEach((b) => {
-    const lit = t.lampGlow > 0.6;
-    b.material.color.setHex(lit ? 0xfff0b2 : 0xe5e7eb);
+    b.material.color.copy(lampColor);
     if ('emissive' in b.material) {
-      b.material.emissive.setHex(lit ? 0xffcb6e : 0x000000);
-      b.material.emissiveIntensity = lit ? t.lampGlow * 1.4 : 0;
+      b.material.emissive.setHex(0xffcb6e);
+      b.material.emissiveIntensity = lampLevel * t.lampGlow * 1.4;
     }
   });
-  updateAreaLights(lx ?? state.x, lz ?? state.z, t.areaLightScale);
+  updateAreaLights(state.x, state.z, t.areaLightScale);
   bmwHeadlights.forEach((hl) => {
     hl.intensity = t.headlightIntensity;
     hl.visible = hl.intensity > 0;
@@ -372,11 +419,12 @@ function applyTime(idx, lx, lz) {
   if (bmwHeadMat) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
   }
-  setTrafficLightGlow(animatables.traffic, t.trafficHeadGlow ?? 0, t.trafficTailGlow ?? 0);
-  atmosphere.setTime(idx, sunDirVec, t.fog, t.sunColor);
-  timeBtn.textContent = t.name;
+  setTrafficLightGlow(t.trafficHeadGlow ?? 0, t.trafficTailGlow ?? 0);
+  atmosphere.setTime(light, sunDirVec, t.fog, weather);
+  const label = weatherLabel();
+  if (timeBtn.textContent !== label) timeBtn.textContent = label;
+  timeBtn.title = weather.region + ' · ' + weather.season + ' · Jump time (L)';
 }
-applyTime(0, SPAWN.x, SPAWN.z);
 
 const collected = new Set();
 const beacons = [];
@@ -484,7 +532,7 @@ function mountSteeringWheel(interior) {
 }
 
 const HEADLIGHT_GLOW = { off: 0.12, on: 5 };
-const glowOf = ({ headlightIntensity }) => (headlightIntensity > 0 ? HEADLIGHT_GLOW.on : HEADLIGHT_GLOW.off);
+const glowOf = ({ headlightIntensity }) => THREE.MathUtils.lerp(HEADLIGHT_GLOW.off, HEADLIGHT_GLOW.on, Math.min(1, headlightIntensity / 32));
 
 const FRONT_LAMP_PARTS = { Material: 'lens', 'Material.012': 'chrome', 'Material.013': 'headlight', 'Material.003': 'headlight' };
 const FOG_LAMP_PARTS = { 'Material.002': 'blackTrim', 'Material.012': 'chrome', 'Material.017': 'headlight', 'Material.022': 'lens' };
@@ -531,7 +579,7 @@ const bmwFrontWheels = [];
 const bmwRearWheels = [];
 
 [-0.62, 0.62].forEach((hx) => {
-  const hl = new THREE.SpotLight(0xfff1c4, TIMES[timeIdx].headlightIntensity, 46, Math.PI / 5.5, 0.55, 1.5);
+  const hl = new THREE.SpotLight(0xfff1c4, curTime.headlightIntensity, 46, Math.PI / 5.5, 0.55, 1.5);
   hl.position.set(hx, 0.62, 2.2);
   hl.target.position.set(hx * 0.6, 0.15, 18);
   playerAuto.add(hl);
@@ -594,11 +642,10 @@ const ZEN_TEXTURES = new Set([
 ]);
 const VEHICLE_SPECS = [
   { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
-  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/source/Zen_Cyber.fbx', texBase: 'models/zen/textures/', texMap: ZEN_TEXTURES, targetLen: 3.5, eye: [0.28, 1.04, -0.05], wheelRadius: 0.28 },
+  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/source/Zen_Cyber.fbx', texBase: 'models/zen/textures/', texMap: ZEN_TEXTURES, targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
   { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.fbx', parts: 2, texBase: 'models/eeco/', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
-  { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
-  { id: 'jeep', label: '4x4 Jeep', url: 'models/vehicles/off-road-4x4.glb', targetLen: 4.2, eye: [0.34, 1.38, -0.1], wheelRadius: 0.38 },
-  { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
+  { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/mahindra-thar-21.glb', parts: 2, texBase: 'models/thar/', targetLen: 3.99, eye: [0.34, 1.42, -0.08], wheelRadius: 0.39 },
+  { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/scene.gltf', targetLen: 4.31, eye: [0.32, 1.08, -0.15], wheelRadius: 0.3 },
 ];
 let activeAltWheels = [];
 let activeAltWheelRadius = 0.3;
@@ -611,7 +658,7 @@ objLoader.load(
     const mats = createBmwMaterials();
     bmwTailMat = mats.taillight;
     bmwHeadMat = mats.headlight;
-    bmwHeadMat.emissiveIntensity = glowOf(TIMES[timeIdx]);
+    bmwHeadMat.emissiveIntensity = glowOf(curTime);
     const wheelRig = new THREE.Group();
     let interior = null;
     const wheelParts = { FL: {}, FR: {}, RL: {}, RR: {} };
@@ -774,12 +821,29 @@ function syncVehicleUI() {
 }
 
 function loadVehicleModel(spec, onLoad, onError) {
-  if (!/\.fbx$/i.test(spec.url)) {
-    gltfLoader.load(spec.url, (gltf) => onLoad(gltf.scene), undefined, onError);
+  const isFbx = /\.fbx$/i.test(spec.url);
+  const fetchParts = () => Promise.all(
+    Array.from({ length: spec.parts }, async (_, index) => {
+      const response = await fetch(`${spec.url}.part${index + 1}`);
+      if (!response.ok) throw new Error(`Could not load ${response.url} (HTTP ${response.status})`);
+      return response.blob();
+    })
+  ).then((chunks) => new Blob(chunks).arrayBuffer());
+
+  if (!isFbx) {
+    if (!spec.parts) {
+      gltfLoader.load(spec.url, (gltf) => onLoad(gltf.scene), undefined, onError);
+      return;
+    }
+    fetchParts()
+      .then((buffer) => gltfLoader.parse(buffer, spec.texBase || '', (gltf) => onLoad(gltf.scene), onError))
+      .catch(onError);
     return;
   }
   const manager = new THREE.LoadingManager();
-  if (spec.texMap) {
+  if (spec.id === 'zen') {
+    manager.setURLModifier((url) => (/\.fbx$/i.test(url) || url.startsWith('data:') ? url : WHITE_TEX));
+  } else if (spec.texMap) {
     manager.setURLModifier((url) => {
       if (/\.fbx$/i.test(url) || url.startsWith('data:')) return url;
       const base = url.split(/[\\/]/).pop() || '';
@@ -794,15 +858,7 @@ function loadVehicleModel(spec, onLoad, onError) {
     loader.load(spec.url, onLoad, undefined, onError);
     return;
   }
-
-  // The Eeco FBX exceeds the per-file limit for Workers Static Assets.
-  const parts = Array.from({ length: spec.parts }, async (_, index) => {
-    const response = await fetch(`${spec.url}.part${index + 1}`);
-    if (!response.ok) throw new Error(`Could not load ${response.url} (HTTP ${response.status})`);
-    return response.blob();
-  });
-  Promise.all(parts)
-    .then((chunks) => new Blob(chunks).arrayBuffer())
+  fetchParts()
     .then((buffer) => onLoad(loader.parse(buffer, spec.texBase)))
     .catch(onError);
 }
@@ -833,12 +889,93 @@ const EECO_MAT_SPECS = {
   reardecal: () => new THREE.MeshStandardMaterial({ color: 0xd8dee4, metalness: 0.85, roughness: 0.2 }),
 };
 
-function dressEecoMaterials(root) {
+const zenTexLoader = new THREE.TextureLoader();
+const zenTexCache = new Map();
+function zenTex(file, srgb = false) {
+  if (!zenTexCache.has(file)) {
+    const tex = zenTexLoader.load(`models/zen/textures-web/${file}.webp`);
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = srgb ? 8 : 4;
+    zenTexCache.set(file, tex);
+  }
+  return zenTexCache.get(file);
+}
+
+function zenPbr(prefix, { metalness = 0.2, roughness = 0.85, clearcoat = 0.9, useMetalMap = false, normal = false, bump = false } = {}) {
+  return () => new THREE.MeshPhysicalMaterial({
+    map: zenTex(`${prefix}_Base_Color`, true),
+    roughnessMap: zenTex(`${prefix}_Roughness`),
+    ...(useMetalMap ? { metalnessMap: zenTex(`${prefix}_Metallic`) } : {}),
+    ...(normal ? { normalMap: zenTex(`${prefix}_Normal`) } : {}),
+    ...(bump ? { bumpMap: zenTex(`${prefix}_Height`), bumpScale: 0.015 } : {}),
+    metalness,
+    roughness,
+    clearcoat,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.0,
+    side: THREE.DoubleSide,
+  });
+}
+
+const ZEN_MAT_SPECS = {
+  'car paint': zenPbr('Car_paint', { metalness: 0.2, roughness: 0.82, clearcoat: 1.0 }),
+  paint: zenPbr('Car_paint', { metalness: 0.2, roughness: 0.82, clearcoat: 1.0 }),
+  'body.nardo': zenPbr('Car_paint', { metalness: 0.2, roughness: 0.82, clearcoat: 1.0 }),
+  fender_front: zenPbr('Fender_front', { metalness: 0.2, roughness: 0.8, clearcoat: 0.95 }),
+  fender_rear: zenPbr('fender_rear', { metalness: 0.2, roughness: 0.8, clearcoat: 0.95 }),
+  radiator: zenPbr('Radiator', { metalness: 0.65, roughness: 0.65, clearcoat: 0.0, useMetalMap: true, normal: true }),
+  turbofan: zenPbr('Turbofan', { metalness: 0.45, roughness: 0.72, clearcoat: 0.6, useMetalMap: true }),
+  turbofantexture_f: zenPbr('TurbofanTexture_F', { metalness: 0.45, roughness: 0.72, clearcoat: 0.6, useMetalMap: true }),
+  turbofantexture_r: zenPbr('TurbofanTexture_R', { metalness: 0.45, roughness: 0.72, clearcoat: 0.6, useMetalMap: true, normal: true }),
+  tyre: zenPbr('Tyre', { metalness: 0.05, roughness: 1.0, clearcoat: 0.0, bump: true }),
+  tire: zenPbr('Tyre', { metalness: 0.05, roughness: 1.0, clearcoat: 0.0, bump: true }),
+  'body.black': () => new THREE.MeshPhysicalMaterial({ color: 0x1a1d22, metalness: 0.3, roughness: 0.28, clearcoat: 0.9, clearcoatRoughness: 0.08 }),
+  blackrefl: () => new THREE.MeshPhysicalMaterial({ color: 0x16191e, metalness: 0.45, roughness: 0.16, clearcoat: 1.0 }),
+  wheel_stock: () => new THREE.MeshStandardMaterial({ color: 0x262a30, metalness: 0.82, roughness: 0.28 }),
+  carbon: () => new THREE.MeshPhysicalMaterial({ color: 0x1f2228, metalness: 0.25, roughness: 0.34, clearcoat: 0.8 }),
+  glass: () => new THREE.MeshPhysicalMaterial({
+    color: 0x1d2d38,
+    map: zenTex('Zen_windows_Glass_BaseColor', true),
+    roughnessMap: zenTex('Zen_windows_Glass_Roughness'),
+    roughness: 0.35,
+    metalness: 0.25,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.62,
+  }),
+  headlgt_glass: () => new THREE.MeshPhysicalMaterial({
+    color: 0xe6edf2,
+    map: zenTex('headlamp', true),
+    roughness: 0.08,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  }),
+  headlight_refl: () => new THREE.MeshStandardMaterial({ color: 0xf4f1e6, emissive: 0xffe8a8, emissiveIntensity: 0.8, metalness: 0.8, roughness: 0.18 }),
+  mirror_refl: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.96, roughness: 0.06 }),
+  redlights: () => new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.9, roughness: 0.18 }),
+  redlgt: () => new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xb91c1c, emissiveIntensity: 1.1, roughness: 0.18 }),
+  wgtlgt: () => new THREE.MeshStandardMaterial({ color: 0xf4f4f0, emissive: 0xfff3c4, emissiveIntensity: 0.5, roughness: 0.2 }),
+  indicators_front: () => new THREE.MeshStandardMaterial({ color: 0xe8811a, emissive: 0x9a3d00, emissiveIntensity: 0.55, roughness: 0.2 }),
+  rubber: () => new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.92 }),
+  undercarriage: () => new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.85 }),
+  silver: () => new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 0.85, roughness: 0.22 }),
+  brass: () => new THREE.MeshStandardMaterial({ color: 0xc89d42, metalness: 0.88, roughness: 0.24 }),
+};
+
+function dressNamedMaterials(root, specs) {
   const cache = new Map();
   const swap = (mat) => {
     const key = (mat?.name || '').toLowerCase();
-    const factory = EECO_MAT_SPECS[key];
-    if (!factory) return mat;
+    const factory = specs[key];
+    if (!factory) {
+      if (mat && 'metalness' in mat && mat.metalness > 0.8) {
+        mat.metalness = 0.28;
+        mat.roughness = Math.max(mat.roughness ?? 0.35, 0.3);
+      }
+      return mat;
+    }
     if (!cache.has(key)) cache.set(key, factory());
     return cache.get(key);
   };
@@ -867,19 +1004,20 @@ function selectVehicle(idx) {
       const toRemove = [];
       root.traverse((child) => {
         if (child.isMesh) {
-          if (/^(bg|plane|platform)$|ground|shadow|studio|dome/i.test(child.name || '')) {
+          if (/^(bg|plane|platform|curve\.\d+)$|ground|shadow|studio|dome/i.test(child.name || '')) {
             toRemove.push(child);
             return;
           }
           child.castShadow = true;
           child.receiveShadow = true;
         }
-        if (/wheel|tyre|tire/i.test(child.name || '') && (child.isMesh || child.isGroup)) {
+        if (!/\.fbx$/i.test(spec.url) && !spec.parts && spec.id !== 'evo3' && /wheel|tyre|tire/i.test(child.name || '') && (child.isMesh || child.isGroup)) {
           wheels.push(child);
         }
       });
       toRemove.forEach((child) => child.removeFromParent());
-      if (spec.id === 'eeco') dressEecoMaterials(root);
+      if (spec.id === 'eeco') dressNamedMaterials(root, EECO_MAT_SPECS);
+      else if (spec.id === 'zen') dressNamedMaterials(root, ZEN_MAT_SPECS);
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const maxHoriz = Math.max(size.x, size.z) || 1;
@@ -1011,6 +1149,7 @@ function hearSurroundings(dt) {
   }
   soundScene.listener = camera.position;
   soundScene.facing = camera.getWorldDirection(tmpAhead);
+  soundScene.weather = weather;
   soundScene.time = TIMES[timeIdx].name;
   soundScene.speed = car.speed;
   soundScene.inside = state.driverView;
@@ -1037,14 +1176,16 @@ function frameGarageCamera() {
     car.y + 1.32,
     car.z + Math.cos(angle) * 5.2
   );
-  camera.lookAt(car.x - Math.cos(car.heading) * 0.45, car.y + 0.78, car.z + Math.sin(car.heading) * 0.45);
+  camera.lookAt(car.x - Math.cos(car.heading) * 0.25, car.y + 0.78, car.z + Math.sin(car.heading) * 0.25);
 }
 
 function syncPauseUI() {
   const loc = neighbourhoodAt(state.x, state.z);
   pauseLocationEl.textContent = loc;
   if (nfsStatLocEl) nfsStatLocEl.textContent = loc;
-  if (nfsStatTimeEl) nfsStatTimeEl.textContent = TIMES[timeIdx].name;
+  if (nfsStatTimeEl) nfsStatTimeEl.textContent = weatherLabel();
+  seasonBtn.textContent = 'Season · ' + weather.season + ' ›';
+  document.getElementById('weather-status').textContent = weather.region + ' · ' + weatherLabel();
   if (nfsStatCamEl) nfsStatCamEl.textContent = state.driverView ? 'Driver' : 'Chase';
   syncVehicleUI();
   if (pauseSoundLabel) pauseSoundLabel.textContent = muted ? 'Sound: Muted' : 'Sound: On';
@@ -1139,9 +1280,10 @@ function hearCrash(dt) {
 
 function carStatus() {
   const kmh = Math.round(Math.abs(car.speed) * 3.6);
+  const name = VEHICLE_SPECS[activeVehicleIdx]?.label ?? 'BMW E30';
   if (starterTime > 0) return 'Starting…';
-  if (kmh > 0) return `M3 · ${kmh} km/h`;
-  return car.engineOn ? 'BMW M3 E30' : 'Engine off · E';
+  if (kmh > 0) return `${name} · ${kmh} km/h`;
+  return car.engineOn ? name : 'Engine off · E';
 }
 
 function runEngine(throttle, dt) {
@@ -1337,8 +1479,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyM') toggleMapView();
   if (e.code === 'KeyL') {
-    timeIdx = (timeIdx + 1) % TIMES.length;
-    applyTime(timeIdx);
+    jumpTime((timeIdx + 1) % TIMES.length);
   }
   startEngineSound();
   if (e.code === 'KeyE') toggleIgnition();
@@ -1429,8 +1570,7 @@ document.addEventListener('visibilitychange', pauseSoundWhenHidden);
 minimapBtn.addEventListener('click', () => toggleMapView());
 vehicleBtn?.addEventListener('click', cycleVehicle);
 timeBtn.addEventListener('click', () => {
-  timeIdx = (timeIdx + 1) % TIMES.length;
-  applyTime(timeIdx);
+  jumpTime((timeIdx + 1) % TIMES.length);
 });
 touchButtons.forEach((btn) => {
   const code = btn.dataset.key;
@@ -1471,10 +1611,15 @@ pauseCameraBtns.forEach((btn) => {
     pipeline.render();
   });
 });
+seasonBtn.addEventListener('click', () => {
+  weather.nextSeason();
+  applyTime(true);
+  syncPauseUI();
+  pipeline.render();
+});
 pauseTimeBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    timeIdx = Number(btn.dataset.time);
-    applyTime(timeIdx);
+    jumpTime(Number(btn.dataset.time));
     syncPauseUI();
     pipeline.render();
   });
@@ -1503,7 +1648,6 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  sharpness = createSharpness(fullSharpness());
   showAtSharpness(fullSharpness());
   if (state.paused) pipeline.render();
 });
@@ -1512,12 +1656,6 @@ function showAtSharpness(ratio) {
   renderer.setPixelRatio(ratio);
   atmosphere.setPixelRatio(ratio);
   pipeline.resize();
-}
-
-function keepFramesQuick(frameMs, arrivalReady) {
-  if (state.mapView || !arrivalReady) return;
-  const ratio = sharpness.sample(frameMs);
-  if (ratio) showAtSharpness(ratio);
 }
 
 const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, bank: 0, surface: 0 });
@@ -1734,12 +1872,16 @@ let lastPlayerAlongX = Infinity;
 let lastPlayerAlongZ = Infinity;
 let cachedPlayerAlong = 0;
 
-function animate() {
+const FRAME_MS_60 = 1000 / 60 - 0.5;
+let lastFrameMs = 0;
+
+function animate(now = performance.now()) {
   requestAnimationFrame(animate);
+  if (now - lastFrameMs < FRAME_MS_60) return;
+  lastFrameMs = now;
   const frameSeconds = clock.getDelta();
   if (state.paused) return;
   const arrivalReady = loading.isActive() ? false : stream.isReady(ARRIVAL_RANGE);
-  keepFramesQuick(frameSeconds * 1000, arrivalReady);
   const dt = Math.min(frameSeconds, 0.05);
   const t = clock.elapsedTime;
   const throttle = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
@@ -1771,6 +1913,25 @@ function animate() {
     camera.lookAt(state.mapPanX, 0, state.mapPanZ);
   }
 
+  if (!loading.isActive()) {
+    const elapsed = Math.min(frameSeconds, 0.25);
+    weather.advance(elapsed, state.x, state.z);
+    lightingElapsed += elapsed;
+    if (lightingElapsed >= 0.1) {
+      applyTime();
+      lightingElapsed = 0;
+    }
+  }
+  hemiLight.intensity = curTime.hemiIntensity + weather.flash * 3;
+  renderer.toneMappingExposure = curTime.exposure * (1 + weather.flash * 0.65);
+  if (!state.mapView) {
+    // Clip only after exponential fog has obscured distant geometry.
+    const far = Math.min(DRIVE_FAR, Math.ceil(3 / curTime.fogDensity / 25) * 25);
+    if (camera.far !== far) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+  }
   runEngine(throttle, dt);
 
   if (!state.mapView) {
@@ -1880,6 +2041,7 @@ function animate() {
 
   updateSignals?.(t);
   updateBoats?.(t);
+  weatherEffects.update(t, camera, state.mapView, weather.wind, weather.rain);
   atmosphere.update(t, camera, state.mapView, sunDirVec);
   hearSurroundings(dt);
   const uniforms = animatables.shaderUniforms;
@@ -1939,12 +2101,11 @@ function animate() {
     lastSaveTime = t;
   }
 
-  const curTime = TIMES[timeIdx];
   if (curTime.areaLightScale > 0 && Math.hypot(state.x - lastAreaX, state.z - lastAreaZ) > 20) {
     updateAreaLights(state.x, state.z, curTime.areaLightScale);
   }
   if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity;
-  pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.16 : timeIdx === 1 ? 0.09 : timeIdx === 3 ? 0.1 : 0.0);
+  pipeline.bloom.strength = state.mapView ? 0 : curTime.bloom;
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);
   look.uBalance.value.fromArray(curTime.balance);
@@ -1959,11 +2120,11 @@ function animate() {
     );
   }
   const facingSun = Math.max(0, camera.getWorldDirection(tmpAhead).dot(sunDirVec));
-  look.uSunStrength.value = (timeIdx === 1 ? 0.16 : timeIdx === 0 ? 0.04 : timeIdx === 3 ? 0.03 : 0.04) * facingSun;
-  const volBase = timeIdx === 1 ? 0.52 : timeIdx === 3 ? 0.34 : timeIdx === 0 ? 0.26 : 0.0;
+  look.uSunStrength.value = curTime.halo * facingSun;
+  const volBase = curTime.shafts;
   look.uVolumetric.value = state.mapView ? 0.0 : volBase * facingSun;
   look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : 1.0, 8, dt);
-  const speedBlur = THREE.MathUtils.clamp((Math.abs(car.speed) - 10) / 22, 0, 1);
+  const speedBlur = THREE.MathUtils.clamp((Math.abs(car.speed) - 10) / 22, 0, 1) * (state.driverView ? 0.35 : 1);
   look.uMotionBlur.value = (state.mapView || state.paused) ? 0.0 : damp(look.uMotionBlur.value, speedBlur, 6, dt);
   look.uTime.value = t;
 
@@ -1972,21 +2133,26 @@ function animate() {
 
 const CAR_POSE_KEY = 'kerala3d_car_pose_true_scale';
 let lastSaveTime = 0;
+let lastSavedMinute = -1;
 let lastSavedX = NaN;
 let lastSavedZ = NaN;
 let lastSavedHeading = NaN;
 
-function saveCarPose() {
+function saveCarPose(event) {
+  const minute = Math.floor(weather.hour * 60);
   if (
+    !event && minute === lastSavedMinute &&
     Math.abs(car.x - lastSavedX) < 0.05 &&
     Math.abs(car.z - lastSavedZ) < 0.05 &&
     Math.abs(car.heading - lastSavedHeading) < 0.005
   ) return;
+  lastSavedMinute = minute;
   lastSavedX = car.x;
   lastSavedZ = car.z;
   lastSavedHeading = car.heading;
   try {
     localStorage.setItem(CAR_POSE_KEY, JSON.stringify({
+      weather: weather.snapshot(),
       x: car.x,
       z: car.z,
       heading: car.heading,
@@ -2010,11 +2176,14 @@ window.addEventListener('beforeunload', saveCarPose);
 
 const savedPose = loadCarPose();
 const startPose = savedPose ?? SPAWN;
+if (savedPose?.weather) weather.restore(savedPose.weather);
+weather.advance(0, startPose.x, startPose.z);
 putCar(startPose.x, startPose.z, startPose.heading);
 poseCar(false, 0.016);
 switchOff();
 state.x = car.x;
 state.z = car.z;
+applyTime(true);
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
 const waypoint = createWaypoint(scene, camera, state, showToast);

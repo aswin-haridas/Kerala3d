@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { UNREFLECTED_LAYER } from './batch.js';
 import { heightAt } from './mapData.js';
 import { frames } from './polyline.js';
 
@@ -95,7 +96,10 @@ export function addSpread(scene, geometries, material, options) {
     const key = [position.getX(0), position.getZ(0)].map((value) => Math.floor(value / SPREAD_CELL)).join();
     cells.set(key, [...(cells.get(key) ?? []), geometry]);
   });
-  cells.forEach((group) => addMerged(scene, group.map(drape), material, options));
+  cells.forEach((group) => {
+    const mesh = addMerged(scene, group.map(drape), material, options);
+    if (!mesh.castShadow) mesh.layers.set(UNREFLECTED_LAYER);
+  });
 }
 
 const PIECE_POINTS = 50;

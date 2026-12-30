@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify Muse and start Kerala factory after download
+Requires=kerala-model.service
+After=kerala-model.service
+ConditionPathExists=!%h/kerala-loop/paused
+ConditionPathExists=!%h/kerala-loop/accepted
+[Service]
+Type=oneshot
+WorkingDirectory=%h/kerala-loop
+Environment=OLLAMA_HOST=127.0.0.1:11439
+ExecStart=/bin/bash -ec 'until runtime/bin/ollama show muse-glimmer-1.5 >/dev/null 2>&1; do sleep 30; done; systemctl --user start kerala-test; systemctl --user start kerala-factory; systemctl --user enable --now kerala-factory.timer; touch accepted'
+TimeoutStartSec=infinity
+[Install]
+WantedBy=default.target

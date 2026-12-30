@@ -73,6 +73,45 @@ const VIEW_Z = `
   }
 `;
 
+const WET_REFLECTION = `
+  const int MARCH_STEPS = 22;
+  const int REFINE_STEPS = 4;
+  vec2 screenAt(vec3 spot) { return spot.xy * uProjectionScale / -spot.z * 0.5 + 0.5; }
+  vec3 wetReflection(vec3 color, float gloss, float viewZ) {
+    vec3 origin = vec3((vUv * 2.0 - 1.0) / uProjectionScale * -viewZ, viewZ);
+    vec3 incoming = normalize(origin);
+    vec3 ray = reflect(incoming, uViewUp);
+    float reach = 0.25;
+    float before = 0.0;
+    bool hit = false;
+    for (int i = 0; i < MARCH_STEPS; i++) {
+      vec3 spot = origin + ray * reach;
+      vec2 uv = screenAt(spot);
+      if (spot.z > -0.1 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+      float behind = viewZAt(uv) - spot.z;
+      if (behind > 0.02 && behind < (reach - before) * 1.5 + 0.3) { hit = true; break; }
+      before = reach;
+      reach *= 1.32;
+    }
+    if (!hit) return color;
+    for (int i = 0; i < REFINE_STEPS; i++) {
+      float middle = (before + reach) * 0.5;
+      vec3 spot = origin + ray * middle;
+      if (viewZAt(screenAt(spot)) > spot.z) reach = middle; else before = middle;
+    }
+    vec2 found = screenAt(origin + ray * reach);
+    float smear = (1.0 - gloss) * 0.05 * reach / (reach - viewZ);
+    vec3 mirrored = vec3(0.0);
+    for (int i = -2; i <= 2; i++) {
+      vec2 tap = found + vec2(0.0, float(i) * smear * 0.5);
+      mirrored += min(texture2D(tScene, clamp(tap, 0.001, 0.999)).rgb, vec3(4.0));
+    }
+    vec2 border = smoothstep(vec2(0.0), vec2(0.08), found) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - found);
+    float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(dot(-incoming, uViewUp), 0.0, 1.0), 5.0);
+    return mix(color, mirrored / 5.0, fresnel * gloss * border.x * border.y);
+  }
+`;
+
 const COMPOSITE_FRAGMENT = `
   varying vec2 vUv;
   uniform sampler2D tScene;
@@ -88,7 +127,11 @@ const COMPOSITE_FRAGMENT = `
   uniform float uContrast;
   uniform float uStrength;
   uniform vec3 uBalance;
+  uniform float uWetness;
+  uniform vec2 uProjectionScale;
+  uniform vec3 uViewUp;
   ${VIEW_Z}
+  ${WET_REFLECTION}
   float softOcclusion(float here) {
     float invScale = 8.0 / max(1.0 - here * 0.08, 0.001);
     float total = texture2D(tOcclusion, vUv).r;
@@ -110,10 +153,13 @@ const COMPOSITE_FRAGMENT = `
     return total / weights;
   }
   void main() {
-    vec3 color = max(texture2D(tScene, vUv).rgb, vec3(0.0));
+    vec4 rendered = texture2D(tScene, vUv);
+    vec3 color = max(rendered.rgb, vec3(0.0));
     if (uStrength > 0.001) {
       float here = viewZAt(vUv);
       float hereDist = max(0.0, -here);
+      float gloss = clamp(1.0 - rendered.a, 0.0, 1.0) * uWetness * uStrength;
+      if (gloss > 0.02) color = wetReflection(color, gloss, here);
       color *= mix(1.0, softOcclusion(here), uStrength);
 
       // Gentle dual-lobe Mie sun halo (soft glow through humid tropical air)
@@ -125,7 +171,7 @@ const COMPOSITE_FRAGMENT = `
       float horizon = exp(-abs(vUv.y - 0.5) * 4.8);
       if (uHazeStrength > 0.002) {
         float distHaze = smoothstep(70.0, 560.0, hereDist);
-        float skyBand = smoothstep(1400.0, 3800.0, hereDist) * horizon * 0.36;
+        float skyBand = smoothstep(1400.0, 2600.0, hereDist) * horizon * 0.36;
         float scatter = (distHaze * (0.14 + 0.86 * horizon) + skyBand) * uHazeStrength * uStrength;
         float sunWarm = exp(-sunDistance * 1.9) * 0.34;
         vec3 hazeTint = mix(uHazeColor, uSunColor, clamp(sunWarm, 0.0, 0.38));
@@ -174,12 +220,16 @@ const DETAIL_FRAGMENT = `
   uniform sampler2D tDiffuse;
   uniform float uTime;
   uniform float uMotionBlur;
+  uniform float uStrength;
   float lightAt(vec2 uv) { return dot(texture2D(tDiffuse, uv).rgb, vec3(0.299, 0.587, 0.114)); }
   void main() {
     vec2 pixel = 1.0 / vec2(textureSize(tDiffuse, 0));
     vec3 color = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
-    if (uMotionBlur > 0.005) {
-      vec2 radial = (vUv - 0.5) * (clamp(uMotionBlur, 0.0, 1.0) * 0.018);
+    float roadside = smoothstep(0.12, 0.38, abs(vUv.x - 0.5));
+    float underfoot = 1.0 - smoothstep(0.0, 0.16, vUv.y);
+    float blur = clamp(uMotionBlur, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.55, vUv.y)) * max(roadside, underfoot);
+    if (blur > 0.005) {
+      vec2 radial = (vUv - 0.5) * (blur * 0.034);
       vec3 acc = color;
       float wSum = 1.0;
       for (int i = 1; i <= 6; i++) {
@@ -191,13 +241,18 @@ const DETAIL_FRAGMENT = `
       }
       color = acc / wSum;
     }
+    vec2 lens = vUv - 0.5;
+    vec2 fringe = lens * dot(lens, lens) * 0.003 * uStrength;
+    color.r += texture2D(tDiffuse, vUv - fringe).r - texture2D(tDiffuse, vUv).r;
+    color.b += texture2D(tDiffuse, vUv + fringe).b - texture2D(tDiffuse, vUv).b;
+    color = clamp(color, 0.0, 1.0);
     float light = dot(color, vec3(0.299, 0.587, 0.114));
     vec4 beside = vec4(
       lightAt(vUv + vec2(pixel.x, 0.0)), lightAt(vUv - vec2(pixel.x, 0.0)),
       lightAt(vUv + vec2(0.0, pixel.y)), lightAt(vUv - vec2(0.0, pixel.y))
     );
     float midtone = 1.0 - pow(abs(light * 2.0 - 1.0), 3.0);
-    float blurAtten = 1.0 - clamp(uMotionBlur, 0.0, 1.0) * 0.65;
+    float blurAtten = 1.0 - blur * 0.65;
     float fine = clamp(light - dot(beside, vec4(0.25)), -0.06, 0.06) * blurAtten;
     float rich = light + fine * (0.45 + 0.2 * midtone);
     vec3 outColor = clamp(color * clamp(rich / max(light, 0.02), 0.78, 1.25), 0.0, 1.0);
@@ -242,6 +297,7 @@ export function createPipeline(renderer, scene, camera) {
     uStrength: { value: 1 },
     uBalance: { value: new THREE.Vector3(1, 1, 1) },
     uTime: { value: 0 },
+    uWetness: { value: 0 },
     uMotionBlur: { value: 0 },
   };
   const composite = new ShaderPass(screenMaterial(COMPOSITE_FRAGMENT, {
@@ -256,6 +312,9 @@ export function createPipeline(renderer, scene, camera) {
     uContrast: look.uContrast,
     uStrength: look.uStrength,
     uBalance: look.uBalance,
+    uWetness: look.uWetness,
+    uProjectionScale: { value: new THREE.Vector2() },
+    uViewUp: { value: new THREE.Vector3(0, 1, 0) },
     tScene: { value: sceneTarget.texture },
     tOcclusion: { value: occlusionTarget.texture },
     uOcclusionTexel: { value: new THREE.Vector2() },
@@ -268,6 +327,7 @@ export function createPipeline(renderer, scene, camera) {
     tDiffuse: { value: null },
     uTime: look.uTime,
     uMotionBlur: look.uMotionBlur,
+    uStrength: look.uStrength,
   }));
   const composer = new EffectComposer(renderer);
   [composite, bloom, output, fxaa, detail].forEach((pass) => composer.addPass(pass));
@@ -296,6 +356,8 @@ export function createPipeline(renderer, scene, camera) {
       depthParams.value.set(elements[14], elements[10]);
       renderer.setRenderTarget(sceneTarget);
       renderer.render(scene, camera);
+      composite.uniforms.uProjectionScale.value.set(elements[0], elements[5]);
+      composite.uniforms.uViewUp.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
       if (look.uStrength.value > 0.001) {
         occlusion.material.uniforms.uProjectionScale.value.set(elements[0], elements[5]);
         renderer.setRenderTarget(occlusionTarget);

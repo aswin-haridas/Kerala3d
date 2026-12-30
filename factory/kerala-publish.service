@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish verified Kerala3D tiles as a pull request
+[Service]
+Type=oneshot
+WorkingDirectory=%h/kerala-loop
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/bin:/bin
+Environment=GH_CONFIG_DIR=%h/kerala-loop/gh
+ExecStart=/usr/bin/flock -n publish.lock /usr/bin/python3 -u publish.py
+TimeoutStartSec=15min
+MemoryMax=4G
+NoNewPrivileges=yes

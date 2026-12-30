@@ -685,6 +685,12 @@ body {
   -webkit-backdrop-filter: none;
 }
 
+body:has(#pause-menu[open]) .hud,
+body:has(#pause-menu[open]) .minimap-wrap,
+body:has(#pause-menu[open]) .map-credit {
+  visibility: hidden;
+}
+
 .nfs-garage[open] {
   animation: nfs-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }

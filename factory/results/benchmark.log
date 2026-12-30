@@ -1,0 +1,13 @@
+test-pi Wed Dec 30 12:56:49 2026
+ function tileKey(x,z) { return Math.floor(x / 260) + '_' + Math.floor(z / 260); }
+
+test-hermes Wed Dec 30 12:58:24 2026
+
+session_id: 20261230_125824_2be4ea
+ Warning: Unknown toolsets: none
+-1_-1
+
+Add a Kerala storefront with a carved teak overhang, hanging brass lantern, and a hand-painted signboard in Malayalam above the shuttered display window.
+
+test-vision Wed Dec 30 12:59:00 2026
+The visible awnings are off-white on top and gray below. No furniture or plants are visible, and no obvious clipping is apparent.

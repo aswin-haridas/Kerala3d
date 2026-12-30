@@ -1,3 +1,4 @@
+import { blendPresets } from '../daylight.js';
 import * as THREE from 'three';
 
 // Per-TOD atmosphere calibration (linear scene radiance tuned against each preset's
@@ -117,6 +118,7 @@ const CLOUD_VERTEX = `
   void main() {
     vDir = normalize(position);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position.z = gl_Position.w;
   }
 `;
 
@@ -135,7 +137,7 @@ const CLOUD_FRAGMENT = `
   uniform float uCirrusOpacity;
   uniform float uStarStrength;
   uniform float uHorizonCover;
-  uniform float uSpeed;
+  uniform float uDrift;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -180,7 +182,7 @@ const CLOUD_FRAGMENT = `
     if (dir.y < -0.10) discard;
 
     float horizFade = smoothstep(0.005, 0.24, dir.y);
-    float drift = uTime * 0.011 * uSpeed;
+    float drift = 0.011 * uDrift;
     vec2 wind = vec2(drift, drift * 0.42);
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
     float safeSun = max(sunDot, 1e-4);
@@ -413,15 +415,17 @@ const RAIN_VERTEX = `
   uniform float uTime;
   uniform vec3 uCamPos;
   uniform float uOpacity;
+  uniform float uWind;
+  uniform float uTravel;
 
   void main() {
     vec3 span = vec3(50.0, 26.0, 50.0);
-    vec3 wind = vec3(-0.22, -1.0, 0.08);
+    vec3 wind = vec3(-0.28, 0.0, 0.1);
     float fall = uTime * aSpeed;
-    vec3 rel = mod(position + wind * fall - uCamPos + span * 0.5, span) - span * 0.5;
+    vec3 rel = mod(position + wind * uTravel * aSpeed - vec3(0.0, fall, 0.0) - uCamPos + span * 0.5, span) - span * 0.5;
     rel.y += 3.0;
     if (aTip > 0.5) {
-      rel += vec3(-0.18, -1.05, 0.07);
+      rel += (wind * uWind - vec3(0.0, 1.0, 0.0)) * 0.85;
     }
     vec3 worldPos = uCamPos + rel;
     float dist = length(rel.xz);
@@ -520,7 +524,7 @@ function createCloudDome() {
       uCirrusOpacity: { value: PRESETS[0].cirrusOpacity },
       uStarStrength: { value: PRESETS[0].starStrength },
       uHorizonCover: { value: PRESETS[0].horizonCover },
-      uSpeed: { value: PRESETS[0].cloudSpeed },
+      uDrift: { value: 0 },
     },
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -621,7 +625,7 @@ function createLifeParticles() {
 }
 
 function createRainSheets() {
-  const COUNT = 1400;
+  const COUNT = 3200;
   const rnd = mulberry32(1903);
   const pos = new Float32Array(COUNT * 2 * 3);
   const speeds = new Float32Array(COUNT * 2);
@@ -659,6 +663,8 @@ function createRainSheets() {
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3() },
       uOpacity: { value: 0 },
+      uWind: { value: 0 },
+      uTravel: { value: 0 },
       uRainColor: { value: new THREE.Color(PRESETS[3].rainColor) },
     },
   });
@@ -728,12 +734,23 @@ export function createAtmosphere(scene) {
   scene.add(rain);
   scene.add(birds);
 
-  let activeIdx = 0;
+  let active = PRESETS[0];
+  let drift = 0;
+  let lastTime = 0;
 
   return {
-    setTime(idx, sunDir, fogHex, _sunHex) {
-      const p = PRESETS[idx] ?? PRESETS[0];
-      activeIdx = idx;
+    setTime(light, sunDir, fogHex, weather) {
+      const p = blendPresets(PRESETS, light.weights, [
+        'cloudBase', 'cloudShadow', 'cloudRim', 'mistColor', 'particleColor', 'birdColor', 'rainColor',
+      ]);
+      active = p;
+      p.cloudCoverage += (PRESETS[3].cloudCoverage - p.cloudCoverage) * light.cover;
+      p.horizonCover += (1 - p.horizonCover) * weather.mist;
+      p.starStrength *= 1 - light.cover;
+      p.mistOpacity = Math.min(1, p.mistOpacity + 0.55 * weather.mist);
+      p.rainOpacity = PRESETS[3].rainOpacity * weather.rain;
+      p.particleMode = weather.rain > 0.25 ? 2 : light.night > 0.5 ? 1 : 0;
+      p.birdOpacity *= 1 - weather.rain;
 
       const cu = clouds.material.uniforms;
       cu.uSunDir.value.copy(sunDir).normalize();
@@ -748,7 +765,7 @@ export function createAtmosphere(scene) {
       cu.uCirrusOpacity.value = p.cirrusOpacity;
       cu.uStarStrength.value = p.starStrength;
       cu.uHorizonCover.value = p.horizonCover;
-      cu.uSpeed.value = p.cloudSpeed;
+      p.cloudSpeed *= 0.7 + weather.wind;
 
       const mu = mist.material.uniforms;
       mu.uMistColor.value.setHex(p.mistColor);
@@ -762,6 +779,7 @@ export function createAtmosphere(scene) {
 
       const ru = rain.material.uniforms;
       ru.uOpacity.value = p.rainOpacity;
+      ru.uWind.value = weather.wind;
       ru.uRainColor.value.setHex(p.rainColor);
 
       const bu = birds.material.uniforms;
@@ -776,10 +794,10 @@ export function createAtmosphere(scene) {
     update(time, camera, mapView, sunDir) {
       const visible = !mapView;
       clouds.visible = visible;
-      mist.visible = visible && PRESETS[activeIdx].mistOpacity > 0.004;
-      particles.visible = visible && PRESETS[activeIdx].particleOpacity > 0.004;
-      birds.visible = visible && PRESETS[activeIdx].birdOpacity > 0.01;
-      rain.visible = visible && PRESETS[activeIdx].rainOpacity > 0.01;
+      mist.visible = visible && active.mistOpacity > 0.004;
+      particles.visible = visible && active.particleOpacity > 0.004;
+      birds.visible = visible && active.birdOpacity > 0.01;
+      rain.visible = visible && active.rainOpacity > 0.01;
 
       if (!visible) return;
 
@@ -789,7 +807,11 @@ export function createAtmosphere(scene) {
 
       clouds.position.set(cx, 0, cz);
       const cu = clouds.material.uniforms;
+      const dt = Math.min(time - lastTime, 0.1);
+      drift += dt * active.cloudSpeed;
+      lastTime = time;
       cu.uTime.value = time;
+      cu.uDrift.value = drift;
       if (sunDir) cu.uSunDir.value.copy(sunDir);
 
       if (mist.visible) {
@@ -807,6 +829,7 @@ export function createAtmosphere(scene) {
       if (rain.visible) {
         const ru = rain.material.uniforms;
         ru.uTime.value = time;
+        ru.uTravel.value += dt * ru.uWind.value;
         ru.uCamPos.value.set(cx, cy, cz);
       }
 

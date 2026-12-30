@@ -1,0 +1,56 @@
+{
+  "tester": {
+    "places": ["Kochi", "Thiruvananthapuram", "Kozhikode", "Painavu", "Kollam", "Pathanamthitta", "Alappuzha", "Kottayam", "Thrissur", "Palakkad", "Malappuram", "Kalpetta", "Kannur", "Kasaragod"]
+  },
+  "fixer": {
+    "mission": "You fix bugs in the game that the tester found. Find the root cause and make the smallest correct change. Add a small test when the logic can be tested without a browser.",
+    "paths": ["src/*.js", "src/zones/*.js", "src/models/*.js", "src/sound/*.js", "src/style.css"]
+  },
+  "automobiles": {
+    "mission": "You improve the vehicles: the procedural models of traffic vehicles, how cars drive, and their tests.",
+    "paths": ["src/car*.js", "src/engine*.js", "src/zones/vehicles*.js", "src/zones/bodywork*.js", "src/models/*.js"],
+    "backlog": [
+      "Give parked or moving traffic cars brake lights that brighten when they slow down",
+      "Add a procedural KSRTC-style red and yellow bus variant to the traffic vehicles",
+      "Add a procedural Tata Ace style mini truck to the traffic vehicles",
+      "Make auto rickshaws vary in canopy colour and small trim details",
+      "Improve wheel and tyre shape on the procedural traffic vehicles without adding draw calls",
+      "Add tests for how the car behaves when it brakes, reverses and turns at low speed"
+    ]
+  },
+  "infrastructure": {
+    "mission": "You add variety and detail to buildings with procedural geometry made in code. Buildings outside Kochi come from buildCell in src/kerala.js and src/keralaDetail.js, and must stay cheap because one cell can hold 3,000 buildings.",
+    "paths": ["src/kerala.js", "src/keralaDetail*.js", "src/zones/buildings*.js", "src/shopfront*.js", "src/buildingKit*.js"],
+    "backlog": [
+      "Give small low statewide buildings a sloped clay tile roof instead of a flat one",
+      "Add a door to one wall of each statewide building, facing the nearest road where that is cheap to find",
+      "Add rooftop water tanks to some flat-roofed statewide buildings",
+      "Split long window bands on statewide buildings into separate windows",
+      "Add a coloured shop shutter and awning to statewide buildings beside wide roads",
+      "Vary statewide building heights slightly when several neighbours have the same height"
+    ]
+  },
+  "roads": {
+    "mission": "You improve roads: elevation, surface detail and events that happen on the road. Statewide roads are drawn in buildCell in src/kerala.js. Anything the car can hit must be added to the colliders, and must leave a lane free.",
+    "paths": ["src/kerala.js", "src/keralaDetail*.js", "src/roadEvents*.js", "src/terrain*.js", "src/zones/roads*.js", "src/zones/roadside*.js", "src/main.js"],
+    "backlog": [
+      "Add road edge lines to statewide roads at least 6 m wide",
+      "Create src/roadEvents.js that places a roadworks event with barriers and cones on one side of some wide statewide roads, chosen from the road position so it is the same every time, and use it in buildCell",
+      "Add painted speed breakers across narrow statewide roads near buildings",
+      "Fill the gaps and sharp corners where two statewide road segments of the same road meet at an angle",
+      "Add zebra crossings to wide statewide roads near dense buildings",
+      "Give the ground and roads outside the detailed area gentle hills using a smooth function of position that is zero next to the detailed area, shared by roads, buildings and trees through heightAt"
+    ]
+  },
+  "profiler": {
+    "mission": "You make the game faster without changing how it looks. Reduce draw calls, triangles or script time per frame, using the measurements given.",
+    "paths": ["src/*.js", "src/zones/*.js", "src/models/*.js"],
+    "backlog": [
+      "Reduce triangles per frame at Home, for example with a cheaper level of detail for distant plants",
+      "Reduce draw calls per frame at Home by merging or instancing small static meshes",
+      "Reduce script time per frame at Home by skipping work for things that are far away",
+      "Reduce the cost of shadow rendering for distant or tiny objects",
+      "Reduce garbage created every frame in animate in src/main.js"
+    ]
+  }
+}

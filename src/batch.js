@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { heightAt } from './mapData.js';
 
+export const UNREFLECTED_LAYER = 1;
+const UNREFLECTED_BELOW = 500;
 const CHUNK = 130;
 const dummy = new THREE.Object3D();
 const tint = new THREE.Color();
@@ -62,6 +64,7 @@ export function createBatch(geometry, material, { castShadow = false, far = 1200
         });
         mesh.castShadow = castShadow;
         mesh.receiveShadow = true;
+        if (far < UNREFLECTED_BELOW) mesh.layers.set(UNREFLECTED_LAYER);
         scene.add(mesh);
         mesh.computeBoundingSphere();
         culler.add(mesh, x, z, 0, far);

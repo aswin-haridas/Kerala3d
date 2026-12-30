@@ -1,0 +1,20 @@
+active
+active
+active
+Ombrulla Super Fast
+{
+  "0_0": {
+    "canopy": "#0F5132",
+    "trim": "#C75B39",
+    "prop": "planter",
+    "stripes": 3,
+    "side": 1
+  },
+  "-1_-1": {
+    "canopy": "#0F4C5C",
+    "trim": "#E9B44C",
+    "prop": "barrel",
+    "stripes": 3,
+    "side": 1
+  }
+}

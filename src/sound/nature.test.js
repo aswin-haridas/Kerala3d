@@ -28,6 +28,7 @@ test('crows caw in ones to threes', () => {
 test('each time of day has its own singers', () => {
   assert.ok(isHeard('koel', 'Morning') && !isHeard('koel', 'Evening'));
   assert.ok(isHeard('owlet', 'Evening') && !isHeard('owlet', 'Morning'));
+  assert.ok(isHeard('treeFrog', 'Monsoon') && !isHeard('koel', 'Monsoon'));
   for (let i = 0; i < 50; i++) assert.ok(gapBefore('crow', 'Sunset') < gapBefore('crow', 'Morning'));
 });
 

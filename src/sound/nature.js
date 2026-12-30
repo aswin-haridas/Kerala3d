@@ -4,6 +4,7 @@ const LEVEL = 1;
 const LEAVES_LEVEL = 0.035;
 const AIR_LEVEL = 0.1;
 const WIND_LEVEL = 0.08;
+const RAIN_LEVEL = 0.085;
 const INSECTS_LEVEL = 0.09;
 
 const FULL_GREENNESS = 35;
@@ -27,12 +28,13 @@ const SIDES = [
 ];
 const SIDE_DISTANCE = 12;
 
-const INSECTS = { Morning: 0.04, Sunset: 0.4, Evening: 1 };
+const INSECTS = { Morning: 0.04, Sunset: 0.4, Evening: 1, Monsoon: 0.25 };
 
 const CALL_GAPS = {
   Morning: { koel: [16, 40], crow: [6, 16], bulbul: [6, 16], robin: [9, 24] },
   Sunset: { koel: [70, 150], crow: [1, 3.5], bulbul: [25, 60], robin: [25, 60], treeFrog: [12, 30] },
   Evening: { owlet: [80, 200], treeFrog: [2, 7], cricketFrog: [1.5, 6] },
+  Monsoon: { crow: [20, 60], treeFrog: [1.5, 5], cricketFrog: [1.5, 5] },
 };
 
 const whistle = (phase) => Math.sin(phase) * 0.9 + Math.sin(phase * 2) * 0.1;
@@ -219,8 +221,9 @@ function createSide(ctx, output, { hiss, insects }, { bearing, rate }) {
   const leaves = ctx.createGain();
   const air = ctx.createGain();
   const chorus = ctx.createGain();
+  const rain = ctx.createGain();
   const airTone = filter(ctx, 'lowpass', 280, 0.4);
-  [leaves, air, chorus].forEach(({ gain }) => { gain.value = 0; });
+  [leaves, air, chorus, rain].forEach(({ gain }) => { gain.value = 0; });
 
   const noise = playLoop(ctx, hiss);
   const singers = playLoop(ctx, insects);
@@ -228,17 +231,55 @@ function createSide(ctx, output, { hiss, insects }, { bearing, rate }) {
   singers.playbackRate.value = rate * 1.04;
   chain(noise, filter(ctx, 'highpass', 1500, 0.5), filter(ctx, 'lowpass', 5200, 0.5), leaves, spot.input);
   chain(noise, airTone, air, spot.input);
+  chain(noise, filter(ctx, 'highpass', 450, 0.5), filter(ctx, 'lowpass', 6500, 0.5), rain, spot.input);
   chain(singers, chorus, spot.input);
 
-  return ({ listener, time, speed, inside }, elapsed, greenness, calm) => {
+  return ({ listener, time, speed, inside, weather }, elapsed, greenness, calm) => {
     const now = ctx.currentTime;
     const gust = gustAt(elapsed + bearing * 1.3);
+    const wind = (weather?.wind ?? 0) * (0.4 + 0.6 * gust);
+    rain.gain.setTargetAtTime(RAIN_LEVEL * (weather?.rain ?? 0) * (0.9 + 0.2 * gust), now, GUST_GLIDE);
     const rush = clamp01(speed / TOP_WIND_SPEED) ** 1.5 * (inside ? 0.35 : 1);
     spot.moveTo(listener.x + offsetX, listener.y, listener.z + offsetZ);
-    leaves.gain.setTargetAtTime(LEAVES_LEVEL * greenness * (0.2 + 0.8 * gust), now, GUST_GLIDE);
-    air.gain.setTargetAtTime(AIR_LEVEL * (0.5 + 0.5 * gust) + WIND_LEVEL * rush, now, GUST_GLIDE);
-    airTone.frequency.setTargetAtTime(280 + 500 * rush, now, GUST_GLIDE);
+    leaves.gain.setTargetAtTime(LEAVES_LEVEL * greenness * (0.2 + 0.8 * gust + wind), now, GUST_GLIDE);
+    air.gain.setTargetAtTime(AIR_LEVEL * (0.5 + 0.5 * gust) + WIND_LEVEL * (rush + wind), now, GUST_GLIDE);
+    airTone.frequency.setTargetAtTime(280 + 500 * rush + 300 * wind, now, GUST_GLIDE);
     chorus.gain.setTargetAtTime(INSECTS_LEVEL * INSECTS[time] * (0.3 + 0.7 * greenness) * calm, now, DUSK_GLIDE);
+  };
+}
+
+// Schedule on the audio clock so pausing the context also pauses the delay.
+export function createThunder(ctx, output, hiss) {
+  let nextStrike = 0;
+  let flashing = false;
+  return ({ flash = 0, storm = 0 } = {}) => {
+    const strike = flash > 0 && !flashing;
+    flashing = flash > 0;
+    if (!strike || !storm || ctx.currentTime < nextStrike) return;
+    nextStrike = ctx.currentTime + 1;
+    const at = ctx.currentTime + between(0.8, 3.2);
+    const source = ctx.createBufferSource();
+    source.buffer = hiss;
+    source.loop = true;
+    source.playbackRate.value = between(0.48, 0.65);
+    const tone = filter(ctx, 'lowpass', 420, 0.6);
+    tone.frequency.setValueAtTime(420, at);
+    tone.frequency.exponentialRampToValueAtTime(95, at + 1);
+    const envelope = ctx.createGain();
+    const gain = envelope.gain;
+    gain.setValueAtTime(0, at);
+    gain.linearRampToValueAtTime(0.85 * storm, at + 0.04);
+    gain.linearRampToValueAtTime(0.24 * storm, at + 0.3);
+    gain.linearRampToValueAtTime(0.6 * storm, at + 0.72);
+    gain.exponentialRampToValueAtTime(0.0001, at + 4);
+    chain(source, tone, envelope, output);
+    source.onended = () => {
+      source.disconnect();
+      tone.disconnect();
+      envelope.disconnect();
+    };
+    source.start(at);
+    source.stop(at + 4);
   };
 }
 
@@ -297,6 +338,7 @@ export function createNatureSound(ctx, output) {
   master.gain.value = LEVEL;
   master.connect(output);
   const loops = { hiss: noiseLoop(ctx), insects };
+  const thunder = createThunder(ctx, master, loops.hiss);
   const sides = SIDES.map((side) => createSide(ctx, master, loops, side));
   const voices = Array.from({ length: CALL_VOICES }, () => createVoice(ctx, master));
   const waits = {};
@@ -328,6 +370,7 @@ export function createNatureSound(ctx, output) {
     update(world, dt) {
       if (ctx.state !== 'running') return;
       elapsed += dt;
+      thunder(world.weather);
       if (world.time !== currentTime) resetWaits(world.time);
       if (world.trees !== surveyedTrees) {
         surveyedTrees = world.trees;

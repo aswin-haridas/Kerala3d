@@ -628,6 +628,8 @@ function bananaLeaves() {
   return mergeGeometries(leaves);
 }
 
+export const foliageWind = { value: 1 };
+
 function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], sss = 0.34 } = {}) {
   const [px, py, pz] = pivot;
   const weightExpr = mode === 'radial'
@@ -636,17 +638,18 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
   const phaseY = mode === 'radial' ? `length(position.xz - vec2(${px.toFixed(2)}, ${pz.toFixed(2)})) * 0.65` : 'position.y * 0.38';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
+    shader.uniforms.uWind = foliageWind;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vLeafExposure;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nvarying float vLeafExposure;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float swayDist = ${weightExpr};
         float phase = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.19;
         float gust = sin(uTime * 1.25 + phase + ${phaseY});
         float flutter = sin(uTime * 3.1 + phase * 1.7 + position.x * 1.4 + position.z * 1.1) * 0.22;
-        float amp = (gust + flutter) * ${amount.toFixed(4)} * swayDist;
+        float amp = (gust + flutter) * ${amount.toFixed(4)} * swayDist * uWind;
         transformed.x += amp;
         transformed.z += amp * 0.45;
-        transformed.y += sin(uTime * 1.9 + phase + position.x * 0.8) * ${(amount * 0.28).toFixed(4)} * swayDist;
+        transformed.y += sin(uTime * 1.9 + phase + position.x * 0.8) * ${(amount * 0.28).toFixed(4)} * swayDist * uWind;
         vLeafExposure = clamp(swayDist * 0.28, 0.25, 1.0);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vLeafExposure;')

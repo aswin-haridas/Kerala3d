@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { UNREFLECTED_LAYER } from '../batch.js';
 import { BOUNDS, geo, heightAt, terrain } from '../mapData.js';
 import { resample } from '../polyline.js';
 import { addMerged, createRandom, drape, drapeArea, polygonGeometry, strip, sweep } from '../shapes.js';
@@ -222,6 +223,37 @@ function distanceSqToPolygonEdge(px, pz, poly) {
   return best;
 }
 
+function createSightTest() {
+  let query = null;
+  let counting = false;
+  let waiting = false;
+  let seen = true;
+  return {
+    wasSeen(renderer) {
+      const gl = renderer.getContext();
+      if (waiting && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+        seen = gl.getQueryParameter(query, gl.QUERY_RESULT) > 0;
+        waiting = false;
+      }
+      return seen;
+    },
+    begin(renderer) {
+      if (waiting) return;
+      const gl = renderer.getContext();
+      query ??= gl.createQuery();
+      gl.beginQuery(gl.ANY_SAMPLES_PASSED, query);
+      counting = true;
+    },
+    end(renderer) {
+      if (!counting) return;
+      const gl = renderer.getContext();
+      gl.endQuery(gl.ANY_SAMPLES_PASSED);
+      counting = false;
+      waiting = true;
+    },
+  };
+}
+
 function buildRiverReflector(scene, uTime) {
   if (!geo.water?.length) return;
   let mainRiver = null;
@@ -277,6 +309,13 @@ function buildRiverReflector(scene, uTime) {
   const origOnBeforeRender = reflector.onBeforeRender;
   const cameraWorldPos = new THREE.Vector3();
   const rangeSq = REFLECT_RANGE * REFLECT_RANGE;
+  const sight = createSightTest();
+  const mirrorCameraFor = reflector.getReflectionCamera;
+  reflector.getReflectionCamera = function (camera) {
+    const mirrorCamera = mirrorCameraFor.call(this, camera);
+    mirrorCamera.layers.disable(UNREFLECTED_LAYER);
+    return mirrorCamera;
+  };
   let renderingReflection = false;
 
   reflector.onBeforeRender = function (renderer, sceneArg, camera, geom, material, group) {
@@ -290,6 +329,10 @@ function buildRiverReflector(scene, uTime) {
       cz < minZ - REFLECT_RANGE || cz > maxZ + REFLECT_RANGE
     ) return;
     if (distanceSqToPolygonEdge(cx, cz, mainRiver) > rangeSq) return;
+    if (!sight.wasSeen(renderer)) {
+      sight.begin(renderer);
+      return;
+    }
 
     const prevTarget = renderer.getRenderTarget();
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
@@ -302,7 +345,9 @@ function buildRiverReflector(scene, uTime) {
       if (renderer.shadowMap.autoUpdate !== prevShadowAuto) renderer.shadowMap.autoUpdate = prevShadowAuto;
       if (renderer.getRenderTarget() !== prevTarget) renderer.setRenderTarget(prevTarget);
     }
+    sight.begin(renderer);
   };
+  reflector.onAfterRender = (renderer) => sight.end(renderer);
 
   scene.add(reflector);
 }
