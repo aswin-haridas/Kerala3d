@@ -173,7 +173,7 @@ function contactArm(car, nx, nz) {
   };
 }
 
-function collide(car, box) {
+export function collide(car, box) {
   const reach = Math.hypot(box.hw, box.hd) + CAR_REACH;
   if (Math.abs(car.x - box.x) > reach || Math.abs(car.z - box.z) > reach) return;
   const contact = findContact(car, box);

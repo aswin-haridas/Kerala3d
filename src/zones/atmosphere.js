@@ -787,7 +787,7 @@ export function createAtmosphere(scene) {
       const cy = camera.position.y;
       const cz = camera.position.z;
 
-      clouds.position.set(cx, 0, cz);
+      clouds.position.set(cx, cy, cz);
       const cu = clouds.material.uniforms;
       cu.uTime.value = time;
       if (sunDir) cu.uSunDir.value.copy(sunDir);
