@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './mapData.js';
+import { view } from './viewDistance.js';
 
 const CHUNK = 130;
 const dummy = new THREE.Object3D();
@@ -10,13 +11,14 @@ export function createDistanceCuller() {
   let lastX = Infinity;
   let lastZ = Infinity;
   let lastShowAll = null;
+  let lastReach = null;
   return {
     add(mesh, x, z, near, far) {
       items.push({ mesh, x, z, near, far });
       lastX = Infinity;
     },
     update(x, z, showAll) {
-      if (showAll === lastShowAll) {
+      if (showAll === lastShowAll && view.reach === lastReach) {
         const dx = x - lastX;
         const dz = z - lastZ;
         if (dx * dx + dz * dz < 1) return;
@@ -24,10 +26,11 @@ export function createDistanceCuller() {
       lastX = x;
       lastZ = z;
       lastShowAll = showAll;
+      lastReach = view.reach;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const distance = Math.hypot(item.x - x, item.z - z);
-        item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far;
+        item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far * (item.far > 1000 ? view.reach : 1);
       }
     },
   };

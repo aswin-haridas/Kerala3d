@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createDistanceCuller, release } from './batch.js';
 import { createColliders } from './grid.js';
 import { TILE, tileCentre } from './tiles.js';
+import { view } from './viewDistance.js';
 import { buildBuildings, buildDistantBuildings } from './zones/buildings.js';
 import { buildDistantTrees, buildNearPlants } from './zones/plants.js';
 import { buildCulverts, buildPowerLines, buildTileRoads } from './zones/roads.js';
@@ -155,12 +156,12 @@ export function createTileStream(scene, world, keys) {
       const mapDistance = onMap ? Math.hypot(tile.x - camera.position.x, tile.z - camera.position.z) : Infinity;
       tile.priority = Math.min(tile.distance, ahead + 80, mapDistance + DETAIL_RANGE);
       if (tile.state === 'detailed' && tile.distance > DROP_RANGE) dropDetail(tile);
-      if (Math.min(tile.distance, ahead) > RETAIN_RANGE && !onMap) {
+      if (Math.min(tile.distance, ahead) > RETAIN_RANGE * view.reach && !onMap) {
         unload(tile);
         continue;
       }
       if (tile.state === 'failed' && now >= tile.retryAt) tile.state = 'unloaded';
-      if (tile.state === 'unloaded' && (onMap || Math.min(tile.distance, ahead) <= PRELOAD_RANGE)) toDownload.push(tile);
+      if (tile.state === 'unloaded' && (onMap || Math.min(tile.distance, ahead) <= PRELOAD_RANGE * view.reach)) toDownload.push(tile);
     }
     if (downloads < DOWNLOADS_AT_ONCE && toDownload.length > 0) {
       toDownload.sort((a, b) => a.priority - b.priority);

@@ -84,7 +84,7 @@ export function buildAmbattukavuWorld(scene) {
     townRoutes: buildTownRoutes(),
   });
 
-  const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), animatables.grass.setStreamedRoads);
+  const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), animatables.grass.setStreamedRoads, { species: context.species, uTime });
   const nearResults = [];
   const near = (x, z) => {
     nearResults.length = 0;

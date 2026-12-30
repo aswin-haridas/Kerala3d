@@ -35,6 +35,7 @@ import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
 import { gunzipText } from './gunzip.js';
 import { sharpenPhotos } from './zones/materials.js';
+import { setViewDistance, view } from './viewDistance.js';
 import { createCarShadowTexture, createTyrePBR } from './textures.js';
 
 const canvas = document.getElementById('scene');
@@ -89,10 +90,9 @@ renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const NEAREST_VIEW = 0.15;
-const DRIVE_FAR = 4200;
 const MOUNTAIN_HAZE = 0.5; // thinner air, so the ranges stay in view
 const MAP_FAR = 600000;
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, DRIVE_FAR);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, view.far);
 
 const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x8a7a55, 0.95);
 scene.add(hemiLight);
@@ -1218,7 +1218,7 @@ function toggleMapView(forceState) {
   renderer.shadowMap.autoUpdate = !state.mapView;
   minimapBtn.setAttribute('aria-pressed', String(state.mapView));
   camera.near = state.mapView ? 40 : NEAREST_VIEW;
-  camera.far = state.mapView ? MAP_FAR : DRIVE_FAR;
+  camera.far = state.mapView ? MAP_FAR : view.far;
   camera.updateProjectionMatrix();
   if (!state.mapView) {
     fullMap.hide();
@@ -1509,6 +1509,15 @@ pauseMenu.addEventListener('close', onPauseClosed);
 document.getElementById('btn-resume').addEventListener('click', closePause);
 nfsTabBtns.forEach((btn) => btn.addEventListener('click', () => setGarageTab(btn.dataset.tab)));
 nfsPips.forEach((pip) => pip.addEventListener('click', () => setGarageTab(pip.dataset.tab)));
+const viewDistanceBtns = Array.from(pauseMenu.querySelectorAll('[data-view-distance]'));
+function chooseViewDistance(name) {
+  setViewDistance(name);
+  viewDistanceBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.viewDistance === view.name)));
+  camera.far = state.mapView ? MAP_FAR : view.far;
+  camera.updateProjectionMatrix();
+}
+chooseViewDistance(view.name);
+viewDistanceBtns.forEach((button) => button.addEventListener('click', () => chooseViewDistance(button.dataset.viewDistance)));
 pauseSoundBtn.addEventListener('click', () => {
   toggleSound();
   syncPauseUI();
@@ -2003,7 +2012,7 @@ function animate() {
   if (curTime.areaLightScale > 0 && Math.hypot(state.x - lastAreaX, state.z - lastAreaZ) > 20) {
     updateAreaLights(state.x, state.z, curTime.areaLightScale);
   }
-  if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity * (inMountains(state.x, state.z) ? MOUNTAIN_HAZE : 1);
+  if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity * view.haze * (inMountains(state.x, state.z) ? MOUNTAIN_HAZE : 1);
   pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.16 : timeIdx === 1 ? 0.09 : timeIdx === 3 ? 0.1 : 0.0);
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);

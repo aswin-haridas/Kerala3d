@@ -34,6 +34,10 @@ pnpm dev
 
 Choose **Kolukkumalai** or **Munnar** under "Jump to…". The hills there use real surveyed heights, and the 4x4 gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
 
+The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
+
+**View distance** (Low, Medium or High) is in the pause menu under Environment. Choose Low if the game runs slowly.
+
 ## Not in this repository
 
 - **The map images used to trace the original area.** `scripts/build-geo.mjs` needs `references/map.png` and `references/road-mask.png` to regenerate the map. The generated map is included, so the game runs without them.

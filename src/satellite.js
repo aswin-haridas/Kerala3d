@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { view } from './viewDistance.js';
+import { wildSurface } from './zones/wildGround.js';
 
 const TILES = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g';
 const SHARPEST = 14;
@@ -9,7 +11,6 @@ const ORIGIN = { lat: 10.0795, lon: 76.342, x: 176.77, z: -49.49 };
 const METRES_PER_LAT = 110600;
 const METRES_PER_LON = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 const GROUND_LEVEL = -0.06;
-const GROUND_BRIGHTNESS = 1.5;
 
 const longitudeAt = (x) => ORIGIN.lon + (x - ORIGIN.x) / METRES_PER_LON;
 const latitudeAt = (z) => ORIGIN.lat - (z - ORIGIN.z) / METRES_PER_LAT;
@@ -98,8 +99,7 @@ export function createSatelliteGround(scene) {
   function add(key, column, row) {
     const { x0, x1, z0, z1 } = tileBounds(column, row, SHARPEST);
     const geometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
-    const material = new THREE.MeshLambertMaterial();
-    material.color.setScalar(GROUND_BRIGHTNESS);
+    const material = wildSurface(new THREE.MeshStandardMaterial(), { photo: 'diffuseColor.rgb' });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set((x0 + x1) / 2, GROUND_LEVEL, (z0 + z1) / 2);
     mesh.receiveShadow = true;
@@ -128,11 +128,12 @@ export function createSatelliteGround(scene) {
 
   return (x, z) => {
     const [column, row] = tileAt(x, z, SHARPEST);
-    if (centreKey === `${column}_${row}`) return;
-    centreKey = `${column}_${row}`;
+    const reach = view.cells > 1 ? 2 : 1;
+    if (centreKey === `${column}_${row}_${reach}`) return;
+    centreKey = `${column}_${row}_${reach}`;
     const wanted = new Set();
-    for (const dc of [-1, 0, 1]) {
-      for (const dr of [-1, 0, 1]) {
+    for (let dc = -reach; dc <= reach; dc++) {
+      for (let dr = -reach; dr <= reach; dr++) {
         const key = `${column + dc}_${row + dr}`;
         wanted.add(key);
         if (!shown.has(key)) add(key, column + dc, row + dr);

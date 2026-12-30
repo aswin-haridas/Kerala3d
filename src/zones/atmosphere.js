@@ -117,6 +117,7 @@ const CLOUD_VERTEX = `
   void main() {
     vDir = normalize(position);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position.z = gl_Position.w * 0.999999; // behind every hill, however far
   }
 `;
 
