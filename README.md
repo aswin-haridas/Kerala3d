@@ -57,6 +57,7 @@ In the detailed area, hills and valleys follow satellite elevation, sampled abou
 The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json`, `public/tiles/`, `src/kerala.json` and `public/kerala/`.
+- Satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
 - Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.

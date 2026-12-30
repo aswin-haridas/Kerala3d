@@ -78,6 +78,7 @@
     </div>
     <canvas id="scene" aria-label="Interactive 3D recreation of Aluva and Ambattukavu, Kochi"></canvas>
 
+    <canvas id="full-map" hidden></canvas>
     <canvas id="route-map" hidden></canvas>
     <canvas id="route-gpu" hidden></canvas>
     <div id="waypoint-pin" hidden></div>
@@ -142,7 +143,10 @@
       <span class="minimap-next" id="next-target"></span>
     </button>
 
-    <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+    <div class="map-credit">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+      · <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener noreferrer">EOX</a>
+    </div>
 
     <dialog id="pause-menu" class="pause-dialog nfs-garage" closedby="any" aria-labelledby="pause-title">
       <div class="nfs-shell">
@@ -274,6 +278,10 @@
                 </li>
                 <li>
                   Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL
+                </li>
+                <li>
+                  Satellite: <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener noreferrer">EOX IT Services GmbH</a>, contains modified Copernicus Sentinel data 2016
+                  · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
                 </li>
                 <li>
                   Elevation: NASA/USGS SRTM via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a>

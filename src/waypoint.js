@@ -42,7 +42,7 @@ export function createWaypoint(scene, camera, state, toast) {
     const transform = new THREE.Matrix4();
     path.forEach(([x, z, y], i) => {
       const level = heightAt(x, z) + y + 0.18;
-      vertices.set([x, level, z, 1], i * 4);
+      vertices.set([x, 0, z, 1], i * 4);
       if (i % 3 === 0 && dots.count < dots.instanceMatrix.count) {
         dots.setMatrixAt(dots.count++, transform.makeTranslation(x, level, z));
       }
@@ -111,14 +111,10 @@ export function createWaypoint(scene, camera, state, toast) {
   function pick(px, py) {
     const ray = new THREE.Raycaster();
     ray.setFromCamera({ x: px / innerWidth * 2 - 1, y: 1 - py / innerHeight * 2 }, camera);
-    let level = 0;
-    for (let i = 0; i < 5; i++) {
-      ray.ray.at((level - ray.ray.origin.y) / ray.ray.direction.y, point);
-      level = heightAt(point.x, point.z);
-    }
+    ray.ray.at(-ray.ray.origin.y / ray.ray.direction.y, point);
     const { x, z } = point;
     const { x0, x1, z0, z1 } = geo.bounds;
-    if (x < x0 || x > x1 || z < z0 || z > z1) return toast('Choose a point inside the map');
+    if (x < x0 || x > x1 || z < z0 || z > z1) return toast('Directions only cover Kochi and Aluva for now');
     set({ x, z, name: 'Waypoint' });
   }
 
@@ -169,8 +165,8 @@ export function createWaypoint(scene, camera, state, toast) {
     gpu.hidden = !visible || !drawGPU;
     overlay.hidden = !visible || !!drawGPU;
     if (!map || !target) return;
-    const project = (x, z, y = 0) => {
-      point.set(x, heightAt(x, z) + y, z).project(camera);
+    const project = (x, z) => {
+      point.set(x, 0, z).project(camera);
       return [(point.x + 1) * innerWidth / 2, (1 - point.y) * innerHeight / 2];
     };
     const [x, y] = project(target.x, target.z);
