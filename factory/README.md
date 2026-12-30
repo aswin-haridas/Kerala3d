@@ -32,7 +32,7 @@ The monitor records GPU sensor watts, GPU temperature, unified memory use, loade
 
 ## Dashboard
 
-`kerala-dashboard.service` serves a live, read-only page on port 8765. It has no sign-in, so anyone who can reach the port can see it. Open http://127.0.0.1:8765 on Spark, or use Spark's Tailscale address from another device. Spark's firewall blocks other local network devices until the port is allowed with `ufw`.
+`kerala-dashboard.service` serves a live, read-only page on port 8765. It has no sign-in, so anyone on the same network can see it. Open http://127.0.0.1:8765 on Spark, or use Spark's network address from another device.
 
 ## Publishing
 
