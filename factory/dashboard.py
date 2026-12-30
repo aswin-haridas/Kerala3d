@@ -132,6 +132,20 @@ def status():
     }
 
 
+def status_text(data):
+    reading = data['reading']
+    lines = ['Paused: ' + (data['paused'] if data['paused'] is not None else 'no')]
+    for worker in data['workers']:
+        detail = f" | {worker['role']} {worker['step']} | {worker.get('task', '')}" if worker['state'] == 'working' else ''
+        lines.append(f"{worker['name']}: {worker['state']}{detail}")
+    lines += [f"{service['name']}: {'on' if service['on'] else 'OFF'}" for service in data['services']]
+    lines.append(f"GPU: {reading['celsius']:.0f} °C, {reading['watts']:.0f} W. Memory used: {reading['memory']:.0f} GB. Read {reading['age']} s ago" if reading else 'GPU: no reading')
+    lines.append(f"Finished: {data['streetscapes']} streetscapes, {data['areas']} areas")
+    lines += [f"Bug: {bug['place']}: {bug['detail']}" for bug in data['bugs']]
+    lines += [f"Commit: {commit['time']} {commit['author']}: {commit['title']}" for commit in data['commits']]
+    return '\n'.join(lines)
+
+
 @lru_cache(maxsize=1)
 def status_body(moment):
     return json.dumps(status()).encode()
@@ -164,8 +178,19 @@ def demo():
     points = bucketed([(now, 10, 50, 1), (now, 20, 60, 1)], now)
     assert len(points) == HISTORY_HOURS * 60 // BUCKET_MINUTES
     assert points[-1] == {'time': '12:00', 'watts': 15.0, 'celsius': 60} and points[0]['watts'] is None
+    empty = {'paused': None, 'workers': [{'name': 'Map', 'state': 'stopped'}], 'services': [], 'reading': None, 'streetscapes': 1, 'areas': 2, 'bugs': [], 'commits': []}
+    assert status_text(empty).splitlines()[:3] == ['Paused: no', 'Map: stopped', 'GPU: no reading']
     assert STARTED.match('2026-12-30 17:40:44 profiler starts: Reduce triangles')[2] == 'profiler'
 
 
+def main(option=None):
+    if option == '--demo':
+        demo()
+    elif option == '--status':
+        print(status_text(status()))
+    else:
+        ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()
+
+
 if __name__ == '__main__':
-    demo() if sys.argv[1:] == ['--demo'] else ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()
+    main(*sys.argv[1:2])

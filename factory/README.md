@@ -34,6 +34,10 @@ The monitor records GPU sensor watts, GPU temperature, unified memory use, loade
 
 `kerala-dashboard.service` serves a live, read-only page on port 8765. It has no sign-in, so anyone on the same network can see it. Open http://127.0.0.1:8765 on Spark, or use Spark's network address from another device.
 
+## Hermes
+
+`hermes/SKILL.md` teaches the user's own Hermes on Spark to check, start, stop and pause the factory. `update.py` installs it in `~/.hermes/skills/devops/kerala-factory`. The factory does not need Hermes to be running.
+
 ## Publishing
 
 `kerala-publish.timer` runs `publish.py` every 10 minutes. It copies fixes and finished designs from `map` into its own clone in `publish` as one combined commit per run, runs tests and a production build, then pushes directly to `main` without opening a PR. If main advances, the next cycle retries from the new tip. Values already in the repository win, so edits made on GitHub are kept.

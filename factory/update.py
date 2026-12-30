@@ -19,6 +19,8 @@ def destination(name):
         return None
     if name.endswith(('.service', '.timer')):
         return units / name
+    if name == 'hermes/SKILL.md':
+        return Path.home() / '.hermes/skills/devops/kerala-factory/SKILL.md'
     if name == 'agents/play.mjs':
         return root / 'agents/kit/play.mjs'
     return root / name
@@ -85,6 +87,7 @@ def demo():
     assert destination('agents/play.mjs') == root / 'agents/kit/play.mjs'
     assert destination('kerala-agents.timer') == units / 'kerala-agents.timer'
     assert destination('benchmark/compare.py') is None
+    assert destination('hermes/SKILL.md').parent.name == 'kerala-factory'
 
 
 if __name__ == '__main__':
