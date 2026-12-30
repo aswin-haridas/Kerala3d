@@ -1538,6 +1538,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.repeat) return;
   if (e.code === 'Escape') {
+    e.preventDefault();
     if (state.mapView) toggleMapView(false);
     else openPause();
     return;
@@ -1991,7 +1992,7 @@ function renderGarage(time) {
   pipeline.look.uHazeStrength.value = 0;
   pipeline.look.uVolumetric.value = 0;
   pipeline.look.uSunStrength.value = 0;
-  sky.position.set(camera.position.x, 0, camera.position.z);
+  sky.position.copy(camera.position);
   atmosphere.update(time, camera, false, sunDirVec);
   pipeline.render();
 }
