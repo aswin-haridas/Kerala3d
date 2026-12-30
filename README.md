@@ -48,13 +48,15 @@ node scripts/build-elevation.mjs
 
 Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
 
-Hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/elevation.json`.
+Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap, on flat land. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
+
+In the detailed area, hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/elevation.json`.
 
 ## Licence and credits
 
 The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
-- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json` and `public/tiles/`.
+- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/geo.json`, `public/tiles/`, `src/kerala.json` and `public/kerala/`.
 - Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/elevation.json`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.

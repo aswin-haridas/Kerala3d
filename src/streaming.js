@@ -208,7 +208,7 @@ export function createTileStream(scene, world, keys) {
   const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > DETAIL_RANGE);
   const loadedShare = (range) => {
     const inRange = tiles.filter(({ distance }) => distance < range);
-    return inRange.filter(isLoaded).length / Math.max(1, inRange.length);
+    return inRange.length === 0 ? 1 : inRange.filter(isLoaded).length / inRange.length;
   };
   const summary = () => tiles.reduce((counts, { state }) => ({ ...counts, [state]: (counts[state] ?? 0) + 1 }), {});
   return { update, near, treesNear, isReady, loadedShare, summary };

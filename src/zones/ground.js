@@ -620,6 +620,32 @@ function createRoadMask() {
   const seen = new Set();
   const centre = new THREE.Vector2(Infinity, Infinity);
 
+  let streamedRoads = [];
+
+  function paintRoad(a, b, halfWidth, x0, z0) {
+    const ax = (a[0] - x0) * ROAD_MASK_SCALE;
+    const az = (a[1] - z0) * ROAD_MASK_SCALE;
+    const bx = (b[0] - x0) * ROAD_MASK_SCALE;
+    const bz = (b[1] - z0) * ROAD_MASK_SCALE;
+    ctx.strokeStyle = '#0000ff';
+    ctx.lineWidth = (halfWidth + ROAD_MASK_MARGIN + 2.8) * 2 * ROAD_MASK_SCALE;
+    ctx.beginPath();
+    ctx.moveTo(ax, az);
+    ctx.lineTo(bx, bz);
+    ctx.stroke();
+    ctx.strokeStyle = '#ff0000';
+    ctx.lineWidth = (halfWidth + ROAD_MASK_MARGIN) * 2 * ROAD_MASK_SCALE;
+    ctx.beginPath();
+    ctx.moveTo(ax, az);
+    ctx.lineTo(bx, bz);
+    ctx.stroke();
+  }
+
+  function setStreamedRoads(roads) {
+    streamedRoads = roads;
+    centre.set(Infinity, Infinity);
+  }
+
   function update(cx, cz) {
     const dx = cx - centre.x;
     const dz = cz - centre.y;
@@ -690,25 +716,17 @@ function createRoadMask() {
           const seg = list[i];
           if (seen.has(seg)) continue;
           seen.add(seg);
-          const ax = (seg.a[0] - x0) * ROAD_MASK_SCALE;
-          const az = (seg.a[1] - z0) * ROAD_MASK_SCALE;
-          const bx = (seg.b[0] - x0) * ROAD_MASK_SCALE;
-          const bz = (seg.b[1] - z0) * ROAD_MASK_SCALE;
-          // Blue channel: road-edge verge zone for fuller roadside tufts
-          ctx.strokeStyle = '#0000ff';
-          ctx.lineWidth = (seg.halfWidth + ROAD_MASK_MARGIN + 2.8) * 2 * ROAD_MASK_SCALE;
-          ctx.beginPath();
-          ctx.moveTo(ax, az);
-          ctx.lineTo(bx, bz);
-          ctx.stroke();
-          // Red channel: strict road clearance
-          ctx.strokeStyle = '#ff0000';
-          ctx.lineWidth = (seg.halfWidth + ROAD_MASK_MARGIN) * 2 * ROAD_MASK_SCALE;
-          ctx.beginPath();
-          ctx.moveTo(ax, az);
-          ctx.lineTo(bx, bz);
-          ctx.stroke();
+          paintRoad(seg.a, seg.b, seg.halfWidth, x0, z0);
         }
+      }
+    }
+
+    for (const roads of streamedRoads) {
+      for (const [ax, az, bx, bz, width] of roads) {
+        const reach = width / 2 + ROAD_MASK_MARGIN + 2.8;
+        if (Math.max(ax, bx) < x0 - reach || Math.min(ax, bx) > x1 + reach) continue;
+        if (Math.max(az, bz) < z0 - reach || Math.min(az, bz) > z1 + reach) continue;
+        paintRoad([ax, az], [bx, bz], width / 2, x0, z0);
       }
     }
 
@@ -716,7 +734,7 @@ function createRoadMask() {
     texture.needsUpdate = true;
   }
 
-  return { texture, centre, update };
+  return { texture, centre, update, setStreamedRoads };
 }
 
 function makeFieldMaterial(uniforms, placement, cacheKey) {
@@ -771,6 +789,7 @@ function buildGrass(scene, cover, animatables) {
   animatables.grass = {
     mesh: group,
     uniforms,
+    setStreamedRoads: roadMask.setStreamedRoads,
     update(x, z) {
       uniforms.uCentre.value.set(x, z);
       roadMask.update(x, z);

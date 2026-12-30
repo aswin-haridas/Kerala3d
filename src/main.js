@@ -1,3 +1,4 @@
+import { starts, inOriginal, locationLabel } from './kerala.js';
 import { createWaypoint } from './waypoint.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -1041,7 +1042,7 @@ function frameGarageCamera() {
 }
 
 function syncPauseUI() {
-  const loc = neighbourhoodAt(state.x, state.z);
+  const loc = (inOriginal(state.x, state.z) ? neighbourhoodAt : locationLabel)(state.x, state.z);
   pauseLocationEl.textContent = loc;
   if (nfsStatLocEl) nfsStatLocEl.textContent = loc;
   if (nfsStatTimeEl) nfsStatTimeEl.textContent = TIMES[timeIdx].name;
@@ -1239,7 +1240,10 @@ function nearestDrivePoint(x, z) {
 function jumpToLocation(id) {
   if (!id) return;
   let target;
-  if (id === 'ambattukavu-home') {
+  if (Object.hasOwn(starts, id)) {
+    const [x, z, heading] = starts[id];
+    target = { x, z, heading, label: id };
+  } else if (id === 'ambattukavu-home') {
     target = { x: SPAWN.x, z: SPAWN.z, heading: SPAWN.heading, label: 'Ambattukavu (Home)' };
   } else {
     const place = landmark(id);
@@ -1369,8 +1373,8 @@ window.addEventListener('wheel', (e) => {
 window.addEventListener('pointermove', (e) => {
   if (!state.mapView || !dragging) return;
   const scale = (2 * state.mapZoom * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / window.innerHeight;
-  state.mapPanX = THREE.MathUtils.clamp(state.mapPanX - e.movementX * scale, BOUNDS.x0, BOUNDS.x1);
-  state.mapPanZ = THREE.MathUtils.clamp(state.mapPanZ - e.movementY * scale, BOUNDS.z0, BOUNDS.z1);
+  state.mapPanX = THREE.MathUtils.clamp(state.mapPanX - e.movementX * scale, state.x - 1100, state.x + 1100);
+  state.mapPanZ = THREE.MathUtils.clamp(state.mapPanZ - e.movementY * scale, state.z - 1100, state.z + 1100);
 });
 
 let mapPress;
@@ -1416,6 +1420,10 @@ window.addEventListener('pointerup', (e) => {
   if (state.mapView && mapPress && e.target === canvas) waypoint.pick(e.clientX, e.clientY);
   cancelDrag();
 });
+const statewide = document.createElement('optgroup');
+statewide.label = 'Kerala · OpenStreetMap';
+for (const name of Object.keys(starts)) statewide.append(new Option(name, name));
+jumpSelect?.append(statewide);
 jumpSelect?.addEventListener('change', () => {
   const id = jumpSelect.value;
   jumpToLocation(id);
@@ -1669,8 +1677,8 @@ function drawMinimap() {
   const size = minimapCanvas.width;
   const scale = size / MINIMAP_METERS;
   const half = MINIMAP_METERS / 2;
-  const centerX = clamp(state.x, BOUNDS.x0 + half, BOUNDS.x1 - half);
-  const centerZ = clamp(state.z, BOUNDS.z0 + half, BOUNDS.z1 - half);
+  const centerX = state.x;
+  const centerZ = state.z;
   const toMapX = (x) => (x - centerX + half) * scale;
   const toMapY = (z) => (z - centerZ + half) * scale;
 
@@ -1680,11 +1688,12 @@ function drawMinimap() {
     mmCtx.drawImage(mapImage, toMapX(BOUNDS.x0), toMapY(BOUNDS.z0), (BOUNDS.x1 - BOUNDS.x0) * scale, (BOUNDS.z1 - BOUNDS.z0) * scale);
   }
 
+  stream.drawRoads(mmCtx, toMapX, toMapY, scale);
   const nextTarget = LANDMARKS.find((lm) => !collected.has(lm.id));
   LANDMARKS.filter((lm) => lm !== nextTarget).forEach((lm) => {
     drawMinimapDot(toMapX(lm.x), toMapY(lm.z), 7, collected.has(lm.id) ? '#22c55e' : '#f4b942');
   });
-  if (nextTarget && !waypoint.active()) {
+  if (inOriginal(state.x, state.z) && nextTarget && !waypoint.active()) {
     const keepInside = (value) => clamp(value, MINIMAP_EDGE_INSET, size - MINIMAP_EDGE_INSET);
     drawMinimapDot(keepInside(toMapX(nextTarget.x)), keepInside(toMapY(nextTarget.z)), 10, '#00d4c8');
   }
@@ -1695,7 +1704,7 @@ function drawMinimap() {
 
 let shownNeighbourhood = '';
 function showNeighbourhood() {
-  const name = neighbourhoodAt(state.x, state.z);
+  const name = (inOriginal(state.x, state.z) ? neighbourhoodAt : locationLabel)(state.x, state.z);
   if (name === shownNeighbourhood) return;
   shownNeighbourhood = name;
   nextTargetEl.textContent = `${name} · Free Roam`;
@@ -1753,7 +1762,7 @@ function animate() {
     const nearColliders = colliders.near(car.x, car.z);
     for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
     for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
-    updateCar(car, carInput, combinedObstacles, dt);
+    if (stream.canDrive(car.x, car.z)) updateCar(car, carInput, combinedObstacles, dt);
     hearCrash(dt);
     if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
