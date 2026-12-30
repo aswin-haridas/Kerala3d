@@ -4,6 +4,7 @@ After=kerala-model.service kerala-monitor.service
 Wants=kerala-monitor.service
 ConditionPathExists=!%h/kerala-loop/paused
 ConditionPathExists=!%h/kerala-loop/agents/paused
+StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 WorkingDirectory=%h/kerala-loop

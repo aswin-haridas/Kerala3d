@@ -35,6 +35,8 @@ CHECK_PLACES = ['Home', 'Thiruvananthapuram', 'Painavu']
 ATTEMPTS = 3
 PUSH_ATTEMPTS = 3
 MAX_CHANGED_LINES = 600
+RETRY_SECONDS = 60
+MAP_COMMITS = ('Detail streetscape in', 'Detail Kerala area', 'Publish ', 'Fix buildings that block roads', 'Merge ')
 MAX_FILE_BYTES = 200_000
 repo = home / 'repo'
 roles = json.loads((code_dir / 'roles.json').read_text())
@@ -218,6 +220,14 @@ def style_problems(diff):
     return problems
 
 
+def game_commits():
+    return [title for title in git('log', 'origin/main', '--format=%s').splitlines() if not title.startswith(MAP_COMMITS)]
+
+
+def is_on_main(task, commits):
+    return any(title.startswith(task[:120].strip()) for title in commits)
+
+
 def write_code(work, role, task, measurements, feedback):
     phase('code')
     prompt = f'''{roles[role]['mission']}
@@ -228,6 +238,7 @@ You are in the Kerala3D repository, a Three.js driving game. Work on this one ta
 You may change only these files: {', '.join(roles[role]['paths'])}. Changes to other files are thrown away.
 Rules: no comments in code, clear names, small functions, no new dependencies, metres as units, north is negative Z.
 Use grep first. Read at most 80 lines per call. Older tool history is compacted automatically. Check git diff for your edits.
+The code is the memory shared by every agent. Read how the area works now and build on it. Newest work on main: {json.dumps(game_commits()[:12])}
 Run `node --test` before you finish. There is no internet.
 Measured before your change (per frame, 60 fps is the most possible): {json.dumps(measurements)}
 {feedback}
@@ -287,9 +298,8 @@ def verify(role, changes, before):
     return problems, after
 
 
-def commit_changes(role, changes, message):
-    branch = f'spark/{role}'
-    git('checkout', '--force', '-B', branch, 'origin/main')
+def commit_changes(changes, message):
+    git('checkout', '--force', '-B', 'main', 'origin/main')
     git('clean', '-fdq')
     for name, content in changes.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -392,11 +402,12 @@ def choose_task(role, history):
         bugs = open_bugs()
         return (f"Fix this bug at {bugs[0]['place']}: {bugs[0]['detail']}", bugs[0]['id']) if bugs else (None, None)
     done = [item['task'] for item in history if item['role'] == role]
+    commits = game_commits()
     for task in roles[role]['backlog']:
-        if task not in done:
+        if task not in done and not is_on_main(task, commits):
             return task, None
     phase('plan')
-    answer = chat(CODER, f"{roles[role]['mission']}\nAlready done or tried: {json.dumps(done[-30:])}\nSuggest one new, small, specific improvement to a Kerala driving game that one developer could finish in under 200 lines. Reply with that one sentence only.")
+    answer = chat(CODER, f"{roles[role]['mission']}\nAlready done or tried: {json.dumps(done[-30:])}\nNewest work on main by everyone: {json.dumps(commits[:20])}\nSuggest one new, small, specific improvement to a Kerala driving game that one developer could finish in under 200 lines. Reply with that one sentence only.")
     return answer.splitlines()[-1][:300], None
 
 
@@ -431,7 +442,7 @@ def code_turn(role):
         if not changes:
             feedback = 'You have not changed any allowed file yet. Make the change now.'
             continue
-        diff = commit_changes(role, changes, task[:120])
+        diff = commit_changes(changes, task[:120])
         problems = style_problems(diff)
         after, concerns, reason = None, [], ''
         if not problems:
@@ -525,21 +536,27 @@ def main(only=None):
     signal.signal(signal.SIGTERM, lambda *_: (remove_container(), sys.exit(143)))
     phase('agents')
     home.mkdir(exist_ok=True)
-    prepare()
     remove_container()
+    try:
+        take_turn(only)
+    except Exception as error:
+        log(f'Turn failed: {str(error)[-600:]}')
+        phase_file.write_text('idle')
+        time.sleep(RETRY_SECONDS)
+        raise
+
+
+def take_turn(only):
+    prepare()
     last = read_json('turn.json', ORDER[-1])
     start = (ORDER.index(last) + 1) % len(ORDER) if last in ORDER else 0
     for role in [only] if only else ORDER[start:] + ORDER[:start]:
         if not only:
             write_json('turn.json', role)
-        try:
-            if tester_turn() if role == 'tester' else code_turn(role):
-                return
-        except Exception as error:
-            log(f'{role} failed: {str(error)[-600:]}')
-            raise
+        if tester_turn() if role == 'tester' else code_turn(role):
+            return
     if not only:
-        time.sleep(60)
+        time.sleep(RETRY_SECONDS)
 
 
 def demo():
@@ -566,6 +583,7 @@ def demo():
         Path(folder, 'link').symlink_to('/etc')
         drop_links(folder)
         assert os.listdir(folder) == ['kept'] and Path('/etc').exists()
+    assert is_on_main('Add a bus', ['Add a bus (#3)']) and not is_on_main('Add a bus', ['Add a car'])
     assert style_problems('+++ b/x\n+// note') and not style_problems("+const url = 'https://x.y';")
 
 

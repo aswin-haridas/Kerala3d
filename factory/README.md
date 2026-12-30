@@ -1,6 +1,6 @@
 # Kerala3D Spark worker
 
-On Spark the private workspace lives under `~/kerala-loop`. `map` is a clone of the GitHub repository on the local branch `autonomous/map`, and only `publish.py` sends its work to GitHub. Before each run the worker moves `map` to the latest `main` and keeps finished designs that are not merged yet. `map-snapshot` is the workspace used before 30 December 2026.
+On Spark the private workspace lives under `~/kerala-loop`. `map` is a clone of the GitHub repository on `main`, and only `publish.py` sends its work to GitHub. Before each run the worker moves `map` to the latest `main` and keeps finished designs that are not merged yet. `map-snapshot` is the workspace used before 30 December 2026.
 
 Each run does this:
 
@@ -34,6 +34,8 @@ The monitor records GPU sensor watts, GPU temperature, unified memory use, loade
 
 `kerala-publish.timer` runs `publish.py` every 10 minutes. It copies fixes and finished designs from `map` into its own clone in `publish` as one combined commit per run, runs tests and a production build, then pushes directly to `main` without opening a PR. If main advances, the next cycle retries from the new tip. Values already in the repository win, so edits made on GitHub are kept.
 
+Before each publish, `update.py` installs the newest `factory/` folder from `main`, including the systemd units. It first runs the scripts' own checks and keeps the current version if one fails. A job that is already running finishes on the old version. It does not rebuild the model from `agents/Modelfile`, restart Ollama, enable new timers or install npm packages. Whoever can push to `main` can therefore run code on Spark.
+
 It needs one GitHub sign-in, kept in `~/kerala-loop/gh` and used only by this service. Use a fine-grained token for this repository with Contents set to read and write.
 
 ```sh
@@ -65,6 +67,8 @@ Run `python3 report.py` from `~/kerala-loop` to see both rotations. Stop or resu
 The sound engineer runs in parallel with the primary rotation and uses the same 16K model and compaction settings. Its Home drive samples the mixed Web Audio signal while driving, after muting and after unmuting. Missing or invalid samples, unexpected silence, mute leakage and peaks at or above full scale block publication. The commit message reports peak and RMS levels. This checks the sampled mix, not subjective sound quality or every possible transient. No microphone or recorded player audio is used.
 
 Each code change must stay in the agent's own files, pass the tests and build, drive in three places without new errors or big slowdowns, and be approved by a separate reviewer prompt. The screenshot check must also find nothing broken. The agent then pushes one commit straight to `main`, without a pull request. If `main` moved in the meantime, it rebases and reruns the tests and build first. On a conflict it drops the change and starts the task again from the latest `main`. GitHub still builds every push, and only a passing build is deployed.
+
+Everyone works on `main`, and the repository is the shared memory. Each agent starts from the latest `main`, sees the newest commits, and skips a task that is already in the history. Only failed attempts are remembered on Spark, in `history.json`. After an error, such as a lost connection, a rotation waits a minute and tries again.
 
 Missions, allowed files and task lists are in `agents/roles.json`. Add a line to a `backlog` to give an agent a task.
 

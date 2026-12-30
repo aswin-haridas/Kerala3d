@@ -5,6 +5,7 @@ Wants=kerala-monitor.service
 ConditionPathExists=!%h/kerala-loop/paused
 ConditionPathExists=!%h/kerala-loop/agents/paused
 ConditionPathExists=!%h/kerala-loop/agents-parallel/paused
+StartLimitIntervalSec=0
 [Service]
 Environment=KERALA_LANE=parallel
 Type=oneshot

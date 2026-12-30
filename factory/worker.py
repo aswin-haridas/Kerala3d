@@ -114,7 +114,7 @@ def discard_interrupted_candidate():
 
 
 def require_clean_worktree():
-    if run('git', 'branch', '--show-current') != 'autonomous/map':
+    if run('git', 'branch', '--show-current') != 'main':
         raise RuntimeError('Unexpected branch')
     if run('git', 'status', '--porcelain'):
         (root / 'paused').write_text('Review worktree before resuming')
