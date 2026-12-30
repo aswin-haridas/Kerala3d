@@ -22,4 +22,29 @@ Rebuild the checked-in solver after editing its AssemblyScript source with the f
 pnpm --package=assemblyscript@0.28.21 dlx asc assembly/navigation.ts --runtime stub --optimize -o src/navigation/navigation.wasm
 ```
 
-For a future renderer comparison, replay the same saved poses at Ambattukavu, the NH 544 flyover and the college approach. Compare cold startup, route calculation latency, median and 95th-percentile frame time, and GPU memory at the same resolution. No cross-engine performance benchmark has been run.
+For a future renderer comparison, replay the same saved poses at Ambattukavu, the NH 544 flyover and the college approach. Compare cold startup, route calculation latency, median and 95th-percentile frame time, and GPU memory at the same resolution.
+
+## WebGL baseline
+
+Apple M4, 1920×1080, medium view distance, 200 frames per scene of the production build. Each frame waits for the GPU to finish, so the numbers are full frame cost and not what the display shows.
+
+| Place | Sky | Median ms | 95th percentile ms | CPU ms | Draw calls |
+| --- | --- | --- | --- | --- | --- |
+| Ambattukavu | day | 29.3 | 33.4 | 8.2 | 1843 |
+| Ambattukavu | night | 28.3 | 33.0 | 7.7 | 1784 |
+| Ambattukavu | rain | 26.2 | 32.8 | 6.9 | 1412 |
+| NH 544 flyover | day | 25.3 | 32.4 | 6.2 | 1910 |
+| NH 544 flyover | night | 26.4 | 34.0 | 6.5 | 1623 |
+| NH 544 flyover | rain | 24.3 | 32.3 | 5.4 | 1279 |
+| College approach | day | 25.6 | 33.5 | 6.4 | 1645 |
+| College approach | night | 24.6 | 30.9 | 6.0 | 1507 |
+| College approach | rain | 24.2 | 30.5 | 5.0 | 1143 |
+| Periyar bridge | day | 28.0 | 33.5 | 8.2 | 1731 |
+| Periyar bridge | night | 26.7 | 33.0 | 7.9 | 1748 |
+| Periyar bridge | rain | 26.4 | 33.3 | 7.1 | 1341 |
+
+Repeat it with a Chromium-based browser against a served build.
+
+```sh
+BROWSER_PATH="/path/to/browser" node scripts/compare-renderers.mjs --url http://localhost:4173/ --out /tmp/renderers --renderers webgl
+```
