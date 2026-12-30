@@ -643,8 +643,6 @@ const VEHICLE_SPECS = [
   { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
   { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
   { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
-  { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
-  { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
   { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
   { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], wheelRadius: 0.3 },
 ];
