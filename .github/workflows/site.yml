@@ -41,3 +41,39 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+  cloudflare:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: kerala3d-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/site
+      - name: Extract the tested site
+        run: |
+          mkdir -p dist
+          tar -xf "$RUNNER_TEMP/site/artifact.tar" -C dist
+          test -s dist/index.html
+      - name: Deploy the current main revision to Cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 67f45dbd17fee287208ee61e2b391b66
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          head_ref=$(git ls-remote --exit-code origin refs/heads/main)
+          if [[ "${head_ref%%[[:space:]]*}" != "$GITHUB_SHA" ]]; then
+            echo "A newer push has superseded this build."
+            exit 0
+          fi
+          pnpm dlx wrangler@4.177.0 deploy
