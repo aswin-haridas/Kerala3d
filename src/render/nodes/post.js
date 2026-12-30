@@ -1,9 +1,11 @@
-import { Color, FloatType, HalfFloatType, NoColorSpace, RenderPipeline, SRGBColorSpace, Vector2, Vector3, WebGPUCoordinateSystem, ACESFilmicToneMapping } from 'three/webgpu';
+import { Color, FloatType, HalfFloatType, Matrix4, NoColorSpace, RenderPipeline, SRGBColorSpace, Vector2, Vector3, WebGPUCoordinateSystem, ACESFilmicToneMapping } from 'three/webgpu';
 import {
   abs, Break, clamp, cos, cross, dot, exp, float, floor, Fn, fract, If, int, ivec2, length, Loop, max, min, mix, normalize, pass, reflect, renderOutput, rtt, screenCoordinate, select, sin,
   smoothstep, step, textureSize, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
+import { worldNoise } from './surface.js';
+import { simulate } from './simulate.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 
 const OCCLUSION_SAMPLES = 8;
@@ -11,6 +13,10 @@ const OCCLUSION_RADIUS = 1.1;
 const MARCH_STEPS = 22;
 const REFINE_STEPS = 4;
 const SHAFT_SAMPLES = 8;
+const MIST_STEPS = 10;
+const MIST_REACH = 420;
+const MIST_HEIGHT = 9;
+const MIST_DENSITY = 0.011;
 const BLOOM_SCALE = 0.125;
 const BLOOM_RADIUS = 0.38;
 const BLOOM_THRESHOLD = 1.15;
@@ -27,6 +33,7 @@ function createView(depth) {
     clip: uniform(new Vector2(1, 0)),
     up: uniform(new Vector3(0, 1, 0)),
     aspect: uniform(1),
+    world: uniform(new Matrix4()),
   };
   const zAt = (at) => {
     const size = vec2(textureSize(depth));
@@ -41,23 +48,26 @@ function createView(depth) {
     const z = zAt(at).toVar();
     return vec3(rayAt(middle).xy.mul(z.negate()), z);
   };
+  const normalAt = (at, spot) => {
+    const pixel = vec2(2).div(vec2(textureSize(depth))).toVar();
+    const nearestStep = (stride) => {
+      const ahead = spotAt(at.add(stride)).sub(spot).toVar();
+      const behind = spot.sub(spotAt(at.sub(stride))).toVar();
+      return select(abs(ahead.z).lessThan(abs(behind.z)), ahead, behind);
+    };
+    return normalize(cross(nearestStep(vec2(pixel.x, 0)), nearestStep(vec2(0, pixel.y.negate()))));
+  };
   const screenAt = (spot) => spot.xy.mul(lens.scale).div(spot.z.negate()).mul(vec2(0.5, -0.5)).add(0.5);
-  return { lens, zAt, rayAt, spotAt, screenAt };
+  return { lens, zAt, rayAt, spotAt, normalAt, screenAt };
 }
 
-const occlusionLook = ({ lens, spotAt }, depth) => Fn(() => {
+const occlusionLook = ({ lens, spotAt, normalAt }) => Fn(() => {
   const at = uv();
   const spot = spotAt(at).toVar();
   const reach = spot.z.negate().toVar();
   const light = float(1).toVar();
-  const nearestStep = (stride) => {
-    const ahead = spotAt(at.add(stride)).sub(spot).toVar();
-    const behind = spot.sub(spotAt(at.sub(stride))).toVar();
-    return select(abs(ahead.z).lessThan(abs(behind.z)), ahead, behind);
-  };
   If(reach.lessThanEqual(140), () => {
-    const pixel = vec2(2).div(vec2(textureSize(depth))).toVar();
-    const normal = normalize(cross(nearestStep(vec2(pixel.x, 0)), nearestStep(vec2(0, pixel.y.negate())))).toVar();
+    const normal = normalAt(at, spot).toVar();
     const spin = grainAt(screenCoordinate.xy).mul(6.2831853).toVar();
     const radius = max(OCCLUSION_RADIUS, reach.mul(0.025)).toVar();
     const span = min(lens.scale.mul(radius).mul(0.5).div(reach), vec2(0.16)).toVar();
@@ -76,10 +86,10 @@ const occlusionLook = ({ lens, spotAt }, depth) => Fn(() => {
   return vec4(vec3(light), 1);
 })();
 
-const wetReflection = ({ lens, zAt, rayAt, screenAt }, scene, look, { at, color, gloss, z }) => {
+const glossyReflection = ({ zAt, rayAt, screenAt }, scene, look, { at, color, gloss, normal, skyShare, z }) => {
   const origin = rayAt(at).mul(vec3(1, 1, -1)).mul(z.negate()).toVar();
   const incoming = normalize(origin).toVar();
-  const ray = reflect(incoming, lens.up).toVar();
+  const ray = reflect(incoming, normal).toVar();
   const reach = float(0.25).toVar();
   const before = float(0).toVar();
   const hit = float(0).toVar();
@@ -95,11 +105,11 @@ const wetReflection = ({ lens, zAt, rayAt, screenAt }, scene, look, { at, color,
     before.assign(reach);
     reach.mulAssign(1.32);
   });
-  const fresnel = clamp(dot(incoming.negate(), lens.up), 0, 1).oneMinus().pow(5).mul(0.91).add(0.09).toVar();
+  const fresnel = clamp(dot(incoming.negate(), normal), 0, 1).oneMinus().pow(5).mul(0.91).add(0.09).toVar();
   const skyAt = screenAt(ray).toVar();
   const skySeen = ray.z.lessThan(-0.01).and(onScreen(skyAt)).and(zAt(clamp(skyAt, 0, 1)).lessThan(-900));
   const sky = select(skySeen, min(scene.sample(clamp(skyAt, 0, 1)).level(0).rgb, vec3(4)), look.uHazeColor);
-  color.assign(mix(color, sky, fresnel.mul(gloss).mul(0.7)));
+  color.assign(mix(color, sky, fresnel.mul(gloss).mul(skyShare)));
   If(hit.greaterThan(0.5), () => {
     Loop(REFINE_STEPS, () => {
       const middle = before.add(reach).mul(0.5).toVar();
@@ -148,20 +158,47 @@ const lightShafts = ({ zAt }, look, { at, sunAt, sunDistance, horizon }) => {
   return look.uSunColor.mul(shafts.div(SHAFT_SAMPLES)).mul(falloff).mul(0.12).mul(look.uVolumetric);
 };
 
+const groundMist = ({ lens, rayAt }, look, { at, z, color, sunDistance }) => {
+  const heading = lens.world.mul(vec4(rayAt(at).xy, -1, 0)).xyz.toVar();
+  const eye = lens.world.element(3).xyz;
+  const reach = min(z.negate(), MIST_REACH).toVar();
+  const jitter = grainAt(screenCoordinate.xy).toVar();
+  const clear = float(1).toVar();
+  const before = float(0).toVar();
+  Loop(MIST_STEPS, ({ i }) => {
+    const next = float(i).add(jitter).div(MIST_STEPS).pow(2).mul(reach).toVar();
+    const spot = eye.add(heading.mul(next)).toVar();
+    const banks = smoothstep(0.2, 0.8, worldNoise(spot.xz.mul(0.021).add(vec2(look.uTime.mul(0.05), look.uTime.mul(0.02))))).mul(1.1).add(0.35);
+    const thinning = exp(max(spot.y.sub(look.uMistFloor), 0).div(-MIST_HEIGHT));
+    clear.mulAssign(exp(banks.mul(thinning).mul(next.sub(before)).mul(look.uMist).mul(-MIST_DENSITY)));
+    before.assign(next);
+  });
+  const lit = mix(look.uHazeColor, look.uSunColor, exp(sunDistance.mul(-2.6)).mul(look.uSunStrength).mul(0.5));
+  color.assign(mix(lit, color, clear));
+};
+
 const compositeLook = (view, scene, occlusion, look) => Fn(() => {
   const at = uv();
   const rendered = scene.sample(at).level(0).toVar();
   const color = max(rendered.rgb, vec3(0)).toVar();
   If(look.uStrength.greaterThan(0.001), () => {
     const z = view.zAt(at).toVar();
-    const gloss = clamp(rendered.a.oneMinus(), 0, 1).mul(look.uStrength).toVar();
-    If(gloss.greaterThan(0.02), () => { wetReflection(view, scene, look, { at, color, gloss, z }); });
+    const isGlass = rendered.a.greaterThan(1.5).toVar();
+    const gloss = select(isGlass, 1, clamp(rendered.a.oneMinus(), 0, 1)).mul(look.uStrength).toVar();
+    If(gloss.greaterThan(0.02), () => {
+      const normal = view.lens.up.toVar();
+      If(isGlass, () => { normal.assign(view.normalAt(at, view.spotAt(at).toVar())); });
+      const skyShare = select(isGlass, 0, 0.7);
+      glossyReflection(view, scene, look, { at, color, gloss, normal, skyShare, z });
+    });
     color.mulAssign(mix(1, softOcclusion(view, occlusion, { at, z }), look.uStrength));
 
     const sunAt = vec2(look.uSunScreen.x, look.uSunScreen.y.oneMinus()).toVar();
     const sunDistance = length(at.sub(sunAt).mul(vec2(view.lens.aspect, 1))).toVar();
     const halo = exp(sunDistance.mul(-3.8)).mul(0.22).add(exp(sunDistance.mul(-16)).mul(0.14));
     color.addAssign(look.uSunColor.mul(halo).mul(look.uSunStrength).mul(look.uStrength));
+
+    If(look.uMist.greaterThan(0.003), () => { groundMist(view, look, { at, z, color, sunDistance }); });
 
     const horizon = exp(abs(at.y.sub(0.5)).mul(-4.8)).toVar();
     const reach = max(0, z.negate()).toVar();
@@ -234,6 +271,8 @@ const createLook = () => ({
   uTime: uniform(0),
   uWetness: uniform(0),
   uMotionBlur: uniform(0),
+  uMist: uniform(0),
+  uMistFloor: uniform(0),
 });
 
 function skipWhenOff(node, isOn) {
@@ -251,7 +290,7 @@ export function createPipeline(renderer, scene, camera) {
   const view = createView(depth);
   const linear = { type: HalfFloatType, depthBuffer: false, colorSpace: NoColorSpace };
 
-  const occlusion = rtt(occlusionLook(view, depth), null, null, { depthBuffer: false, resolutionScale: 0.5 });
+  const occlusion = rtt(occlusionLook(view), null, null, { depthBuffer: false, resolutionScale: 0.5 });
   const composite = rtt(compositeLook(view, picture, occlusion, look), null, null, linear);
   const glow = bloomNode(composite, 0, BLOOM_RADIUS, BLOOM_THRESHOLD);
   glow.setResolutionScale(BLOOM_SCALE);
@@ -279,7 +318,9 @@ export function createPipeline(renderer, scene, camera) {
       const { elements } = camera.projectionMatrix;
       lens.scale.value.set(elements[0], elements[5]);
       lens.range.value.set(elements[14], elements[10]);
+      lens.world.value.copy(camera.matrixWorld);
       lens.up.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
+      simulate(renderer);
       glow.strength.value = bloom.strength > 0.001 ? bloom.strength * WEBGL_BLOOM_GAIN : 0;
       glow.threshold.value = Math.max(BLOOM_THRESHOLD, 0.85 / renderer.toneMappingExposure);
       pipeline.render();

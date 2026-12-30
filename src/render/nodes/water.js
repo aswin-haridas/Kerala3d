@@ -1,8 +1,10 @@
 import { Mesh, MeshBasicNodeMaterial } from 'three/webgpu';
 import {
-  cameraPosition, clamp, cos, diffuseColor, dot, Fn, length, max, mix, normalize, positionWorld, reflector, screenUV, sin, smoothstep, vec2, vec3, vec4,
+  cameraPosition, clamp, cos, diffuseColor, dot, Fn, length, max, mix, normalize, output, positionWorld, reflector, screenUV, sin, smoothstep, vec2, vec3, vec4,
 } from 'three/tsl';
 import { dress, live } from './surface.js';
+
+const WATER_GLOSS = 0.9;
 
 const REFLECTION_SCALE = 0.25;
 
@@ -17,6 +19,7 @@ const swell = (now) => {
 
 export const waterMaterial = (material, { time }) => dress(material, {
   key: 'water',
+  slots: { outputNode: vec4(output.rgb, 1 - WATER_GLOSS) },
   paint() {
     const { first, second } = swell(live(time));
     const ripple = first.add(second).mul(0.5);

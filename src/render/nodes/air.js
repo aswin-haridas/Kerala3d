@@ -1,8 +1,10 @@
-import { InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NodeMaterial, PlaneGeometry } from 'three/webgpu';
+import { Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, LineSegments, Mesh, NodeMaterial, PlaneGeometry } from 'three/webgpu';
 import {
-  abs, attribute, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor, Fn, fract, If, length, max, mix, mod, modelViewMatrix, normalize, positionGeometry,
+  abs, attribute, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor, Fn, fract, If, instancedArray, instanceIndex, length, max, mix, mod, modelViewMatrix, normalize, positionGeometry,
   positionLocal, screenCoordinate, screenSize, select, sign, sin, smoothstep, step, uniform, uv, varying, varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
+import { createClock, everyFrame } from './simulate.js';
+import { worldNoise } from './surface.js';
 
 const project = (spot) => cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(spot, 1));
 
@@ -99,30 +101,56 @@ function clouds(u) {
 
 const wrapAround = (spot, camera, span) => mod(spot.sub(camera).add(span.mul(0.5)), span).sub(span.mul(0.5));
 
+const mistFade = varyingProperty('float', 'vMistFade');
+
 function mist(u) {
-  const fade = varyingProperty('float', 'vMistFade');
-  const vertexNode = Fn(() => {
-    const anchor = attribute('aAnchor', 'vec3');
-    const [scale, phase] = [attribute('aParams', 'vec2').x, attribute('aParams', 'vec2').y];
-    const drift = vec2(u.uTime.mul(mod(phase, 1.3).add(1.4)), u.uTime.mul(0.55));
-    const rel = wrapAround(anchor.xz.add(drift), u.uCamPos.xz, vec2(u.uWrapRadius.mul(2))).toVar();
-    const centre = vec3(u.uCamPos.x.add(rel.x), anchor.y.add(sin(u.uTime.mul(0.18).add(phase)).mul(0.8)), u.uCamPos.z.add(rel.y)).toVar();
-    const reach = length(rel).toVar();
-    fade.assign(smoothstep(42, 125, reach).mul(smoothstep(u.uWrapRadius.mul(0.62), u.uWrapRadius.mul(0.98), reach).oneMinus()));
-    const toCamera = normalize(u.uCamPos.xz.sub(centre.xz).add(1e-4)).toVar();
-    const across = vec3(toCamera.y, 0, toCamera.x.negate()).mul(positionGeometry.x.mul(scale).mul(2.8));
-    return project(centre.add(across).add(vec3(0, positionGeometry.y.mul(scale).mul(0.52), 0)));
-  })();
   const fragmentNode = Fn(() => {
     const at = uv();
     const side = smoothstep(0.15, 1, abs(at.x.sub(0.5)).mul(2)).oneMinus();
     const height = smoothstep(0, 0.38, at.y).mul(smoothstep(0.42, 1, at.y).oneMinus());
     const wisp = sin(at.x.mul(11).add(u.uTime.mul(0.12)).add(at.y.mul(4.5))).mul(0.32).add(0.68);
-    const alpha = side.mul(side).mul(height).mul(wisp).mul(fade).mul(u.uMistOpacity).toVar();
+    const alpha = side.mul(side).mul(height).mul(wisp).mul(mistFade).mul(u.uMistOpacity).toVar();
     alpha.lessThan(0.003).discard();
     return vec4(u.uMistColor.mul(u.uMistGain), alpha);
   })();
-  return { vertexNode, fragmentNode };
+  return { fragmentNode };
+}
+
+function simulateWhileVisible(mesh, step) {
+  const clock = createClock();
+  const { uTime } = mesh.material.uniforms;
+  const passed = uniform(0);
+  const advance = step(passed);
+  everyFrame((renderer) => {
+    if (!mesh.visible) return;
+    passed.value = clock(uTime.value);
+    renderer.compute(advance);
+  });
+  return mesh;
+}
+
+export function driftingMist(geometry, material) {
+  const u = material.uniforms;
+  const { array: anchors, count } = geometry.getAttribute('aAnchor');
+  const wisps = instancedArray(Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 < 3 ? anchors[Math.floor(i / 4) * 3 + (i % 4)] : 0)), 'vec4');
+  const wisp = wisps.toAttribute();
+  const [scale, phase] = [attribute('aParams', 'vec2').x, attribute('aParams', 'vec2').y];
+  material.vertexNode = Fn(() => {
+    const centre = vec3(wisp.x, wisp.y.add(sin(u.uTime.mul(0.18).add(phase)).mul(0.8)), wisp.z).toVar();
+    mistFade.assign(wisp.w);
+    const toCamera = normalize(u.uCamPos.xz.sub(centre.xz).add(1e-4)).toVar();
+    const across = vec3(toCamera.y, 0, toCamera.x.negate()).mul(positionGeometry.x.mul(scale).mul(2.8));
+    return project(centre.add(across).add(vec3(0, positionGeometry.y.mul(scale).mul(0.52), 0)));
+  })();
+  return simulateWhileVisible(new Mesh(geometry, material), (passed) => Fn(() => {
+    const state = wisps.element(instanceIndex);
+    const eddy = worldNoise(state.xz.mul(0.02).add(u.uTime.mul(0.05))).sub(0.5);
+    const moved = state.xz.add(vec2(eddy.mul(1.6).add(2), eddy.mul(-1.2).add(0.55)).mul(passed));
+    const rel = wrapAround(moved, u.uCamPos.xz, vec2(u.uWrapRadius.mul(2))).toVar();
+    const reach = length(rel).toVar();
+    const fade = smoothstep(42, 125, reach).mul(smoothstep(u.uWrapRadius.mul(0.62), u.uWrapRadius.mul(0.98), reach).oneMinus());
+    state.assign(vec4(u.uCamPos.x.add(rel.x), state.y, u.uCamPos.z.add(rel.y), fade));
+  })().compute(count));
 }
 
 function particles(u) {
@@ -163,24 +191,48 @@ function particles(u) {
   return { vertexNode, fragmentNode };
 }
 
+const rainStrength = varyingProperty('float', 'vRainAlpha');
+
 function rain(u) {
-  const strength = varyingProperty('float', 'vRainAlpha');
-  const vertexNode = Fn(() => {
-    const [speed, tip] = [attribute('aSpeed', 'float'), attribute('aTip', 'float').greaterThan(0.5)];
-    const span = vec3(50, 26, 50);
-    const wind = vec3(-0.28, 0, 0.1);
-    const fallen = positionGeometry.add(wind.mul(u.uTravel).mul(speed)).sub(vec3(0, u.uTime.mul(speed), 0));
-    const rel = wrapAround(fallen, u.uCamPos, span).add(vec3(0, 3, 0)).toVar();
-    rel.addAssign(select(tip, wind.mul(u.uWind).sub(vec3(0, 1, 0)).mul(0.85), vec3(0)));
+  const fragmentNode = Fn(() => {
+    rainStrength.lessThan(0.005).discard();
+    return vec4(u.uRainColor, rainStrength);
+  })();
+  return { fragmentNode };
+}
+
+function dropStates(streaks) {
+  const [positions, speeds] = [streaks.getAttribute('position'), streaks.getAttribute('aSpeed')];
+  const states = new Float32Array(positions.count * 2);
+  for (let drop = 0; drop < positions.count / 2; drop++) {
+    states.set([positions.getX(drop * 2), positions.getY(drop * 2), positions.getZ(drop * 2), speeds.getX(drop * 2)], drop * 4);
+  }
+  return states;
+}
+
+export function fallingRain(streaks, material) {
+  const u = material.uniforms;
+  const states = dropStates(streaks);
+  const drops = instancedArray(states, 'vec4');
+  const drop = drops.toAttribute();
+  const slant = vec3(-0.28, 0, 0.1).mul(u.uWind);
+  material.vertexNode = Fn(() => {
+    const isTip = positionGeometry.y.lessThan(0);
+    const rel = drop.xyz.sub(u.uCamPos).add(vec3(0, 3, 0)).toVar();
+    rel.addAssign(select(isTip, slant.sub(vec3(0, 1, 0)).mul(0.85), vec3(0)));
     const reach = length(rel.xz);
-    strength.assign(u.uOpacity.mul(smoothstep(1.2, 4.5, reach)).mul(smoothstep(15, 25, reach).oneMinus()).mul(select(tip, 0.35, 1)));
+    rainStrength.assign(u.uOpacity.mul(smoothstep(1.2, 4.5, reach)).mul(smoothstep(15, 25, reach).oneMinus()).mul(select(isTip, 0.35, 1)));
     return project(u.uCamPos.add(rel));
   })();
-  const fragmentNode = Fn(() => {
-    strength.lessThan(0.005).discard();
-    return vec4(u.uRainColor, strength);
-  })();
-  return { vertexNode, fragmentNode };
+  const geometry = new InstancedBufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute([0, 0, 0, 0, -1, 0], 3));
+  geometry.instanceCount = states.length / 4;
+  return simulateWhileVisible(new LineSegments(geometry, material), (passed) => Fn(() => {
+    const state = drops.element(instanceIndex);
+    const swirl = vec2(worldNoise(state.xz.mul(0.15).add(u.uTime)), worldNoise(state.zx.mul(0.15).sub(u.uTime))).sub(0.5).mul(u.uWind).mul(6);
+    const velocity = slant.sub(vec3(0, 1, 0)).mul(state.w).add(vec3(swirl.x, 0, swirl.y));
+    state.assign(vec4(u.uCamPos.add(wrapAround(state.xyz.add(velocity.mul(passed)), u.uCamPos, vec3(50, 26, 50))), state.w));
+  })().compute(states.length / 4));
 }
 
 function birds(u) {

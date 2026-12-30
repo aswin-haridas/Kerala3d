@@ -5,6 +5,7 @@ import {
 import { dress, live } from './surface.js';
 import { createCover, createLand } from './world.js';
 import { wildCover } from './wild.js';
+import { windAt } from './wind.js';
 
 const bladeColor = varyingProperty('vec3', 'vGrass');
 
@@ -108,7 +109,7 @@ export function fieldMaterial(material, kind, { uniforms, land, cover, tile, mas
     bladeColor.assign(vec3(0));
     If(size.greaterThan(0.001), () => {
       const turned = positionLocal.sub(vec3(root.x, 0, root.y));
-      const sway = breeze(wrapped, now).mul(plant.sway).mul(plant.tall).mul(size);
+      const sway = breeze(wrapped, now).mul(windAt(wrapped)).mul(plant.sway).mul(plant.tall).mul(size);
       placed.assign(turned.mul(vec3(plant.wide, plant.tall, plant.wide)).mul(size));
       placed.addAssign(vec3(fromCentre.x.add(sway.mul(0.88)), ground.landHere(wrapped).sub(plant.sink), fromCentre.y.add(sway.mul(0.52))));
       bladeColor.assign(plant.color);

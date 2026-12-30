@@ -4,6 +4,8 @@ import {
 } from 'three/tsl';
 import { away, dress, live, reliefNormal, surface, worldHash, worldNoise } from './surface.js';
 
+const CAVITY_BLUR = 3;
+const CAVITY_DEPTH = 0.9;
 const rgb = diffuseColor.rgb;
 const tint = (value) => diffuseColor.rgb.assign(value);
 const spot = positionWorld.xz;
@@ -29,6 +31,8 @@ function createPhoto({ color, normal, depth, mean }) {
       const first = depthMap.sample(start).grad(startX, startY).r;
       at.assign(start.add(viewXZ.mul(first.sub(0.5)).mul(farFade.mul(0.018))));
       height.assign(depthMap.sample(at).grad(startX, startY).r);
+      const around = depthMap.sample(at).level(CAVITY_BLUR).r;
+      surface.occlusion.assign(mix(1, clamp(height.sub(around).mul(CAVITY_DEPTH).add(1), 0.6, 1), farFade));
     });
     stepX.assign(dFdx(at));
     stepY.assign(dFdy(at));
@@ -246,10 +250,12 @@ export function worldMaterial(material, { look: [name, ...settings], photo, land
     slots: {
       normalNode,
       roughnessNode: surface.roughness,
+      ...(photo && { aoNode: surface.occlusion }),
       ...(wettable && { outputNode: vec4(output.rgb, surface.gloss.mul(wet).oneMinus()) }),
     },
     paint() {
       surface.relief.assign(0);
+      surface.occlusion.assign(1);
       surface.roughness.assign(materialRoughness);
       looks[name](surfaces, ...settings);
       if (wettable) wetSurface(wet);

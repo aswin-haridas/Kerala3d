@@ -186,6 +186,8 @@ const SOAKED = `
 `;
 const WET_ALPHA = 'gl_FragColor.a = 1.0 - gloss;';
 
+const cavityMap = (name) => (nodes ? { aoMap: photoDepth(name), aoMapIntensity: 0.6 } : {});
+const reflectiveGlass = (material) => (nodes ? nodes.glassMaterial(material) : material);
 const photoMaps = (name) => ({ color: photoColor(name), normal: photoBumps(name), depth: photoDepth(name), mean: PHOTO_MEANS[name] });
 
 export function shadeByWorld(material, colorCode, { look, cover, uniforms = {}, declarations = '', relief = FLAT, photo = null, bump = 1, useNormal = true, wettable = false } = {}) {
@@ -411,7 +413,7 @@ export function createMaterials() {
     plaster: weatheredPlaster,
     oldWall,
     concrete,
-    glass: new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, envMapIntensity: 2.2 }),
+    glass: reflectiveGlass(new THREE.MeshStandardMaterial({ roughness: 0.06, metalness: 0, envMapIntensity: 2.2 })),
     paint: new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 }),
     metal: new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.55 }),
     tile: new THREE.MeshStandardMaterial({
@@ -419,6 +421,7 @@ export function createMaterials() {
       normalMap: photoBumps('rooftile'),
       normalScale: new THREE.Vector2(1.25, 1.25),
       bumpMap: photoDepth('rooftile'),
+      ...cavityMap('rooftile'),
       bumpScale: 0.04,
       color: new THREE.Color(2.3, 3, 4),
       roughness: 0.86,
@@ -454,6 +457,7 @@ export function createMaterials() {
       normalMap: photoBumps('gravel'),
       normalScale: new THREE.Vector2(1.35, 1.35),
       bumpMap: photoDepth('gravel'),
+      ...cavityMap('gravel'),
       bumpScale: 0.04,
       roughness: 1,
       ...layered(1),

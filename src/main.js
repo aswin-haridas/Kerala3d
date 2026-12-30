@@ -279,6 +279,7 @@ const weatherEffects = createWeatherEffects(scene);
 const seasonBtn = document.getElementById('btn-season');
 let timeIdx = 0;
 let curTime = TIMES[0];
+let groundMist = 0;
 let environmentHour = -1;
 let lightingElapsed = 0;
 
@@ -413,6 +414,7 @@ function applyTime(refresh = false) {
 
   roadWetness.value = weather.wetness;
   pipeline.look.uWetness.value = roadWetness.value;
+  groundMist = THREE.MathUtils.smoothstep(weather.mist, 0.6, 1);
 
   scene.fog ??= new THREE.FogExp2();
   scene.fog.color.setHex(t.fog);
@@ -2045,6 +2047,10 @@ let lastPlayerAlongZ = Infinity;
 let cachedPlayerAlong = 0;
 
 function matchLookToTime() {
+  if (nodes) {
+    pipeline.look.uMist.value = state.mapView ? 0 : groundMist;
+    pipeline.look.uMistFloor.value = car.ground;
+  }
   if (scene.fog) scene.fog.density = state.mapView ? 0 : visibleFogDensity();
   pipeline.bloom.strength = state.mapView ? 0 : curTime.bloom;
   const { look } = pipeline;

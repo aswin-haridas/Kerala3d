@@ -580,7 +580,7 @@ function createMistWisps() {
       uMistGain: { value: PRESETS[0].mistGain },
     },
   });
-  const mesh = new THREE.Mesh(instGeo, mat);
+  const mesh = nodes ? nodes.driftingMist(instGeo, mat) : new THREE.Mesh(instGeo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   mesh.name = 'atmosphere-mist';
@@ -671,7 +671,7 @@ function createRainSheets() {
       uRainColor: { value: new THREE.Color(PRESETS[3].rainColor) },
     },
   });
-  const lines = new THREE.LineSegments(geo, mat);
+  const lines = nodes ? nodes.fallingRain(geo, mat) : new THREE.LineSegments(geo, mat);
   lines.frustumCulled = false;
   lines.visible = false;
   lines.renderOrder = 4;

@@ -32,6 +32,7 @@ const PLACES = {
 const SKIES = {
   day: { day: 0, minute: 600, region: 'Lowlands', wetness: 0, values: [0, 0.12, 0, 0, 0, 0] },
   night: { day: 0, minute: 1260, region: 'Lowlands', wetness: 0, values: [0, 0.12, 0, 0, 0, 0] },
+  fog: { day: 0, minute: 420, region: 'Lowlands', wetness: 0, values: [0, 0.05, 0, 0.43, 1, 0.2] },
   rain: { day: 5, minute: 600, region: 'Lowlands', wetness: 0.8, values: [0.8, 0.72, 0, 0.9, 0.6, 0] },
 };
 const SEARCHES = { webgl: '', webgpu: '?renderer=webgpu', fallback: '?renderer=webgpu&backend=webgl' };

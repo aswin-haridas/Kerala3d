@@ -39,6 +39,7 @@ export const surface = {
   relief: property('float', 'surfaceRelief'),
   roughness: property('float', 'surfaceRoughness'),
   gloss: property('float', 'surfaceGloss'),
+  occlusion: property('float', 'surfaceOcclusion'),
   puddle: property('float', 'surfacePuddle'),
 };
 

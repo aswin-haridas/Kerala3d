@@ -1,10 +1,11 @@
 import { Color, DirectionalLight, PhysicalLightingModel } from 'three/webgpu';
 import {
   abs, attribute, clamp, cross, dFdx, dFdy, diffuseColor, dot, float, floor, Fn, fract, frontFacing, fwidth, int, ivec2, lightTargetDirection, mat3, materialOpacity, max, min, mix,
-  modelWorldMatrix, mod, normalGeometry, normalLocal, normalViewGeometry, positionGeometry, positionLocal, positionView, positionViewDirection, referenceAttribute, renderGroup, select,
+  modelWorldMatrix, mod, normalGeometry, normalLocal, normalViewGeometry, output, positionGeometry, positionLocal, positionView, positionViewDirection, referenceAttribute, renderGroup, select,
   sin, smoothstep, step, textureLoad, transformNormal, uniform, varying, varyingProperty, vec2, vec3, vec4, vertexIndex,
 } from 'three/tsl';
 import { away, dress, live, worldNoise } from './surface.js';
+import { blowFrom, windAt } from './wind.js';
 
 const rgb = diffuseColor.rgb;
 const instanceMatrix = () => referenceAttribute('instanceMatrix', 'mat4');
@@ -50,7 +51,8 @@ const cardVisibility = () => {
 };
 
 export function swayingMaterial(material, { amount, mode, pivot: [px, py, pz], translucency, time, wind }) {
-  const [now, strength] = [live(time), live(wind)];
+  const now = live(time);
+  blowFrom({ time, wind });
   const isCards = mode === 'height';
   const swayed = Fn((builder) => {
     const p = positionGeometry;
@@ -61,7 +63,7 @@ export function swayingMaterial(material, { amount, mode, pivot: [px, py, pz], t
     const phase = root.x.mul(0.13).add(root.z.mul(0.19)).toVar();
     const gust = sin(now.mul(1.25).add(phase).add(lag));
     const flutter = sin(now.mul(3.1).add(phase.mul(1.7)).add(p.x.mul(1.4)).add(p.z.mul(1.1))).mul(0.22);
-    const push = reach.mul(strength).mul(amount);
+    const push = reach.mul(windAt(root.xz)).mul(amount).toVar();
     const across = gust.add(flutter).mul(push);
     const lift = sin(now.mul(1.9).add(phase).add(p.x.mul(0.8))).mul(push).mul(0.28);
     const offset = vec3(across, lift, across.mul(0.45));
@@ -88,6 +90,9 @@ export const barkMaterial = (material) => dress(material, {
 });
 
 export const upNormalMaterial = (material) => dress(material, { key: 'up-normal', slots: { normalNode: normalViewGeometry } });
+
+const GLASS_TAG = 2;
+export const glassMaterial = (material) => dress(material, { key: 'glass', slots: { outputNode: vec4(output.rgb, GLASS_TAG) } });
 
 const townHash = (p) => fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
 
