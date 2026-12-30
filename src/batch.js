@@ -3,8 +3,15 @@ import { heightAt } from './mapData.js';
 import { view } from './viewDistance.js';
 
 const CHUNK = 130;
+const THIN_OUT = 500;
 const dummy = new THREE.Object3D();
 const tint = new THREE.Color();
+
+// Scenery never moves, so work out its place once instead of every frame.
+export function holdStill(object) {
+  object.updateMatrixWorld(true);
+  object.updateMatrixWorld = () => {};
+}
 
 export function createDistanceCuller() {
   const items = [];
@@ -16,6 +23,12 @@ export function createDistanceCuller() {
     add(mesh, x, z, near, far) {
       items.push({ mesh, x, z, near, far });
       lastX = Infinity;
+    },
+    withoutDetails(draw) {
+      const hidden = items.filter(({ mesh, far }) => mesh.visible && far < 900);
+      hidden.forEach(({ mesh }) => { mesh.visible = false; });
+      draw();
+      hidden.forEach(({ mesh }) => { mesh.visible = true; });
     },
     update(x, z, showAll) {
       if (showAll === lastShowAll && view.reach === lastReach) {
@@ -31,6 +44,8 @@ export function createDistanceCuller() {
         const item = items[i];
         const distance = Math.hypot(item.x - x, item.z - z);
         item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far * (item.far > 1000 ? view.reach : 1);
+        const { all } = item.mesh.userData;
+        if (all) item.mesh.count = distance > THIN_OUT ? Math.ceil(all * 0.5) : all;
       }
     },
   };
@@ -67,6 +82,7 @@ export function createBatch(geometry, material, { castShadow = false, far = 1200
         mesh.receiveShadow = true;
         scene.add(mesh);
         mesh.computeBoundingSphere();
+        holdStill(mesh);
         culler.add(mesh, x, z, 0, far);
         yield;
       }

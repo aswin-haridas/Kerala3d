@@ -5,7 +5,8 @@ import { closestOnSegment } from './polyline.js';
 import { tileKey } from './tiles.js';
 import { createColliders } from './grid.js';
 import { createSatelliteGround } from './satellite.js';
-import { addFacade, buildTrees, createPalette, DEFAULT_STYLE, palmMaterial, placeTrees } from './keralaDetail.js';
+import { PART, townMaterial } from './keralaLook.js';
+import { addFacade, buildTrees, createKeralaTrees, createPalette, DEFAULT_STYLE, placeTrees } from './keralaDetail.js';
 import { createMountainGround } from './offroad/ground.js';
 import { addRoads, heightsReady, loadHeights, removeRoads } from './offroad/mountains.js';
 import { inMountains, MOUNTAIN_STARTS } from './offroad/region.js';
@@ -40,20 +41,36 @@ export function locationLabel(x, z) {
   return label;
 }
 
-const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const material = townMaterial();
+// Pushed back a little, or walls catch stripes of their own shadow.
+const shadowLook = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 });
 const [TARMAC, TRACK, ROAD_LINE] = [0x434649, 0x64625b, 0xf1dfac].map((hex) => new THREE.Color(hex));
 
-export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = [], palms: palmLook = material } = {}) {
+export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = [], trees: treeLooks = {} } = {}) {
   const palette = createPalette(style);
   const corners = [];
   const positions = [],
     shades = [],
+    parts = [],
     roads = [];
   const colliders = createColliders();
   const [originX, originZ] = (records[0][0] > 0 ? records[0].slice(1, 3) : records[0][1]).map((n) => Math.round(n / 10));
+  let wall = null;
+  let ground = 0;
+  const partOf = (color) => {
+    if (color === palette.window) return PART.window;
+    if (palette.roofs.includes(color)) return PART.roof;
+    return color === palette.trim || palette.walls.includes(color) ? PART.wall : PART.road;
+  };
   function triangle(a, b, c, color) {
-    for (const [x, y, z] of [a, b, c]) positions.push(x - originX, y, z - originZ);
-    const { r, g, b: blue } = color;
+    const part = partOf(color);
+    const low = Math.min(a[1], b[1], c[1]);
+    const high = Math.max(a[1], b[1], c[1]);
+    for (const [x, y, z] of [a, b, c]) {
+      positions.push(x - originX, y, z - originZ);
+      parts.push(part, part === PART.window ? (y - low) / (high - low) : y - ground);
+    }
+    const { r, g, b: blue } = part === PART.window ? wall : color;
     for (let i = 0; i < 3; i++) shades.push(r, g, blue);
   }
   function strip(x, z, u, v, width, y, color) {
@@ -106,6 +123,8 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
     const floor = Math.max(...levels);
     const top = floor - value;
     const shade = Math.abs(record[1][0]) % 4;
+    wall = palette.walls[shade];
+    ground = floor;
     for (const ring of rings) {
       for (let i = 0; i < ring.length; i++) {
         const { x, y: z } = ring[i],
@@ -135,14 +154,18 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
+  geometry.setAttribute('part', new THREE.Float32BufferAttribute(parts, 2));
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.customDepthMaterial = shadowLook;
   mesh.position.set(originX, 0, originZ);
   mesh.receiveShadow = true;
   const palms = inMountains(originX, originZ) ? 0 : style.trees; // coconuts do not grow that high
-  const trees = buildTrees(placeTrees(roads, corners, colliders, palms), palmLook, heightAt, originX, originZ);
-  if (trees) mesh.add(trees);
-  return { mesh, roads, colliders, trees };
+  const spots = placeTrees(roads, corners, colliders, palms);
+  const trees = buildTrees(spots, treeLooks, heightAt, originX, originZ);
+  trees.forEach((group) => mesh.add(group));
+  return { mesh, roads, colliders, trees, spots };
 }
 
 async function download(name, signal) {
@@ -265,7 +288,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   land.receiveShadow = true;
   scene.add(land);
   const showSatelliteAround = createSatelliteGround(scene);
-  const palms = palmMaterial(uTime);
+  const trees = createKeralaTrees(scene, species, uTime);
   let pending = false;
   let detailFor = null;
   const details = loadDetails().then((lookUp) => { detailFor = lookUp; });
@@ -329,7 +352,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
         }
         if (!entry.data[key]) continue;
         if (built || waitForHeights) continue;
-        const cell = buildCell(entry.data[key], { ...detailFor(name, key), palms });
+        const cell = buildCell(entry.data[key], { ...detailFor(name, key), trees: trees.looks });
         active.set(key, cell);
         addRoads(key, cell.roads);
         scene.add(cell.mesh);
@@ -339,13 +362,14 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
       if (!keep.has(key)) {
         scene.remove(cell.mesh);
         cell.mesh.geometry.dispose();
-        cell.trees?.dispose();
+        cell.trees.forEach((mesh) => mesh.dispose());
         active.delete(key);
         removeRoads(key);
         dropped = true;
       }
     if (inMountains(x, z) && !mountainsReady(x, z)) pending = true;
     else mountains.update(x, z);
+    trees.update(x, z, active, built || dropped);
     if (built || dropped) onRoadsChanged([...active.values()].map((cell) => cell.roads));
     for (const [name, entry] of cache)
       if (!used.has(name)) {

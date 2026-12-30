@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { heightAt } from './mapData.js';
 
 const FLOOR = 3.2;
 const WINDOW_BOTTOM = 1.1;
@@ -148,33 +149,111 @@ function palmGeometry() {
 
 const palm = palmGeometry();
 
-export function palmMaterial(uTime) {
+// Simple trees shrink to nothing inside this circle, where the leafy ones stand.
+const LEAFY_RANGE = 150;
+const leafyArea = { value: new THREE.Vector3(0, 0, 0) };
+const LEAFY_MOST = 260;
+const MOVE_BEFORE_REFRESH = 25;
+
+function simpleMaterial(uTime, sway) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
+    shader.uniforms.uLeafyArea = leafyArea;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec3 uLeafyArea;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${sway}
+        transformed *= step(uLeafyArea.z, distance((modelMatrix * instanceMatrix[3]).xz, uLeafyArea.xy));`);
+  };
+  material.customProgramCacheKey = () => `kerala-tree:${sway.length}`;
+  return material;
+}
+
+const PALM_SWAY = `
         float sway = pow(max(position.y, 0.0) / 7.0, 2.0);
         float phase = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.19;
         float frond = length(position.xz) * 0.09 * sin(uTime * 2.6 + phase + position.x * 1.3 + position.z);
         transformed.x += sway * 0.22 * sin(uTime * 1.1 + phase);
-        transformed.y += frond * step(6.0, position.y);`);
-  };
-  return material;
-}
+        transformed.y += frond * step(6.0, position.y);`;
 
-export function buildTrees(trees, material, groundAt, originX, originZ) {
-  if (!trees.length) return null;
-  const mesh = new THREE.InstancedMesh(palm, material, trees.length);
+const kindOf = (x, z) => {
+  const pick = chance(x + 5, z - 3);
+  if (pick < 0.62) return 'palm';
+  return pick < 0.8 ? 'mango' : 'jackfruit';
+};
+
+function plant(mesh, trees, groundAt, originX, originZ, tints) {
   const pose = new THREE.Object3D();
+  const colour = new THREE.Color();
   trees.forEach(([x, z, scale], i) => {
     pose.position.set(x - originX, groundAt(x, z), z - originZ);
     pose.rotation.y = chance(x, z) * Math.PI * 2;
     pose.scale.setScalar(scale);
     pose.updateMatrix();
     mesh.setMatrixAt(i, pose.matrix);
+    if (tints) mesh.setColorAt(i, colour.set(tints[Math.floor(chance(z, x + 7) * tints.length)]));
   });
-  mesh.computeBoundingSphere();
-  return mesh;
+}
+
+export function buildTrees(trees, { palm: palmLook, broad = [] }, groundAt, originX, originZ) {
+  const palms = trees.filter(([x, z]) => kindOf(x, z) === 'palm');
+  const others = trees.filter(([x, z]) => kindOf(x, z) !== 'palm');
+  return [[palm, palmLook, palms], ...broad.map(([geometry, look, tints]) => [geometry, look, others, tints])]
+    .filter(([, , group]) => group.length)
+    .map(([geometry, look, group, tints]) => {
+      const mesh = new THREE.InstancedMesh(geometry, look, group.length);
+      plant(mesh, group, groundAt, originX, originZ, tints);
+      mesh.computeBoundingSphere();
+      return mesh;
+    });
+}
+
+export function createKeralaTrees(scene, species, uTime) {
+  const broadLook = simpleMaterial(uTime, '');
+  const looks = {
+    palm: simpleMaterial(uTime, PALM_SWAY),
+    broad: species.tree.far.map(([geometry, , tinted]) => [geometry, broadLook, tinted ? species.mango.tints : null]),
+  };
+  const pools = ['palm', 'mango', 'jackfruit'].map((kind) => ({
+    kind,
+    meshes: species[kind].near.map(([geometry, material, tinted]) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, LEAFY_MOST);
+      mesh.castShadow = true;
+      mesh.receiveShadow = !tinted;
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      mesh.userData.tints = tinted ? species[kind].tints : null;
+      scene.add(mesh);
+      return mesh;
+    }),
+  }));
+  let last = null;
+
+  function update(x, z, cells, changed) {
+    if (last && !changed && Math.hypot(x - last[0], z - last[1]) < MOVE_BEFORE_REFRESH) return;
+    last = [x, z];
+    const close = [];
+    for (const { spots } of cells.values()) {
+      for (const spot of spots) {
+        const distance = Math.hypot(spot[0] - x, spot[1] - z);
+        if (distance < LEAFY_RANGE) close.push({ spot, distance });
+      }
+    }
+    close.sort((a, b) => a.distance - b.distance);
+    leafyArea.value.set(x, z, close[LEAFY_MOST]?.distance ?? LEAFY_RANGE);
+    close.length = Math.min(close.length, LEAFY_MOST);
+    for (const { kind, meshes } of pools) {
+      const group = close.map(({ spot }) => spot).filter((spot) => kindOf(spot[0], spot[1]) === kind);
+      for (const mesh of meshes) {
+        mesh.position.set(x, 0, z);
+        mesh.count = group.length;
+        mesh.visible = group.length > 0;
+        plant(mesh, group, heightAt, x, z, mesh.userData.tints);
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+  return { looks, update };
 }
