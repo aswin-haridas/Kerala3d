@@ -108,6 +108,19 @@ export function buildCell(records, { style = DEFAULT_STYLE, remove = [], open = 
         if (value >= 6) {
           for (let d = 1; d + 2 < length; d += 8)
             strip(x + dx * d, z + dz * d, x + dx * (d + 2), z + dz * (d + 2), 0.12, 0.065, ROAD_LINE);
+          if (length > 2) {
+            const edgeOffset = value / 2 - 0.4;
+            for (const side of [-1, 1])
+              strip(
+                x + dx - dz * side * edgeOffset,
+                z + dz + dx * side * edgeOffset,
+                x + dx * (length - 1) - dz * side * edgeOffset,
+                z + dz * (length - 1) + dx * side * edgeOffset,
+                0.15,
+                0.07,
+                ROAD_LINE,
+              );
+          }
         }
       }
       continue;
