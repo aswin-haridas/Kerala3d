@@ -8,6 +8,16 @@ const LEVEL = 1;
 const FADE_SECONDS = 0.25;
 const OPEN_AIR = { level: 1, cutoff: 18000 };
 const CABIN = { level: 0.6, cutoff: 2600 };
+
+export const approach = (current, target, dt, timeConstant) =>
+  current + (target - current) * (1 - Math.exp(-Math.max(dt, 0) / timeConstant));
+
+export function smoothSoundscape(current, inside, audible, dt) {
+  return {
+    level: approach(current.level, audible ? (inside ? CABIN.level : OPEN_AIR.level) * LEVEL : 0, dt, FADE_SECONDS),
+    cutoff: approach(current.cutoff, inside ? CABIN.cutoff : OPEN_AIR.cutoff, dt, FADE_SECONDS),
+  };
+}
 const TREE_RANGE = 80;
 const SURVEY_SECONDS = 1;
 
@@ -23,6 +33,7 @@ export function createSoundscape(ctx, { highway, waters, treesNear }) {
   const surroundings = { trees: [], highwayDistance: Infinity, waterDistance: Infinity };
   const world = {};
   let surveyIn = 0;
+  let mix = { level: 0, cutoff: OPEN_AIR.cutoff };
 
   function survey({ x, z }) {
     surveyIn = SURVEY_SECONDS;
@@ -38,9 +49,9 @@ export function createSoundscape(ctx, { highway, waters, treesNear }) {
 
   return {
     update(scene, dt, audible) {
-      const { level, cutoff } = scene.inside ? CABIN : OPEN_AIR;
-      master.gain.setTargetAtTime(audible ? level * LEVEL : 0, ctx.currentTime, FADE_SECONDS);
-      muffle.frequency.setTargetAtTime(cutoff, ctx.currentTime, FADE_SECONDS);
+      mix = smoothSoundscape(mix, scene.inside, audible, dt);
+      master.gain.value = mix.level;
+      muffle.frequency.value = mix.cutoff;
       if (!audible) return;
       surveyIn -= dt;
       if (surveyIn <= 0) survey(scene.listener);
