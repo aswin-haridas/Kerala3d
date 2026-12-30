@@ -852,5 +852,26 @@
     "prop": "planter",
     "stripes": 2,
     "side": 1
+  },
+  "-4_7": {
+    "canopy": "#9C3828",
+    "trim": "#2E86AB",
+    "prop": "bench",
+    "stripes": 3,
+    "side": 1
+  },
+  "-3_7": {
+    "canopy": "#C89B3C",
+    "trim": "#1B4965",
+    "prop": "barrel",
+    "stripes": 4,
+    "side": -1
+  },
+  "7_-4": {
+    "canopy": "#2E6E63",
+    "trim": "#E4572E",
+    "prop": "planter",
+    "stripes": 2,
+    "side": 1
   }
 }
