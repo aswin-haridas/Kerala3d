@@ -1961,10 +1961,10 @@ function animate() {
   const { grass } = animatables;
   sky.position.set(camera.position.x, state.mapView ? 0 : camera.position.y, camera.position.z);
   grass.uniforms.uTime.value = t;
-  grass.update(camera.position.x, camera.position.z);
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, false);
   stream.update(state.x, state.z, false, buildBudget(arrivalReady), camera, car.vx, car.vz);
+  grass.update(camera.position.x, camera.position.z);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     loading.show(Object.values(loadedShares));
