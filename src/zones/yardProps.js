@@ -83,21 +83,167 @@ export function containerModel() {
   return group;
 }
 
+function addLatticeGateLeaf(group, steel, frame, plate, width, height, centerX, centerY, z) {
+  for (const ry of [0.18, height * 0.32, height * 0.62, height * 0.92, height]) {
+    box(group, frame, [width, 0.08, 0.07], [centerX, centerY - height / 2 + ry, z]);
+  }
+  const cols = Math.max(2, Math.round(width / 1.15));
+  const step = width / cols;
+  for (let i = 0; i <= cols; i++) {
+    box(group, frame, [0.07, height, 0.07], [centerX - width / 2 + i * step, centerY, z]);
+  }
+  for (let i = 0; i < cols; i++) {
+    const cx = centerX - width / 2 + (i + 0.5) * step;
+    if (i === Math.floor(cols / 2) && cols >= 3) {
+      box(group, plate, [step - 0.08, height * 0.32, 0.04], [cx, centerY - height * 0.04, z]);
+      continue;
+    }
+    for (const ry of [0.38, 1.38]) {
+      for (const tilt of [0.7, -0.7]) {
+        box(group, steel, [step * 0.72, 0.04, 0.04], [cx, centerY - height / 2 + ry, z], [0, 0, tilt]);
+      }
+    }
+    for (const bar of [-0.32, -0.1, 0.12, 0.34]) {
+      box(group, steel, [0.035, height * 0.24, 0.035], [cx + bar * step, centerY + height * 0.32, z]);
+    }
+  }
+  box(group, plate, [width - 0.08, height * 0.28, 0.035], [centerX, centerY - height * 0.3, z]);
+}
+
 export function yardGateModel() {
   const group = new THREE.Group();
-  const concrete = paint(0xa39f95, { roughness: 0.95 });
-  const sheet = sheetSteel({ color: 0x35444f });
-  const frame = paint(0x2a363f, { metalness: 0.2 });
-  const [leafLength, leafHeight, leafCentre] = [2.7, 2.1, -1.62];
-
+  const concrete = paint(0xd2d4ce, { roughness: 0.92 });
+  const grey = paint(0x6d7478, { roughness: 0.55, metalness: 0.35 });
+  const frame = paint(0x52595d, { roughness: 0.5, metalness: 0.4 });
+  const plate = paint(0x7c8488, { roughness: 0.55, metalness: 0.25 });
   for (const side of MIRRORED) {
-    const x = side * 2.9;
-    box(group, concrete, [0.4, 2.5, 0.4], [x, 1.25, 0]);
-    box(group, concrete, [0.5, 0.1, 0.5], [x, 2.55, 0]);
-    addMesh(group, corrugatedSheet([leafLength, leafHeight], 0.18, 0.03), sheet, [x, 1.2, leafCentre], [0, -side * Math.PI / 2, 0]);
-    for (const y of [0.17, 1.2, 2.23]) box(group, frame, [0.06, 0.06, leafLength], [x + side * 0.05, y, leafCentre]);
-    for (const end of MIRRORED) box(group, frame, [0.07, 2.12, 0.07], [x, 1.2, leafCentre + end * leafLength / 2]);
-    for (const y of [0.5, 1.9]) box(group, frame, [0.05, 0.12, 0.12], [x, y, -0.24]);
+    const x = side * 3.1;
+    box(group, concrete, [0.46, 2.55, 0.46], [x, 1.275, 0]);
+    box(group, concrete, [0.58, 0.12, 0.58], [x, 2.6, 0]);
+    const leaf = new THREE.Group();
+    addLatticeGateLeaf(leaf, grey, frame, plate, 2.7, 2.15, 0, 1.25, 0);
+    leaf.position.set(x, 0, -1.55);
+    leaf.rotation.y = side * Math.PI / 2;
+    group.add(leaf);
+  }
+  // Right pedestrian wicket gate between white concrete pillars
+  box(group, concrete, [0.42, 2.45, 0.42], [4.65, 1.225, 0]);
+  box(group, concrete, [0.52, 0.11, 0.52], [4.65, 2.5, 0]);
+  for (let i = 0; i < 7; i++) box(group, frame, [0.03, 2.0, 0.03], [3.42 + i * 0.17, 1.15, 0]);
+  for (const y of [0.2, 1.15, 2.1]) box(group, frame, [1.22, 0.06, 0.05], [3.88, y, 0]);
+  return group;
+}
+
+const kmrlDepotSignTexture = () => createTexture(512, 256, (ctx) => {
+  ctx.fillStyle = '#1b473e';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = '#2fa89c';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 246);
+  // Stylized gold/teal KMRL M emblem
+  ctx.strokeStyle = '#d4b347';
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(212, 64);
+  ctx.lineTo(234, 28);
+  ctx.lineTo(256, 62);
+  ctx.lineTo(278, 28);
+  ctx.lineTo(300, 64);
+  ctx.stroke();
+  ctx.strokeStyle = '#2fa89c';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(222, 64);
+  ctx.lineTo(256, 36);
+  ctx.lineTo(290, 64);
+  ctx.stroke();
+  ctx.fillStyle = '#e0bf4c';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 31px ${FONT}`;
+  ctx.fillText('KOCHI METRO RAIL LIMITED', 256, 98, 456);
+  ctx.font = `800 28px ${FONT}`;
+  ctx.fillText('MUTTOM DEPOT', 256, 134, 420);
+  ctx.font = `600 13px ${FONT}`;
+  ctx.fillText('(A JOINT VENTURE OF GOVT. OF INDIA & GOVT. OF KERALA)', 256, 162, 468);
+  ctx.font = `700 23px ${FONT}`;
+  ctx.fillText('കൊച്ചി മെട്രോ റെയിൽ ലിമിറ്റഡ്', 256, 196, 440);
+  ctx.font = `700 21px ${FONT}`;
+  ctx.fillText('മുട്ടം ഡിപ്പോ', 256, 226, 380);
+});
+
+const speedSignTexture = (limit) => createTexture(128, 128, (ctx) => {
+  ctx.fillStyle = '#f4f3ee';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#c82020';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#14171a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 54px ${FONT}`;
+  ctx.fillText(String(limit), 64, 67);
+});
+
+export function securityCabinModel() {
+  const group = new THREE.Group();
+  const wall = paint(0xcbd8db, { roughness: 0.85 });
+  const fascia = paint(0x363d42, { roughness: 0.72 });
+  const glass = paint(0x1b2d3a, { roughness: 0.15, metalness: 0.35 });
+  const awning = paint(0x1e4a73, { roughness: 0.65 });
+  box(group, wall, [7.2, 3.1, 4.4], [0, 1.55, 0]);
+  box(group, fascia, [7.5, 0.9, 4.7], [0, 3.25, 0]);
+  box(group, glass, [2.6, 1.1, 0.08], [1.1, 1.9, 2.22]);
+  box(group, glass, [2.6, 1.1, 0.08], [-1.7, 1.9, 2.22]);
+  box(group, awning, [2.1, 0.08, 1.1], [1.1, 2.48, 2.75], [0.22, 0, 0]);
+  return group;
+}
+
+export function frontGateModel() {
+  const group = new THREE.Group();
+  const concrete = paint(0xd4d6d0, { roughness: 0.9 });
+  const grey = paint(0x6d7478, { roughness: 0.55, metalness: 0.35 });
+  const frame = paint(0x52595d, { roughness: 0.5, metalness: 0.4 });
+  const plate = paint(0x7c8488, { roughness: 0.55, metalness: 0.25 });
+  const teal = paint(0x2fa89c, { roughness: 0.55 });
+  const red = paint(0xc82b24, { roughness: 0.6 });
+  const white = paint(0xf0efea, { roughness: 0.6 });
+  const darkMetal = paint(0x2e353a, { roughness: 0.65, metalness: 0.35 });
+  const blueAwning = paint(0x1e4a73, { roughness: 0.6 });
+
+  // Gate pillars + wide sliding steel lattice gate (open partly to show OCC)
+  for (const x of [-5.8, 5.2, 7.1]) {
+    box(group, concrete, [0.55, 2.7, 0.55], [x, 1.35, 0]);
+    box(group, concrete, [0.68, 0.14, 0.68], [x, 2.75, 0]);
+  }
+  addLatticeGateLeaf(group, grey, frame, plate, 8.2, 2.25, -2.5, 1.3, 0.08);
+  // Pedestrian wicket gate
+  for (let i = 0; i < 8; i++) box(group, frame, [0.035, 2.1, 0.035], [5.55 + i * 0.18, 1.2, 0]);
+  for (const y of [0.22, 1.2, 2.18]) box(group, frame, [1.45, 0.06, 0.05], [6.15, y, 0]);
+
+  // Iconic twin-post KMRL Muttom Depot signboard (left of main gate)
+  for (const side of MIRRORED) box(group, teal, [0.26, 4.3, 0.26], [-7.55 + side * 1.15, 2.15, 0.3]);
+  box(group, teal, [3.35, 1.85, 0.16], [-7.55, 3.35, 0.3]);
+  addMesh(group, new THREE.PlaneGeometry(3.2, 1.7), new THREE.MeshStandardMaterial({ map: kmrlDepotSignTexture(), roughness: 0.55 }), [-7.55, 3.35, 0.39]);
+
+  // Security booth right of pedestrian gate (white concrete + dark corrugated upper box + blue awning)
+  box(group, concrete, [3.9, 2.5, 3.6], [9.4, 1.25, -0.5]);
+  addMesh(group, corrugatedSheet([4.0, 1.2], 0.22, 0.04), darkMetal, [9.4, 3.05, 1.32], [0, 0, 0]);
+  box(group, darkMetal, [4.05, 1.2, 3.7], [9.4, 3.05, -0.5]);
+  box(group, paint(0x16222c, { roughness: 0.2 }), [1.7, 0.9, 0.06], [8.6, 1.85, 1.33]);
+  box(group, blueAwning, [1.9, 0.08, 1.1], [6.5, 2.55, -0.4], [0.25, 0, 0]);
+
+  // Inside gate: red-and-white striped boom barrier + road barriers + speed limit signs
+  for (let i = 0; i < 12; i++) {
+    box(group, i % 2 ? white : red, [0.7, 0.1, 0.1], [4.5 - i * 0.72, 1.05, -3.1]);
+  }
+  box(group, red, [0.32, 1.2, 0.32], [5.0, 0.6, -3.1]);
+  for (const [bx, bz] of [[0.7, -2.1], [0.9, -6.4]]) box(group, red, [1.4, 0.95, 0.45], [bx, 0.475, bz]);
+  for (const [sx, sz, limit] of [[-1.6, -3.8, 30], [6.5, -2.8, 15]]) {
+    box(group, darkMetal, [0.06, 2.6, 0.06], [sx, 1.3, sz]);
+    addMesh(group, new THREE.PlaneGeometry(0.75, 0.75), new THREE.MeshStandardMaterial({ map: speedSignTexture(limit), roughness: 0.5, side: THREE.DoubleSide }), [sx, 2.35, sz + 0.04]);
   }
   return group;
 }

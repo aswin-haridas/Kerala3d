@@ -21,12 +21,50 @@ export function roadHeight(x, z, segments, ceiling = Infinity) {
 }
 
 export function closestOnLine(x, z, points) {
-  let best = { distance: Infinity };
-  for (let i = 1; i < points.length; i++) {
-    const hit = closestOnSegment(x, z, points[i - 1], points[i]);
-    if (hit.distance < best.distance) best = { ...hit, fraction: (i - 1 + hit.t) / (points.length - 1) };
+  const len = points.length;
+  if (len < 2) return { distance: Infinity };
+  let bestSq = Infinity;
+  let bestI = 0;
+  let bestT = 0;
+  let bestPx = 0;
+  let bestPz = 0;
+  let ax = points[0][0];
+  let az = points[0][1];
+  for (let i = 1; i < len; i++) {
+    const bx = points[i][0];
+    const bz = points[i][1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const d2 = dx * dx + dz * dz || 1;
+    let t = ((x - ax) * dx + (z - az) * dz) / d2;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const px = ax + dx * t;
+    const pz = az + dz * t;
+    const ex = x - px;
+    const ez = z - pz;
+    const distSq = ex * ex + ez * ez;
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      bestI = i;
+      bestT = t;
+      bestPx = px;
+      bestPz = pz;
+    }
+    ax = bx;
+    az = bz;
   }
-  return best;
+  const a = points[bestI - 1];
+  const b = points[bestI];
+  return {
+    x: bestPx,
+    z: bestPz,
+    y: (a[2] ?? 0) * (1 - bestT) + (b[2] ?? 0) * bestT,
+    t: bestT,
+    distance: Math.sqrt(bestSq),
+    yaw: Math.atan2(b[0] - a[0], b[1] - a[1]),
+    fraction: (bestI - 1 + bestT) / (len - 1),
+  };
 }
 
 export function lineLength(points) {

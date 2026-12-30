@@ -177,7 +177,7 @@ function swaying(material, amount, uTime) {
 }
 
 export function createSpecies(uTime) {
-  const leaf = { alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true };
+  const leaf = { alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true };
   const bark = new THREE.MeshStandardMaterial({ color: 0x5d5043, roughness: 0.95 });
   const canopy = swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), ...leaf }), 0.006, uTime);
   const solid = new THREE.MeshStandardMaterial({ roughness: 1 });

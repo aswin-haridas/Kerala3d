@@ -27,9 +27,8 @@ pnpm dev
 | Click the full map or choose a destination | Set a waypoint. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
 | L | Cycle lighting (Morning / Sunset / Evening / Monsoon) |
 | N, H | Sound, horn (nearby traffic reacts) |
-| Lights button | Toggle Maha Shivaratri festive lights at Aluva |
 | Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
-| Esc, P | Pause menu |
+| Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
 ## Not in this repository
 

@@ -52,6 +52,7 @@ const daycareSpot = localFrame(HOME.x, HOME.z, HOME.yaw)(32, -12);
 function selectBuildings(mapped) {
   const list = mapped
     .filter((b) => Math.hypot(b.x - heroCentre[0], b.z - heroCentre[1]) > 13 || b.name)
+    .filter((b) => Math.hypot(b.x + 273.9, b.z - 473.9) > 6)
     .filter((b) => closestOnLine(b.x, b.z, HIGHWAY.centre).distance > HIGHWAY.halfWidth + Math.min(b.w, b.d) / 2)
     .filter((b) => b.w * b.d > 180 || roadClearance(b.x, b.z) > Math.min(b.w, b.d) / 2 - 0.6)
     .map(facingRoad);

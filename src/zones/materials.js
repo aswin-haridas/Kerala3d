@@ -95,7 +95,7 @@ function loadPhoto(file, colorSpace) {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = colorSpace;
-    texture.anisotropy = colorSpace === THREE.SRGBColorSpace ? 4 : 2;
+    texture.anisotropy = colorSpace === THREE.SRGBColorSpace ? 8 : 4;
     loaded.set(file, texture);
   }
   return loaded.get(file);
@@ -132,7 +132,6 @@ export async function sharpenPhotos() {
       sharp.image.close();
     }
     sharp.dispose();
-    texture.dispose();
     texture.image = resized;
     texture.needsUpdate = true;
   }

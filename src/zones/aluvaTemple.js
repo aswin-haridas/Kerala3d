@@ -120,8 +120,7 @@ function createTemplePalette(materials, animatables) {
   const teak = new THREE.MeshStandardMaterial({ color: 0x4f2e18, roughness: 0.72, metalness: 0.04 });
   const blackStone = new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.28, metalness: 0.12 });
   const sand = new THREE.MeshStandardMaterial({ map: sandMap, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const festivalGlow = new THREE.MeshStandardMaterial({ color: 0xffe49e, emissive: 0xffa833, emissiveIntensity: 0.25, roughness: 0.3 });
-  animatables.lamps.push({ material: festivalGlow });
+  const festivalGlow = new THREE.MeshStandardMaterial({ color: 0xfff0b2, emissive: 0xffcb6e, emissiveIntensity: 1.4, roughness: 0.3 });
 
   const palette = {
     granite,

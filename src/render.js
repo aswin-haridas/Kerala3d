@@ -4,6 +4,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 const EDGE_SAMPLES = 0;
 
@@ -61,6 +62,17 @@ const OCCLUSION_FRAGMENT = `
   }
 `;
 
+const VIEW_Z = `
+  uniform sampler2D tDepth;
+  uniform vec2 uDepthParams;
+  float viewZAt(vec2 uv) {
+    vec2 size = vec2(textureSize(tDepth, 0));
+    vec2 pixel = clamp(floor(uv * size), vec2(0.0), size - 1.0);
+    float depth = texelFetch(tDepth, ivec2(pixel), 0).r;
+    return -uDepthParams.x / (depth * 2.0 - 1.0 + uDepthParams.y);
+  }
+`;
+
 const COMPOSITE_FRAGMENT = `
   varying vec2 vUv;
   uniform sampler2D tScene;
@@ -70,12 +82,12 @@ const COMPOSITE_FRAGMENT = `
   uniform float uAspect;
   uniform vec3 uSunColor;
   uniform float uSunStrength;
+  uniform float uVolumetric;
   uniform float uStrength;
   uniform vec3 uBalance;
-  ${VIEW_FROM_DEPTH}
-  float softOcclusion() {
-    float here = viewAt(vUv).z;
-    float invScale = 8.0 / (1.0 - here * 0.08);
+  ${VIEW_Z}
+  float softOcclusion(float here) {
+    float invScale = 8.0 / max(1.0 - here * 0.08, 0.001);
     float total = texture2D(tOcclusion, vUv).r;
     float weights = 1.0;
     vec2 step = uOcclusionTexel * 1.25;
@@ -83,10 +95,10 @@ const COMPOSITE_FRAGMENT = `
     vec2 at1 = vUv - vec2(step.x, 0.0);
     vec2 at2 = vUv + vec2(0.0, step.y);
     vec2 at3 = vUv - vec2(0.0, step.y);
-    float w0 = exp(-abs(viewAt(at0).z - here) * invScale);
-    float w1 = exp(-abs(viewAt(at1).z - here) * invScale);
-    float w2 = exp(-abs(viewAt(at2).z - here) * invScale);
-    float w3 = exp(-abs(viewAt(at3).z - here) * invScale);
+    float w0 = exp(-abs(viewZAt(at0) - here) * invScale);
+    float w1 = exp(-abs(viewZAt(at1) - here) * invScale);
+    float w2 = exp(-abs(viewZAt(at2) - here) * invScale);
+    float w3 = exp(-abs(viewZAt(at3) - here) * invScale);
     total += texture2D(tOcclusion, at0).r * w0;
     total += texture2D(tOcclusion, at1).r * w1;
     total += texture2D(tOcclusion, at2).r * w2;
@@ -97,9 +109,34 @@ const COMPOSITE_FRAGMENT = `
   void main() {
     vec3 color = max(texture2D(tScene, vUv).rgb, vec3(0.0));
     if (uStrength > 0.001) {
-      color *= mix(1.0, softOcclusion(), uStrength);
+      float here = viewZAt(vUv);
+      color *= mix(1.0, softOcclusion(here), uStrength);
       float sunDistance = length((vUv - uSunScreen) * vec2(uAspect, 1.0));
       color += uSunColor * exp(-sunDistance * 3.8) * uSunStrength * uStrength * 0.4;
+      if (uVolumetric > 0.005) {
+        vec2 toSun = uSunScreen - vUv;
+        float toSunLen = max(length(toSun), 1e-4);
+        float marchDist = min(toSunLen * 0.72, 0.62);
+        vec2 marchStep = (toSun / toSunLen) * (marchDist / 6.0);
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec2 sampleUv = vUv + marchStep * jitter;
+        float shafts = 0.0;
+        float decay = 1.0;
+        for (int i = 0; i < 6; i++) {
+          float inBounds = step(0.0, sampleUv.x) * step(sampleUv.x, 1.0) * step(0.0, sampleUv.y) * step(sampleUv.y, 1.0);
+          vec2 suv = clamp(sampleUv, vec2(0.001), vec2(0.999));
+          float sDist = max(0.0, -viewZAt(suv));
+          shafts += smoothstep(180.0, 950.0, sDist) * decay * inBounds;
+          decay *= 0.84;
+          sampleUv += marchStep;
+        }
+        shafts *= (1.0 / 6.0);
+        float hereDist = max(0.0, -here);
+        float distHaze = smoothstep(50.0, 420.0, hereDist);
+        float horizon = exp(-abs(vUv.y - 0.5) * 5.2);
+        float haze = distHaze * (0.2 + 0.8 * horizon);
+        color += uSunColor * (shafts * exp(-sunDistance * 2.4) * 0.42 + haze * 0.08) * uVolumetric * uStrength;
+      }
       color *= mix(vec3(1.0), uBalance, uStrength);
       vec2 edge = vUv - 0.5;
       color *= 1.0 - dot(edge, edge) * 0.28 * uStrength;
@@ -111,31 +148,42 @@ const COMPOSITE_FRAGMENT = `
 const DETAIL_FRAGMENT = `
   varying vec2 vUv;
   uniform sampler2D tDiffuse;
-  const int TAPS = 6;
+  uniform float uTime;
+  uniform float uMotionBlur;
   float lightAt(vec2 uv) { return dot(texture2D(tDiffuse, uv).rgb, vec3(0.299, 0.587, 0.114)); }
   void main() {
     vec2 pixel = 1.0 / vec2(textureSize(tDiffuse, 0));
     vec3 color = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
+    if (uMotionBlur > 0.005) {
+      vec2 radial = (vUv - 0.5) * (clamp(uMotionBlur, 0.0, 1.0) * 0.018);
+      vec3 acc = color;
+      float wSum = 1.0;
+      for (int i = 1; i <= 6; i++) {
+        float fi = float(i) / 6.0;
+        float w = 1.0 - fi * 0.55;
+        vec2 tapUv = clamp(vUv - radial * fi, vec2(0.001), vec2(0.999));
+        acc += clamp(texture2D(tDiffuse, tapUv).rgb, 0.0, 1.0) * w;
+        wSum += w;
+      }
+      color = acc / wSum;
+    }
     float light = dot(color, vec3(0.299, 0.587, 0.114));
     vec4 beside = vec4(
       lightAt(vUv + vec2(pixel.x, 0.0)), lightAt(vUv - vec2(pixel.x, 0.0)),
       lightAt(vUv + vec2(0.0, pixel.y)), lightAt(vUv - vec2(0.0, pixel.y))
     );
-    float around = light;
-    float weights = 1.0;
-    float aspect = pixel.x / pixel.y;
-    for (int i = 0; i < TAPS; i++) {
-      float angle = float(i) * 2.3999632;
-      float reach = 0.035 * sqrt((float(i) + 1.0) / float(TAPS));
-      float there = lightAt(vUv + vec2(cos(angle) * aspect, sin(angle)) * reach);
-      float weight = exp(-abs(there - light) * 5.0);
-      around += there * weight;
-      weights += weight;
-    }
     float midtone = 1.0 - pow(abs(light * 2.0 - 1.0), 3.0);
-    float fine = clamp(light - dot(beside, vec4(0.25)), -0.06, 0.06);
-    float rich = light + fine * 0.4 + (light - around / weights) * 0.35 * midtone;
-    gl_FragColor = vec4(color * clamp(rich / max(light, 0.02), 0.75, 1.3), 1.0);
+    float blurAtten = 1.0 - clamp(uMotionBlur, 0.0, 1.0) * 0.65;
+    float fine = clamp(light - dot(beside, vec4(0.25)), -0.06, 0.06) * blurAtten;
+    float rich = light + fine * (0.45 + 0.2 * midtone);
+    vec3 outColor = clamp(color * clamp(rich / max(light, 0.02), 0.78, 1.25), 0.0, 1.0);
+    float outLight = dot(outColor, vec3(0.299, 0.587, 0.114));
+    float invL = clamp(1.0 - outLight, 0.0, 1.0);
+    float grainWeight = invL * (0.4 + 0.6 * invL) * (1.0 - smoothstep(0.55, 0.95, outLight));
+    vec2 gSeed = gl_FragCoord.xy + vec2(fract(uTime * 5.71) * 113.0, fract(uTime * 9.17) * 179.0);
+    float grain = fract(52.9829189 * fract(dot(gSeed, vec2(0.06711056, 0.00583715)))) - 0.5;
+    outColor = clamp(outColor + grain * 0.044 * grainWeight, 0.0, 1.0);
+    gl_FragColor = vec4(outColor, 1.0);
   }
 `;
 
@@ -157,27 +205,42 @@ export function createPipeline(renderer, scene, camera) {
     tDepth: { value: sceneTarget.depthTexture },
     uInverseProjection: { value: camera.projectionMatrixInverse },
   };
+  const depthParams = { value: new THREE.Vector2() };
   const occlusion = new FullScreenQuad(screenMaterial(OCCLUSION_FRAGMENT, { ...depth, uProjectionScale: { value: new THREE.Vector2() } }));
   const look = {
     uSunScreen: { value: new THREE.Vector2(0.5, 0.7) },
     uSunColor: { value: new THREE.Color(0xfff5dc) },
     uSunStrength: { value: 0 },
+    uVolumetric: { value: 0 },
     uStrength: { value: 1 },
     uBalance: { value: new THREE.Vector3(1, 1, 1) },
+    uTime: { value: 0 },
+    uMotionBlur: { value: 0 },
   };
   const composite = new ShaderPass(screenMaterial(COMPOSITE_FRAGMENT, {
-    ...depth,
-    ...look,
+    tDepth: depth.tDepth,
+    uDepthParams: depthParams,
+    uSunScreen: look.uSunScreen,
+    uSunColor: look.uSunColor,
+    uSunStrength: look.uSunStrength,
+    uVolumetric: look.uVolumetric,
+    uStrength: look.uStrength,
+    uBalance: look.uBalance,
     tScene: { value: sceneTarget.texture },
     tOcclusion: { value: occlusionTarget.texture },
     uOcclusionTexel: { value: new THREE.Vector2() },
     uAspect: { value: 1 },
   }));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.08, 0.32, 9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.0, 0.38, 1.15);
   const output = new OutputPass();
-  const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, { tDiffuse: { value: null } }));
+  const fxaa = new ShaderPass(FXAAShader);
+  const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, {
+    tDiffuse: { value: null },
+    uTime: look.uTime,
+    uMotionBlur: look.uMotionBlur,
+  }));
   const composer = new EffectComposer(renderer);
-  [composite, bloom, output, detail].forEach((pass) => composer.addPass(pass));
+  [composite, bloom, output, fxaa, detail].forEach((pass) => composer.addPass(pass));
 
   const resize = () => {
     renderer.getDrawingBufferSize(size);
@@ -187,6 +250,7 @@ export function createPipeline(renderer, scene, camera) {
     occlusionTarget.setSize(half.x, half.y);
     composite.uniforms.uOcclusionTexel.value.set(1 / half.x, 1 / half.y);
     composite.uniforms.uAspect.value = size.x / size.y;
+    fxaa.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(window.innerWidth, window.innerHeight);
     bloom.setSize(quarter.x, quarter.y);
@@ -198,10 +262,11 @@ export function createPipeline(renderer, scene, camera) {
     bloom,
     resize,
     render() {
+      const { elements } = camera.projectionMatrix;
+      depthParams.value.set(elements[14], elements[10]);
       renderer.setRenderTarget(sceneTarget);
       renderer.render(scene, camera);
       if (look.uStrength.value > 0.001) {
-        const { elements } = camera.projectionMatrix;
         occlusion.material.uniforms.uProjectionScale.value.set(elements[0], elements[5]);
         renderer.setRenderTarget(occlusionTarget);
         occlusion.render(renderer);
@@ -218,6 +283,7 @@ export function createPipeline(renderer, scene, camera) {
       composite.material.dispose();
       bloom.dispose();
       output.dispose();
+      fxaa.material.dispose();
       detail.material.dispose();
       composer.dispose();
     },

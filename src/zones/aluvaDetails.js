@@ -491,7 +491,7 @@ function buildBankJunctionPlaza(scene, { animatables, colliders, culler, materia
 
 function buildFestivalLights(scene) {
   const group = new THREE.Group();
-  group.visible = false;
+  group.visible = true;
 
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
   const wireMat = new THREE.LineBasicMaterial({ color: 0x3a2d1a, transparent: true, opacity: 0.7 });

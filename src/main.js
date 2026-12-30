@@ -39,13 +39,15 @@ const toastEl = document.getElementById('toast');
 const jumpSelect = document.getElementById('btn-jump');
 const engineBtn = document.getElementById('btn-engine');
 const viewBtn = document.getElementById('btn-view');
-const festivalBtn = document.getElementById('btn-festival');
 const vehicleBtn = document.getElementById('btn-vehicle');
 const timeBtn = document.getElementById('btn-time');
 const touchButtons = document.querySelectorAll('#touch-controls .touch-btn');
 const pauseBtn = document.getElementById('btn-pause');
 const pauseMenu = document.getElementById('pause-menu');
+const pauseTitleEl = document.getElementById('pause-title');
+const resumeLabelEl = document.querySelector('#btn-resume span');
 const pauseLocationEl = document.getElementById('pause-location');
+const pauseVehiclesEl = document.getElementById('pause-vehicles');
 const pauseSoundBtn = document.getElementById('pause-sound');
 const pauseCameraBtns = Array.from(pauseMenu.querySelectorAll('[data-camera]'));
 const pauseTimeBtns = Array.from(pauseMenu.querySelectorAll('[data-time]'));
@@ -115,7 +117,6 @@ const {
   stream,
   updateSignals,
   updateBoats,
-  setFestival,
 } = buildAmbattukavuWorld(scene);
 
 const METRO_SAMPLES = 1000;
@@ -310,14 +311,21 @@ const AREA_LIGHTS = Array.from({ length: AREA_LIGHT_POOL_SIZE }, () => {
   return light;
 });
 
+let lastAreaX = Infinity;
+let lastAreaZ = Infinity;
+
 function updateAreaLights(x, z, scale) {
   if (scale <= 0) {
+    lastAreaX = Infinity;
+    lastAreaZ = Infinity;
     AREA_LIGHTS.forEach((light) => {
       light.intensity = 0;
       light.visible = false;
     });
     return;
   }
+  lastAreaX = x;
+  lastAreaZ = z;
   const nearest = AREA_LIGHT_SPECS
     .map((spec) => ({ spec, d: Math.hypot(spec.x - x, spec.z - z) }))
     .sort((a, b) => a.d - b.d)
@@ -765,13 +773,32 @@ function showActiveVehicle(spec) {
   if (vehicleBtn) vehicleBtn.textContent = spec.label;
 }
 
-function cycleVehicle() {
-  const nextIdx = (activeVehicleIdx + 1) % VEHICLE_SPECS.length;
-  const spec = VEHICLE_SPECS[nextIdx];
-  activeVehicleIdx = nextIdx;
+const pauseVehicleBtns = VEHICLE_SPECS.map((spec, idx) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = spec.label;
+  btn.dataset.vehicle = String(idx);
+  btn.setAttribute('aria-pressed', String(idx === 0));
+  btn.addEventListener('click', () => selectVehicle(idx));
+  pauseVehiclesEl?.appendChild(btn);
+  return btn;
+});
+
+function syncVehicleUI() {
+  pauseVehicleBtns.forEach((btn, i) => {
+    btn.setAttribute('aria-pressed', String(i === activeVehicleIdx));
+  });
+}
+
+function selectVehicle(idx) {
+  const spec = VEHICLE_SPECS[idx];
+  if (!spec) return;
+  activeVehicleIdx = idx;
+  syncVehicleUI();
   if (spec.id === 'bmw' || altVehicleCache.has(spec.id)) {
     showActiveVehicle(spec);
     showToast(`Vehicle: ${spec.label}`);
+    if (state.paused) pipeline.render();
     return;
   }
   if (vehicleBtn) vehicleBtn.textContent = `Loading ${spec.label}…`;
@@ -806,6 +833,7 @@ function cycleVehicle() {
       if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
         showActiveVehicle(spec);
         showToast(`Vehicle: ${spec.label}`);
+        if (state.paused) pipeline.render();
       }
     },
     undefined,
@@ -814,8 +842,14 @@ function cycleVehicle() {
       showToast(`Could not load ${spec.label}`);
       activeVehicleIdx = 0;
       showActiveVehicle(VEHICLE_SPECS[0]);
+      syncVehicleUI();
+      if (state.paused) pipeline.render();
     }
   );
+}
+
+function cycleVehicle() {
+  selectVehicle((activeVehicleIdx + 1) % VEHICLE_SPECS.length);
 }
 
 const DRIVER_EYE = new THREE.Vector3(0.34, 1.13, -0.22);
@@ -927,6 +961,7 @@ function pauseSoundWhenHidden() {
 
 function syncPauseUI() {
   pauseLocationEl.textContent = neighbourhoodAt(state.x, state.z);
+  syncVehicleUI();
   pauseSoundBtn.textContent = muted ? 'Muted' : 'On';
   pauseSoundBtn.setAttribute('aria-pressed', String(muted));
   pauseCameraBtns.forEach((btn) => {
@@ -942,12 +977,15 @@ function clearKeys() {
   Object.keys(keys).forEach((code) => { keys[code] = false; });
 }
 
-function openPause() {
+function openPause(isStart = false) {
   if (loading.isActive() || pauseMenu.open) return;
   clearKeys();
   dragging = false;
   state.paused = true;
+  pipeline.look.uMotionBlur.value = 0;
   pauseBtn.setAttribute('aria-expanded', 'true');
+  if (pauseTitleEl) pauseTitleEl.textContent = isStart === true ? 'Kerala 3D' : 'Menu';
+  if (resumeLabelEl) resumeLabelEl.textContent = isStart === true ? 'Start Drive' : 'Resume Drive';
   syncPauseUI();
   state.audioCtx?.suspend();
   pauseMenu.showModal();
@@ -1290,14 +1328,6 @@ viewBtn.addEventListener('click', toggleDriverView);
 window.addEventListener('pointerup', () => { if (!state.paused) startEngineSound(); });
 document.addEventListener('visibilitychange', pauseSoundWhenHidden);
 minimapBtn.addEventListener('click', () => toggleMapView());
-let festivalOn = false;
-festivalBtn?.addEventListener('click', () => {
-  festivalOn = !festivalOn;
-  setFestival?.(festivalOn);
-  festivalBtn.setAttribute('aria-pressed', String(festivalOn));
-  festivalBtn.classList.toggle('active', festivalOn);
-  showToast(festivalOn ? 'Maha Shivaratri lights ON at Aluva Manappuram!' : 'Festive lights off');
-});
 vehicleBtn?.addEventListener('click', cycleVehicle);
 timeBtn.addEventListener('click', () => {
   timeIdx = (timeIdx + 1) % TIMES.length;
@@ -1586,6 +1616,7 @@ const DRIVING_BUDGET_MS = 4;
 const LOADING_BUDGET_MS = 100;
 const VISIBLE_RANGE = 1000;
 let lastEngineText = '';
+let startMenuQueued = false;
 function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
   return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
@@ -1596,6 +1627,11 @@ function keepAround(t, centre, reach) {
   return middle - reach + THREE.MathUtils.euclideanModulo(t - middle + reach, reach * 2);
 }
 
+const carInput = { throttle: 0, steer: 0, handbrake: false };
+let lastPlayerAlongX = Infinity;
+let lastPlayerAlongZ = Infinity;
+let cachedPlayerAlong = 0;
+
 function animate() {
   requestAnimationFrame(animate);
   const frameSeconds = clock.getDelta();
@@ -1604,24 +1640,23 @@ function animate() {
   keepFramesQuick(frameSeconds * 1000, arrivalReady);
   const dt = Math.min(frameSeconds, 0.05);
   const t = clock.elapsedTime;
+  const throttle = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
 
   if (!state.mapView) {
-    const input = {
-      throttle: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0),
-      steer: (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0),
-      handbrake: Boolean(keys.Space),
-    };
+    carInput.throttle = throttle;
+    carInput.steer = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+    carInput.handbrake = Boolean(keys.Space);
     const wasRunning = car.engineOn;
     combinedObstacles.length = 0;
     const nearColliders = colliders.near(car.x, car.z);
     for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
     for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
-    updateCar(car, input, combinedObstacles, dt);
+    updateCar(car, carInput, combinedObstacles, dt);
     hearCrash(dt);
     if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
     state.z = car.z;
-    poseCar(input.handbrake, dt);
+    poseCar(carInput.handbrake, dt);
     placeCarCamera(dt);
     const engineText = carStatus();
     if (engineText !== lastEngineText) {
@@ -1634,7 +1669,7 @@ function animate() {
     camera.lookAt(state.mapPanX, 0, state.mapPanZ);
   }
 
-  runEngine((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), dt);
+  runEngine(throttle, dt);
 
   if (!state.mapView) {
     const snapX = Math.round(state.x / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
@@ -1648,26 +1683,46 @@ function animate() {
     );
   }
 
-  animatables.metroTrains.forEach((metro) => {
+  const metroList = animatables.metroTrains;
+  for (let m = 0; m < metroList.length; m++) {
+    const metro = metroList[m];
     metro.wait -= dt;
     if (metro.wait <= 0) {
       const before = metro.t;
       metro.t += (METRO_SPEED * dt) / metroLen;
-      const stop = METRO_STOPS.find((at) => before < at && metro.t >= at);
-      if (stop) Object.assign(metro, { t: stop, wait: 3.2 });
+      for (let s = 0; s < METRO_STOPS.length; s++) {
+        const at = METRO_STOPS[s];
+        if (before < at && metro.t >= at) {
+          metro.t = at;
+          metro.wait = 3.2;
+          break;
+        }
+      }
       if (metro.t > 1) metro.t -= 1;
     }
     placeTrain(metro.train, metroCurve, metroLen, metro.t * metroLen);
-  });
+  }
 
-  animatables.railTrains.forEach((rail) => {
+  const railList = animatables.railTrains;
+  for (let r = 0; r < railList.length; r++) {
+    const rail = railList[r];
     rail.t = (rail.t + (RAIL_SPEED * dt) / railLen) % 1;
     placeTrain(rail.train, railCurve, railLen, rail.t * railLen);
-  });
+  }
 
-  const playerAlong = closestOnLine(state.x, state.z, HIGHWAY.centre).fraction;
-  animatables.traffic.forEach((v) => {
-    if (!v.curve) return;
+  const dxAlong = state.x - lastPlayerAlongX;
+  const dzAlong = state.z - lastPlayerAlongZ;
+  if (dxAlong * dxAlong + dzAlong * dzAlong > 25) {
+    lastPlayerAlongX = state.x;
+    lastPlayerAlongZ = state.z;
+    cachedPlayerAlong = closestOnLine(state.x, state.z, HIGHWAY.centre).fraction;
+  }
+  const playerAlong = cachedPlayerAlong;
+
+  const trafficList = animatables.traffic;
+  for (let i = 0; i < trafficList.length; i++) {
+    const v = trafficList[i];
+    if (!v.curve) continue;
     const len = v.curveLen || (v.curveLen = v.curve.getLength() || 1);
     v.curve.getTangentAt(THREE.MathUtils.clamp(v.t, 0, 1), tmpTan);
     tmpTan.y = 0;
@@ -1683,7 +1738,7 @@ function animate() {
         v.box.vx = 0;
         v.box.vz = 0;
       }
-      return;
+      continue;
     }
     v.t += (v.dir * curSpeed * dt) / len;
     v.t = v.roams ? keepAround(v.t, playerAlong, TRAFFIC_REACH / len) : THREE.MathUtils.euclideanModulo(v.t, 1);
@@ -1701,29 +1756,32 @@ function animate() {
     const wx = tmpPt.x + rightX * off;
     const wz = tmpPt.z + rightZ * off;
 
-    const [aheadX, aheadZ] = [tmpTan.x * v.dir * AXLE_REACH, tmpTan.z * v.dir * AXLE_REACH];
+    const aheadX = tmpTan.x * v.dir * AXLE_REACH;
+    const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
     const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
+    const yaw = Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir);
     v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
-    v.mesh.rotation.set(-climb - hill, Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir), 0, 'YXZ');
+    v.mesh.rotation.set(-climb - hill, yaw, 0, 'YXZ');
     if (v.wheels?.length && curSpeed > 0) {
       const spin = (curSpeed * dt) / (v.wheelRadius || 0.35);
-      v.wheels.forEach((wheel) => { wheel.rotation.x += spin; });
+      for (let w = 0; w < v.wheels.length; w++) v.wheels[w].rotation.x += spin;
     }
     v.placed = true;
-    v.box.r = v.mesh.rotation.y;
     if (v.box) {
+      v.box.r = yaw;
       v.box.x = wx;
       v.box.z = wz;
       v.box.vx = tmpTan.x * v.dir * curSpeed;
       v.box.vz = tmpTan.z * v.dir * curSpeed;
     }
-  });
+  }
 
   updateSignals?.(t);
   updateBoats?.(t);
   updateRain(dt);
   hearSurroundings(dt);
-  animatables.shaderUniforms.forEach(({ uTime }) => { uTime.value = t; });
+  const uniforms = animatables.shaderUniforms;
+  for (let i = 0; i < uniforms.length; i++) uniforms[i].uTime.value = t;
   const { grass } = animatables;
   sky.position.set(camera.position.x, 0, camera.position.z);
   grass.uniforms.uTime.value = t;
@@ -1735,6 +1793,12 @@ function animate() {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     loading.show(Object.values(loadedShares));
     if (loading.isActive()) return;
+    if (!startMenuQueued) {
+      startMenuQueued = true;
+      setTimeout(() => {
+        if (!pauseMenu.open && !state.mapView) openPause(true);
+      }, 900);
+    }
   }
 
   if (false) beacons.forEach((b) => {
@@ -1774,16 +1838,29 @@ function animate() {
   }
 
   const curTime = TIMES[timeIdx];
+  if (curTime.areaLightScale > 0 && Math.hypot(state.x - lastAreaX, state.z - lastAreaZ) > 20) {
+    updateAreaLights(state.x, state.z, curTime.areaLightScale);
+  }
   if (scene.fog) scene.fog.density = state.mapView ? 0.0 : curTime.fogDensity;
-  pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.14 : timeIdx === 3 ? 0.09 : 0.07);
+  pipeline.bloom.strength = state.mapView ? 0.0 : (timeIdx === 2 ? 0.16 : timeIdx === 1 ? 0.09 : timeIdx === 3 ? 0.1 : 0.0);
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);
   look.uBalance.value.fromArray(curTime.balance);
   const sunWorld = tmpPt.copy(sunDirVec).multiplyScalar(500).add(camera.position).project(camera);
-  look.uSunScreen.value.set(sunWorld.x * 0.5 + 0.5, sunWorld.y * 0.5 + 0.5);
+  if (Number.isFinite(sunWorld.x) && Number.isFinite(sunWorld.y)) {
+    look.uSunScreen.value.set(
+      THREE.MathUtils.clamp(sunWorld.x * 0.5 + 0.5, -2, 3),
+      THREE.MathUtils.clamp(sunWorld.y * 0.5 + 0.5, -2, 3)
+    );
+  }
   const facingSun = Math.max(0, camera.getWorldDirection(tmpAhead).dot(sunDirVec));
   look.uSunStrength.value = (timeIdx === 1 ? 0.28 : timeIdx === 0 ? 0.05 : timeIdx === 3 ? 0.02 : 0.04) * facingSun;
+  const volBase = timeIdx === 1 ? 0.92 : timeIdx === 3 ? 0.36 : timeIdx === 0 ? 0.3 : 0.0;
+  look.uVolumetric.value = state.mapView ? 0.0 : volBase * facingSun;
   look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : 1.0, 8, dt);
+  const speedBlur = THREE.MathUtils.clamp((Math.abs(car.speed) - 10) / 22, 0, 1);
+  look.uMotionBlur.value = (state.mapView || state.paused) ? 0.0 : damp(look.uMotionBlur.value, speedBlur, 6, dt);
+  look.uTime.value = t;
 
   pipeline.render();
 }

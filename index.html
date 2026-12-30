@@ -113,17 +113,14 @@
         <button id="btn-view" type="button" class="pill" aria-pressed="false" title="Switch between chase camera and driver's view (C)">
           Chase View
         </button>
-        <button id="btn-festival" type="button" class="pill" aria-pressed="false" title="Toggle Maha Shivaratri festive lights at Aluva Manappuram &amp; Temple ghats">
-          Lights
-        </button>
         <button id="btn-vehicle" type="button" class="pill" title="Switch player vehicle">
           BMW E30
         </button>
         <button id="btn-time" type="button" class="pill" title="Cycle lighting (L)">
           Morning
         </button>
-        <button id="btn-pause" type="button" class="pill" aria-haspopup="dialog" aria-controls="pause-menu" title="Pause menu (Esc or P)">
-          Pause
+        <button id="btn-pause" type="button" class="pill" aria-haspopup="dialog" aria-controls="pause-menu" title="Menu (Esc or P)">
+          Menu
         </button>
       </div>
     </footer>
@@ -167,6 +164,10 @@
         </button>
 
         <div class="pause-settings" aria-label="Quick settings">
+          <div class="pause-row pause-row-stack">
+            <span class="pause-label">Vehicle</span>
+            <div id="pause-vehicles" class="pause-segment pause-vehicles" role="group" aria-label="Choose vehicle"></div>
+          </div>
           <div class="pause-row">
             <span class="pause-label">Sound</span>
             <button type="button" id="pause-sound" class="pause-toggle" aria-pressed="false">On</button>
