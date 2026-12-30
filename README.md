@@ -27,7 +27,7 @@ pnpm dev
 | Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
 | L | Cycle lighting (Morning / Sunset / Evening / Monsoon) |
 | N, H | Sound, horn (nearby traffic reacts) |
-| Vehicle button | Switch between BMW E30, 1980s Hatchback, 4x4 Jeep &amp; Tuk-Tuk |
+| Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, 1980s Hatchback, 4x4 Jeep, Tuk-Tuk, Mahindra Thar &amp; Lancer Evo III |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
 ## Off-road in the Munnar mountains
@@ -71,3 +71,5 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - [Maruti Suzuki Zen x Outlaw Project](https://sketchfab.com/3d-models/maruti-suzuki-zen-x-outlaw-project-52d9638214c74b358ce6857279670030) by [Subin](https://sketchfab.com/subink), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [2024 Maruti Suzuki Eeco](https://sketchfab.com/3d-models/2024-maruti-suzuki-eeco-6d1931e262534c96a096b2d18bbc54b9) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [2013 Suzuki WagonR](https://sketchfab.com/3d-models/2013-suzuki-wagonr-71112627f42342099ff95b59e7532663) by [BHP3D](https://sketchfab.com/BHP3D), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [mahindra thar 21](https://sketchfab.com/3d-models/mahindra-thar-21-8ab527343d60409d8dfca049396fb096) by [MattDoesBlender](https://sketchfab.com/MattDoesBlender), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` halves its triangles, recolours it and drops two windscreen stickers and an emblem. The modified file in `public/models/thar/` keeps the same licence.
+- [1995 Mitsubishi Lancer Evolution III GSR Edition](https://sketchfab.com/3d-models/1995-mitsubishi-lancer-evolution-iii-gsr-edition-edaa8c9958604592ba95312cba01cab2) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` merges its parts and simplifies its glass. The modified file in `public/models/evo3/` keeps the same licence.

@@ -606,6 +606,8 @@ const VEHICLE_SPECS = [
   { id: 'hatch', label: '80s Hatch', url: 'models/vehicles/1980s-hatchback.glb', targetLen: 3.7, eye: [0.3, 1.08, -0.05], wheelRadius: 0.29 },
   { id: 'jeep', label: '4x4 Jeep', url: 'models/vehicles/off-road-4x4.glb', targetLen: 4.2, eye: [0.34, 1.38, -0.1], wheelRadius: 0.38 },
   { id: 'tuktuk', label: 'Tuk-Tuk', url: 'models/tuktuk/indian-auto-rickshaw.glb', targetLen: 2.8, eye: [0, 1.2, -0.05], wheelRadius: 0.22 },
+  { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
+  { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], wheelRadius: 0.3 },
 ];
 let activeAltWheels = [];
 let activeAltWheelRadius = 0.3;
@@ -1144,8 +1146,9 @@ function carStatus() {
   const kmh = Math.round(Math.abs(car.speed) * 3.6);
   if (starterTime > 0) return 'Starting…';
   if (mountainDrive.isActive()) return `${kmh} km/h · ${mountainDrive.surface()}`;
-  if (kmh > 0) return `M3 · ${kmh} km/h`;
-  return car.engineOn ? 'BMW M3 E30' : 'Engine off · E';
+  const { label } = VEHICLE_SPECS[activeVehicleIdx];
+  if (kmh > 0) return `${label} · ${kmh} km/h`;
+  return car.engineOn ? label : 'Engine off · E';
 }
 
 function runEngine(throttle, dt) {

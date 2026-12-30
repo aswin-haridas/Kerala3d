@@ -8,7 +8,7 @@ export function pivotWheels(car) {
   car.updateMatrixWorld(true);
   const wheels = [];
   car.traverse((child) => {
-    if (isWheel(child.name || '') && (child.isMesh || child.isGroup)) wheels.push(child);
+    if (isWheel(child.name || '') && (child.isMesh || child.isGroup || child.userData.wheel)) wheels.push(child);
   });
   // Children first: the Eeco's front wheels are parented to its rear pair and must not count towards its centre.
   return wheels.reverse().map((wheel) => {
