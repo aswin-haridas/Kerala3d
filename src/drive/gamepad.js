@@ -4,7 +4,6 @@ const REST = { steer: 0, throttle: 0 };
 const BUTTON_KEYS = {
   0: 'Space', // A
   1: 'KeyH', // B
-  2: 'KeyT', // X
   3: 'KeyC', // Y
   4: 'KeyR', // LB
   5: 'KeyF', // RB

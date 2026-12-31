@@ -17,7 +17,7 @@ const PACE = 5;
 const SIDE_ROOM = 0.3;
 const isTrack = ({ half }) => half < 2.5;
 
-/** Other people out driving the jeep tracks around the player. */
+/** Jeeps out driving the jeep tracks around the player. */
 export function createTrekkers(scene, paths) {
   const jeeps = COLOURS.map((color) => {
     const mesh = new THREE.Group();

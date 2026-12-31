@@ -26,18 +26,13 @@ pnpm dev
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
 | Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
-| T | Start or end a taxi trip |
 | F | Save a photo |
 | L | Jump to morning, sunset, evening or a monsoon storm |
 | N, H | Sound, horn (nearby traffic reacts) |
 | Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, Mahindra Thar, Hunter 350, Lancer Evo III, Mercedes 560 SEL, McLaren P1 GTR &amp; VW Kombi |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
-A gamepad works too: the left stick steers, the triggers accelerate and brake, A is the handbrake, B the horn, X a taxi trip, Y the camera, LB flips the vehicle, RB takes a photo, View opens the map and Menu the garage.
-
-## Taxi trips
-
-Press **T** to pick up a passenger. Follow the blue dots to the destination. The fare grows with the distance, and arriving in time earns a tip. Fast travel or choosing another waypoint ends the trip without pay. Your earnings are saved in the browser and shown beside the Taxi trip button.
+A gamepad works too: the left stick steers, the triggers accelerate and brake, A is the handbrake, B the horn, Y the camera, LB flips the vehicle, RB takes a photo, View opens the map and Menu the garage.
 
 ## Traffic drivers
 
@@ -55,7 +50,7 @@ Choose **Kolukkumalai**, **Munnar Basecamp** or **Munnar** from the full map's d
 
 The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
 
-The basecamp stands on level ground beside the Kolukkumalai track, with tents, a campfire and a cook shelter. Other trekkers walk the tracks and drive them in Thars. The camp and the people are invented.
+The basecamp stands on level ground beside the Kolukkumalai track, with tents, a campfire and a cook shelter. Other trekkers drive the tracks in Thars. The camp is invented.
 
 **View distance** is in the pause menu under Environment. **Auto** picks Low, Medium or High from the computer's graphics chip, processor cores and memory. Choose Low if the game still runs slowly.
 
@@ -99,4 +94,4 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - [1995 Mitsubishi Lancer Evolution III GSR Edition](https://sketchfab.com/3d-models/1995-mitsubishi-lancer-evolution-iii-gsr-edition-edaa8c9958604592ba95312cba01cab2) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. `scripts/pack-vehicles.mjs` merges its parts and simplifies its glass. The modified file in `public/models/evo3/` keeps the same licence.
 - The Zen, Eeco, Thar, Evo III, Mercedes, McLaren and Kombi files are also compressed. Do the same to a new car with `pnpm dlx @gltf-transform/cli@4.5.1 meshopt in.glb out.glb --level medium --quantize-normal 12`.
 - Traffic and camp models: [TATA 2515](https://sketchfab.com/3d-models/be4e08a68a0441f8a41619c3abd73a3a) by danieljorge435, [Generic Town Bus](https://sketchfab.com/3d-models/14fe03d792914d51b6c6250b393c44fd) by own.guest, [Pulsar 135 Ls 2](https://sketchfab.com/3d-models/accbf2048c9344718791588b70d2ebf8) by e-restrepo1114, [Vespa SS180 v091](https://sketchfab.com/3d-models/eada9dfb586b4f638282935c0eacc963) by graphix, [Auto Rikshaw](https://sketchfab.com/3d-models/bb66fedb7b4a4abfa81033342febf6a8) by rgbguy, [Modern Camping Tent](https://sketchfab.com/3d-models/3f624d58d582430595179bdf9a156be3) by Guy in a Poncho. All licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), obtained through [Objaverse](https://huggingface.co/datasets/allenai/objaverse), then simplified, recoloured and packed. The Eeco, Zen and Thar in traffic are reduced copies of the models above and keep their licences, so the Thar is for non-commercial use only. This covers `public/models/traffic/` and `public/models/camp/`.
-- People and walking animations from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, [MIT licence](public/models/people/LICENSE.txt). They are simplified and their movement is baked. This covers `public/models/people/`.
+- Traffic riders from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, [MIT licence](public/models/people/LICENSE.txt). They are simplified and their movement is baked. This covers `public/models/people/`.

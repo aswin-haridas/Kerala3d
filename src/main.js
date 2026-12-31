@@ -10,8 +10,7 @@ import { STADIUM_HEIGHT, onStadiumClearance, onStadiumPavement } from './stadium
 import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, onFortKochiPavement } from './fortkochi/layout.js';
 import { createGamepad } from './drive/gamepad.js';
 import { savePhoto } from './ui/photo.js';
-import { createTrips } from './ui/trips.js';
-import { createWaypoint, DESTINATIONS } from './navigation/waypoint.js';
+import { createWaypoint } from './navigation/waypoint.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
 import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
@@ -1650,7 +1649,6 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyR') flipUpright();
   if (e.code === 'KeyF') takePhoto();
-  if (e.code === 'KeyT') trips.toggle();
   if (e.code === 'KeyN') toggleSound();
   if (e.code === 'KeyH') {
     playAutoHorn();
@@ -1742,7 +1740,6 @@ Object.entries({
   'hud-map': toggleMapView,
   'hud-camera': toggleDriverView,
   'hud-photo': takePhoto,
-  'hud-trip': () => trips.toggle(),
 }).forEach(([id, act]) => {
   document.getElementById(id).addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -2438,7 +2435,7 @@ function presentWorld(dt, t) {
     );
   }
 
-  life.update(car, dt, t, state.mapView);
+  life.update(car, dt, t);
   updateSignals?.(t);
   updateBoats?.(t);
   weatherEffects.update(t, camera, state.mapView, weather.wind, weather.rain);
@@ -2495,7 +2492,6 @@ function presentWorld(dt, t) {
 
   placeMapMarker();
   waypoint.frame();
-  trips.update(dt);
   if (t - lastMinimapTime >= 0.06) {
     drawMinimap();
     showNeighbourhood();
@@ -2576,22 +2572,7 @@ state.z = car.z;
 applyTime(true);
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
-const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel, (place) => trips.arrived(place));
-const TAXI_ROAD_REACH = 60;
-const tripStatusEl = document.getElementById('trip-status');
-const tripBtnLabel = document.querySelector('#hud-trip span');
-const trips = createTrips({
-  places: DESTINATIONS.filter(({ x, z }) => !inOriginal(x, z) || nearestDrivePoint(x, z).distance < TAXI_ROAD_REACH),
-  waypoint,
-  state,
-  storage: localStorage,
-  toast: showToast,
-  celebrate: () => { if (!muted) playChime(); },
-  show({ status, active, earned }) {
-    if (tripStatusEl.textContent !== status) tripStatusEl.textContent = status;
-    tripBtnLabel.textContent = active ? 'End trip' : `Taxi trip${earned ? ` · ₹${earned}` : ''}`;
-  },
-});
+const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel);
 if (!loading.isActive()) showToast(welcome());
 startDriveRuntime({
   paused: () => state.paused,

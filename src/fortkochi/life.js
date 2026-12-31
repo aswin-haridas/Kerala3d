@@ -6,12 +6,11 @@
  * - 8 pulsing red/green harbour channel buoys
  * - 22 flocking flapping seagulls circling the Chinese fishing nets & beach
  * - 3 colorful flying kites over Fort Kochi Beach
- * - 56 strolling walkers on beach promenade, Vasco Square & Princess Street curbs
  *
  * Zero per-frame allocations inside update(), zero road colliders.
  */
 import * as THREE from 'three';
-import { LANDMARKS, WATER_BOUNDS, WATER_LEVEL, inWaterLocal } from './layout.js';
+import { WATER_BOUNDS, WATER_LEVEL, inWaterLocal } from './layout.js';
 
 function makeCanvas(w, h) {
   if (typeof document === 'undefined') return null;
@@ -378,79 +377,6 @@ export function buildFortKochiLife({ group, lights }) {
   }
 
   // -------------------------------------------------------------------------
-  // 7. Instanced Strolling Walkers on Promenade, Vasco Sq & Princess St curbs
-  // -------------------------------------------------------------------------
-  const walkers = [];
-  const SHIRTS = [0xf5c400, 0x0284c7, 0xdc2626, 0x16a34a, 0xea580c, 0xf8fafc, 0x7c3aed, 0x0d9488];
-  const SKINS = [0x8d5524, 0xa86c3e, 0xc68642, 0x734222, 0xb87a4b];
-
-  // Beach walkway segments
-  const ww = LANDMARKS.beachWalkway;
-  for (let s = 0; s < ww.length - 1; s++) {
-    const [x0, z0] = ww[s];
-    const [x1, z1] = ww[s + 1];
-    for (let k = 0; k < 5; k++) {
-      walkers.push({
-        x0, z0, x1, z1,
-        t: rand(),
-        speed: (0.04 + rand() * 0.03) * (k % 2 === 0 ? 1 : -1),
-        phase: rand() * 6.28,
-        shirt: SHIRTS[Math.floor(rand() * SHIRTS.length)],
-        skin: SKINS[Math.floor(rand() * SKINS.length)],
-      });
-    }
-  }
-  // Princess Street sidewalks (offset ±5.2 m outside the 8 m drivable street center!)
-  const ps = LANDMARKS.princessStreet.points;
-  for (let s = 0; s < ps.length - 1; s++) {
-    const [x0, z0] = ps[s];
-    const [x1, z1] = ps[s + 1];
-    for (const side of [-5.2, 5.2]) {
-      for (let k = 0; k < 3; k++) {
-        walkers.push({
-          x0, z0: z0 + side, x1, z1: z1 + side,
-          t: rand(),
-          speed: (0.045 + rand() * 0.03) * (k % 2 === 0 ? 1 : -1),
-          phase: rand() * 6.28,
-          shirt: SHIRTS[Math.floor(rand() * SHIRTS.length)],
-          skin: SKINS[Math.floor(rand() * SKINS.length)],
-        });
-      }
-    }
-  }
-  // Vasco Square promenade loops
-  const vs = LANDMARKS.vascoSquare;
-  for (let k = 0; k < 8; k++) {
-    walkers.push({
-      x0: vs.x - 36, z0: vs.z + (k % 2 === 0 ? -12 : 12),
-      x1: vs.x + 36, z1: vs.z + (k % 2 === 0 ? -12 : 12),
-      t: rand(),
-      speed: (0.035 + rand() * 0.025) * (k % 2 === 0 ? 1 : -1),
-      phase: rand() * 6.28,
-      shirt: SHIRTS[Math.floor(rand() * SHIRTS.length)],
-      skin: SKINS[Math.floor(rand() * SKINS.length)],
-    });
-  }
-
-  const wBodyGeo = new THREE.CylinderGeometry(0.22, 0.25, 1.32, 6);
-  wBodyGeo.translate(0, 0.66, 0);
-  const wHeadGeo = new THREE.SphereGeometry(0.16, 6, 5);
-  wHeadGeo.translate(0, 1.48, 0);
-  const wBodies = new THREE.InstancedMesh(wBodyGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 }), walkers.length);
-  const wHeads = new THREE.InstancedMesh(wHeadGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }), walkers.length);
-  for (let i = 0; i < walkers.length; i++) {
-    cTmp.setHex(walkers[i].shirt);
-    wBodies.setColorAt(i, cTmp);
-    cTmp.setHex(walkers[i].skin);
-    wHeads.setColorAt(i, cTmp);
-  }
-  if (wBodies.instanceColor) wBodies.instanceColor.needsUpdate = true;
-  if (wHeads.instanceColor) wHeads.instanceColor.needsUpdate = true;
-  lifeGroup.add(wBodies, wHeads);
-
-  const wDummy = new THREE.Object3D();
-
-  // -------------------------------------------------------------------------
   // Per-frame update (zero allocations)
   // -------------------------------------------------------------------------
   const update = (t = 0, _dt = 0.016, lightState = null) => {
@@ -549,26 +475,6 @@ export function buildFortKochiLife({ group, lights }) {
       kt.linePos.setXYZ(1, kx, ky, kz);
       kt.linePos.needsUpdate = true;
     }
-
-    // 7. Strolling walkers
-    for (let i = 0; i < walkers.length; i++) {
-      const w = walkers[i];
-      const uRaw = (w.t + time * w.speed) % 2;
-      const uNorm = uRaw < 0 ? uRaw + 2 : uRaw;
-      const p = uNorm <= 1 ? uNorm : 2 - uNorm;
-      const x = w.x0 + (w.x1 - w.x0) * p;
-      const z = w.z0 + (w.z1 - w.z0) * p;
-      const bob = Math.abs(Math.sin(time * 5.5 + w.phase)) * 0.06;
-      const dir = (uNorm <= 1 ? 1 : -1) * Math.sign(w.speed);
-      wDummy.position.set(x, 0.08 + bob, z);
-      wDummy.rotation.set(0, Math.atan2((w.x1 - w.x0) * dir, (w.z1 - w.z0) * dir), 0);
-      wDummy.scale.set(1, 1, 1);
-      wDummy.updateMatrix();
-      wBodies.setMatrixAt(i, wDummy.matrix);
-      wHeads.setMatrixAt(i, wDummy.matrix);
-    }
-    wBodies.instanceMatrix.needsUpdate = true;
-    wHeads.instanceMatrix.needsUpdate = true;
   };
 
   // Seed initial pose

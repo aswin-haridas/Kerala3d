@@ -1,8 +1,8 @@
 import { Color, DirectionalLight, PhysicalLightingModel } from 'three/webgpu';
 import {
-  abs, attribute, clamp, cross, dFdx, dFdy, diffuseColor, dot, float, floor, Fn, fract, frontFacing, fwidth, int, ivec2, lightTargetDirection, mat3, materialOpacity, max, min, mix,
-  modelWorldMatrix, mod, normalGeometry, normalLocal, normalViewGeometry, output, positionGeometry, positionLocal, positionView, positionViewDirection, referenceAttribute, renderGroup, select,
-  sin, smoothstep, step, textureLoad, transformNormal, uniform, varying, varyingProperty, vec2, vec3, vec4, vertexIndex,
+  abs, attribute, clamp, cross, dFdx, dFdy, diffuseColor, dot, float, floor, Fn, fract, frontFacing, fwidth, lightTargetDirection, mat3, materialOpacity, max, min, mix,
+  modelWorldMatrix, normalGeometry, normalViewGeometry, output, positionGeometry, positionLocal, positionView, positionViewDirection, referenceAttribute, renderGroup, select,
+  sin, smoothstep, step, uniform, varying, varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
 import { away, dress, live, worldNoise } from './surface.js';
 import { blowFrom, windAt } from './wind.js';
@@ -162,27 +162,4 @@ export function simpleTreeMaterial(material, { swaying, time, leafyArea }) {
     return matrix.mul(vec4(p.add(offset).mul(shown), 1)).xyz;
   })();
   return dress(material, { key: `simple-tree:${swaying}`, slots: { positionNode: placed } });
-}
-
-const unfoldNormal = Fn(([packed]) => {
-  const whole = packed.add(32768);
-  const e = vec2(floor(whole.div(256)), mod(whole, 256)).div(255).mul(2).sub(1).toVar();
-  const n = vec3(e.x, abs(e.x).oneMinus().sub(abs(e.y)), e.y).toVar();
-  const under = max(n.y.negate(), 0).toVar();
-  return vec3(n.x.add(select(n.x.greaterThanEqual(0), under.negate(), under)), n.y, n.z.add(select(n.z.greaterThanEqual(0), under.negate(), under))).normalize();
-});
-
-export function posedMaterial(material, { poses, frames }) {
-  const posed = Fn(() => {
-    const stride = attribute('aStep', 'vec2');
-    const walking = stride.y.greaterThan(0.5);
-    const frame = select(walking, mod(stride.x, frames), float(frames)).toVar();
-    const next = select(walking, mod(floor(frame).add(1), frames), floor(frame));
-    const poseAt = (row) => vec4(textureLoad(poses, ivec2(int(vertexIndex), int(row)))).toVar();
-    const [from, to, blend] = [poseAt(floor(frame)), poseAt(next), fract(frame).toVar()];
-    const matrix = instanceMatrix();
-    normalLocal.assign(transformNormal(mix(unfoldNormal(from.w), unfoldNormal(to.w), blend), matrix));
-    return matrix.mul(vec4(mix(from.xyz, to.xyz, blend).div(10000), 1)).xyz;
-  })();
-  return dress(material, { key: `people:${frames}`, slots: { positionNode: posed } });
 }

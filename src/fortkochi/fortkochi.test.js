@@ -133,7 +133,6 @@ test('no building or collider stands on a drawn road', () => {
   const scene = new THREE.Scene();
   const fortKochi = createFortKochi(scene);
   fortKochi.update(FORTKOCHI_ORIGIN.x, FORTKOCHI_ORIGIN.z);
-  scene.getObjectByName('fortkochi-life').removeFromParent(); // people may cross the road
   const { x, z } = FORTKOCHI_ORIGIN;
   const roads = drawnRoads({ x0: x - 810, x1: x + 2290, z0: z - 810, z1: z + 1490 });
   assert.ok(roads.length > 3000);

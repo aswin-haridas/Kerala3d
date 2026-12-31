@@ -114,6 +114,6 @@ export function buildAmbattukavuWorld(scene) {
     return nearResults;
   };
   const colliders = { near, blocks: (x, z, radius) => near(x, z).some((box) => overlapsBox(x, z, radius, box)) };
-  const life = createLife(scene, paths, { colliders, fixed });
+  const life = createLife(scene, paths, fixed);
   return { ...context, ...curves, ...aluvaDetails, colliders, stream, life, paths };
 }

@@ -16,9 +16,9 @@ const hasDirections = ({ x, z }) => {
 };
 
 const STATEWIDE = Object.entries(starts).map(([name, [x, z]]) => ({ id: name, name, x, z }));
-export const DESTINATIONS = [...LANDMARKS, ...STATEWIDE];
+const DESTINATIONS = [...LANDMARKS, ...STATEWIDE];
 
-export function createWaypoint(scene, camera, state, toast, travel, arrived) {
+export function createWaypoint(scene, camera, state, toast, travel) {
   const panel = document.querySelector('#navigation');
   const picker = panel.querySelector('select');
   const go = panel.querySelector('#fast-travel');
@@ -44,7 +44,6 @@ export function createWaypoint(scene, camera, state, toast, travel, arrived) {
   let last;
   let drawGPU;
   let distance;
-  let metresLeft;
   let pending = false;
   for (const place of DESTINATIONS) picker.add(new Option(place.name, place.id));
 
@@ -100,7 +99,6 @@ export function createWaypoint(scene, camera, state, toast, travel, arrived) {
     target = place;
     pending = false;
     distance = Infinity;
-    metresLeft = undefined;
     updatePath([]);
     picker.value = place?.id ?? '';
     try {
@@ -154,14 +152,11 @@ export function createWaypoint(scene, camera, state, toast, travel, arrived) {
     const end = route.at(-1);
     const approach = end ? Math.hypot(end[0] - target.x, end[1] - target.z) : Infinity;
     if (!state.mapView && (direct < 12 || (distance < 10 && approach < 80 && direct < approach + 15))) {
-      const place = target;
-      toast('Arrived near ' + place.name);
+      toast('Arrived near ' + target.name);
       set(null);
-      arrived(place);
       return;
     }
     const estimate = distance + approach + (route.length ? Math.hypot(state.x - route[0][0], state.z - route[0][1]) : 0);
-    metresLeft = Number.isFinite(estimate) ? estimate : pending ? undefined : hasDirections(target) ? Infinity : direct;
     const detail = Number.isFinite(estimate) ? format(estimate) : pending ? 'Routing…' : format(direct) + ' direct';
     label.textContent = target.name + ' · ' + detail;
     stroke(context, (x, z) => [mapX(x), mapZ(z)], 10);
@@ -206,5 +201,5 @@ export function createWaypoint(scene, camera, state, toast, travel, arrived) {
       stroke(ctx, project, 3);
     }
   }
-  return { pick, minimap, frame, active: () => !!target, set, target: () => target ?? null, metresLeft: () => metresLeft };
+  return { pick, minimap, frame, active: () => !!target, set };
 }

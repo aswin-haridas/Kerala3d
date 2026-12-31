@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { personTexture } from '../world/people.js';
 
 // Lamps sit on the model's own lenses: [size, places], in metres.
 const MODELS = {
@@ -99,13 +98,23 @@ export async function vehicleCopy(name, color) {
   return copy;
 }
 
+function clothTexture(id) {
+  let texture;
+  const loaded = new Promise((done) => { texture = new THREE.TextureLoader().load(`models/people/${id}.webp`, done, undefined, done); });
+  texture.userData.loaded = loaded;
+  texture.flipY = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 const loadCrew = () => (crewPeople ??= loader.loadAsync('models/people/riders.glb').then(async ({ scene }) => {
   const people = new Map();
   const cloth = new Map();
   scene.traverse((child) => {
     if (!child.isMesh) return;
     const id = child.material.name;
-    if (!cloth.has(id)) cloth.set(id, new THREE.MeshStandardMaterial({ map: personTexture(id), alphaTest: 0.5, roughness: 0.85, side: THREE.DoubleSide }));
+    if (!cloth.has(id)) cloth.set(id, new THREE.MeshStandardMaterial({ map: clothTexture(id), alphaTest: 0.5, roughness: 0.85, side: THREE.DoubleSide }));
     child.material = cloth.get(id);
     child.castShadow = true;
     people.set(child.name, child);

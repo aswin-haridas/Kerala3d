@@ -9,7 +9,7 @@
  * see public/textures/landmarks/CREDITS.md).
  *
  * Keeps bowl.js (3-tier yellow/blue seating, roof canopy, 4 floodlights,
- * Gate 1 drive-in tunnel), field.js (FIFA pitch), and life.js (crowd & match)
+ * Gate 1 drive-in tunnel), field.js (FIFA pitch), and life.js (supporter flags)
  * cleanly visible and unobstructed while replacing generic grey boxes around
  * Kaloor with exact real-world OSM polygons.
  */

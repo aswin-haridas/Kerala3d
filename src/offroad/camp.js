@@ -7,14 +7,9 @@ import { height, heightsReady } from './mountains.js';
 import { CAMP, MOUNTAIN_STARTS } from './region.js';
 
 const SHOWN = 1500;
-const PEOPLE_SHOWN = 170;
 const TENTS = [-150, -112, -74, 74, 112, 150].map((degrees, i) => ({ turn: (degrees * Math.PI) / 180, out: 10 + (i % 2) * 2.2, tint: [0xffffff, 0xffa27a, 0xb9c4ff][i % 3] }));
 const JEEPS = [{ across: -7.5, along: 13.5, turn: 0.5, color: 0x7d1416 }, { across: 6.5, along: 14, turn: -0.35, color: 0x33373b }];
 const FLAGS = [0x1f6fb5, 0xf2f2ee, 0xb8322a, 0x2f7d46, 0xe3b329];
-const FRIENDS = [
-  ['trekker', 0.4, 2.3], ['man-denim', 1.5, 2.5], ['woman-purple', 2.5, 2.3], ['man-shirt', 3.9, 2.6], ['trekker', 5.2, 2.4],
-];
-
 const material = (color, roughness = 0.85, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 const up = new THREE.Vector3(0, 1, 0);
 
@@ -132,8 +127,6 @@ function bunting(from, to) {
 }
 
 export function createCamp(scene, colliders) {
-  const people = [];
-  const nobody = [];
   let camp = null;
   let flames = [];
 
@@ -211,31 +204,20 @@ export function createCamp(scene, colliders) {
       }).catch(console.error);
     });
 
-    const stand = (look, x, z, yaw) => people.push({ look, x, y: height(x, z), z, yaw, walked: 0, moving: false, size: 0.95 + (people.length % 4) * 0.025 });
-    FRIENDS.forEach(([look, turn, out]) => {
-      const [x, z] = spot(turn, out);
-      stand(look, x, z, Math.atan2(CAMP.x - x, CAMP.z - z));
-    });
-    stand('man-shirt', ...spot(Math.PI, 7.1), facing + Math.PI);
-    stand('woman-shawl', ...spotAcross(-5.3, 12.4), facing - 1.2);
-    stand('trekker', ...spotAcross(-5.6, 13.7), facing + 2.4);
-    people.forEach(({ x, z }) => colliders.add({ x, z, hw: 0.2, hd: 0.2 }));
     holdStill(still);
     scene.add(camp);
   }
 
   return {
-    /** Everyone at the camp, if they are close enough to see. */
     update(x, z, t) {
       const distance = Math.hypot(x - CAMP.x, z - CAMP.z);
       if (!camp && distance < SHOWN && heightsReady()) build();
-      if (!camp) return nobody;
+      if (!camp) return;
       camp.visible = distance < SHOWN;
       flames.forEach((flame, i) => {
         const { size } = flame.userData;
         flame.scale.set(size * (0.6 + 0.08 * Math.sin(t * 9 + i * 2)), size * (1 + 0.22 * Math.sin(t * 11 + i * 1.7) + 0.1 * Math.sin(t * 23 + i)), 1);
       });
-      return distance < PEOPLE_SHOWN ? people : nobody;
     },
   };
 }

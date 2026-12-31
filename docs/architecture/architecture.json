@@ -433,7 +433,7 @@
    "from": "traffic",
    "to": "car",
    "label": "Moving obstacles",
-   "detail": "Traffic and people are collision boxes for the car.",
+   "detail": "Traffic and jeeps are collision boxes for the car.",
    "citations": [
     {
      "path": "src/main.js",
@@ -592,7 +592,7 @@
    "title": "Not drawn",
    "items": [
     "The factory folder: AI agents on a Spark computer that push scenery and code to main.",
-    "The scripts that build the map data, and the menus, weather and taxi trips."
+    "The scripts that build the map data, and the menus and weather."
    ]
   }
  ]
