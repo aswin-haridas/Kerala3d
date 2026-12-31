@@ -42,6 +42,7 @@ import { inMountains } from './offroad/region.js';
 import { gunzipText } from './assets/gunzip.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
+import { createSharpness } from './render/sharpness.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
 
@@ -87,6 +88,7 @@ const fullSharpness = () => {
   const fit1080p = Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
   return Math.min(window.devicePixelRatio, Math.max(1, fit1080p));
 };
+let sharpness = createSharpness(fullSharpness());
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(fullSharpness());
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -327,14 +329,25 @@ const AREA_LIGHTS = Array.from({ length: AREA_LIGHT_POOL_SIZE }, () => {
 let lastAreaX = Infinity;
 let lastAreaZ = Infinity;
 
+// A different number of lights needs new shaders, so all of them switch on or off together.
+function showLamps(lit) {
+  [...AREA_LIGHTS, ...bmwHeadlights].forEach((light) => { light.visible = lit; });
+}
+
+let nightPrepared = false;
+function prepareNight() {
+  nightPrepared = true;
+  const { visible } = AREA_LIGHTS[0];
+  showLamps(!visible);
+  pipeline.prepare().catch(console.error);
+  showLamps(visible);
+}
+
 function updateAreaLights(x, z, scale) {
   if (scale <= 0) {
     lastAreaX = Infinity;
     lastAreaZ = Infinity;
-    AREA_LIGHTS.forEach((light) => {
-      light.intensity = 0;
-      light.visible = false;
-    });
+    AREA_LIGHTS.forEach((light) => { light.intensity = 0; });
     return;
   }
   lastAreaX = x;
@@ -347,7 +360,6 @@ function updateAreaLights(x, z, scale) {
     const entry = nearest[i];
     if (!entry) {
       light.intensity = 0;
-      light.visible = false;
       return;
     }
     const { spec } = entry;
@@ -355,7 +367,6 @@ function updateAreaLights(x, z, scale) {
     light.distance = spec.dist;
     light.position.set(spec.x, spec.y, spec.z);
     light.intensity = spec.base * scale;
-    light.visible = true;
   });
 }
 
@@ -431,8 +442,8 @@ function applyTime(refresh = false) {
   updateAreaLights(state.x, state.z, t.areaLightScale);
   bmwHeadlights.forEach((hl) => {
     hl.intensity = t.headlightIntensity;
-    hl.visible = hl.intensity > 0;
   });
+  showLamps(t.areaLightScale > 0 || t.headlightIntensity > 0);
   if (bmwHeadMat) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
   }
@@ -586,7 +597,10 @@ function wrapTyreUvs(geometry, tyreIndex) {
 }
 
 let bmwReady = false;
-const loading = createLoadingScreen(() => openStartMenu());
+const loading = createLoadingScreen(() => {
+  prepareNight();
+  openStartMenu();
+});
 const loadedShares = { car: 0, pictures: 0, surroundings: 0 };
 let bmwTailMat = null;
 let bmwWheelRadius = 0.32;
@@ -996,7 +1010,7 @@ function selectVehicle(idx) {
       wrap.visible = false;
       const wheels = pivotWheels(wrap);
       chassis.add(wrap);
-      await renderer.compileAsync(wrap, camera, scene).catch(console.error); // building its shaders while driving would freeze the picture
+      await pipeline.prepare(wrap).catch(console.error); // building its shaders while driving would freeze the picture
       altVehicleCache.set(spec.id, { group: wrap, wheels });
       if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
         syncVehicleUI();
@@ -1770,6 +1784,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  sharpness = createSharpness(fullSharpness());
   showAtSharpness(fullSharpness());
   if (state.paused) pipeline.render();
 });
@@ -2034,6 +2049,15 @@ function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
   return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
+let lastFrameAt = 0;
+function keepFramesQuick(arrivalReady) {
+  const now = performance.now();
+  const frameMs = now - lastFrameAt;
+  lastFrameAt = now;
+  if (state.mapView || !arrivalReady) return;
+  const ratio = sharpness.sample(frameMs);
+  if (ratio) showAtSharpness(ratio);
+}
 const TRAFFIC_REACH = 850;
 const TRAFFIC_VISIBLE = 600;
 
@@ -2224,6 +2248,8 @@ function stepDrive(dt) {
 
 function presentWorld(dt, t) {
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
+  keepFramesQuick(arrivalReady);
+  if (arrivalReady && !nightPrepared) prepareNight();
   if (!state.mapView) {
     const engineText = carStatus();
     if (engineText !== lastEngineText) {

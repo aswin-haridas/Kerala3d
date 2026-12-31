@@ -22,8 +22,9 @@ export function createDistanceCuller() {
   let lastShowAll = null;
   let lastReach = null;
   return {
-    add(mesh, x, z, near, far) {
-      items.push({ mesh, x, z, near, far });
+    /** `within` also hides the mesh once the player is further than `within.reach` from `within`. */
+    add(mesh, x, z, near, far, within = null) {
+      items.push({ mesh, x, z, near, far, within });
       lastX = Infinity;
     },
     withoutDetails(draw) {
@@ -46,6 +47,8 @@ export function createDistanceCuller() {
         const item = items[i];
         const distance = Math.hypot(item.x - x, item.z - z);
         item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far * (item.far > 1000 ? view.reach : 1);
+        const { within } = item;
+        if (within && (showAll || Math.hypot(within.x - x, within.z - z) >= within.reach)) item.mesh.visible = false;
         const { all } = item.mesh.userData;
         if (all) item.mesh.count = distance > THIN_OUT ? Math.ceil(all * 0.5) : all;
       }
@@ -53,17 +56,17 @@ export function createDistanceCuller() {
   };
 }
 
-export function createBatch(geometry, material, { castShadow = false, far = 1200 } = {}) {
+export function createBatch(geometry, material, { castShadow = false, far = 1200, chunk = CHUNK } = {}) {
   const chunks = new Map();
   return {
     add(x, aboveGround, z, ...rest) {
       this.place(x, heightAt(x, z) + aboveGround, z, ...rest);
     },
     place(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
-      const cx = Math.floor(x / CHUNK);
-      const cz = Math.floor(z / CHUNK);
+      const cx = Math.floor(x / chunk);
+      const cz = Math.floor(z / chunk);
       const key = `${cx},${cz}`;
-      if (!chunks.has(key)) chunks.set(key, { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK, items: [] });
+      if (!chunks.has(key)) chunks.set(key, { x: (cx + 0.5) * chunk, z: (cz + 0.5) * chunk, items: [] });
       dummy.position.set(x, y, z);
       dummy.rotation.set(tilt, yaw, 0, 'YXZ');
       dummy.scale.set(w, h, d);

@@ -8,7 +8,7 @@ import { createSignTexture } from '../render/textures.js';
 import { buildHeroHouse } from './heroHouse.js';
 import shopfronts from '../world/shopfronts.json' with { type: 'json' };
 import { dressShop } from '../world/shopfront.js';
-import { tileKey } from '../world/tiles.js';
+import { TILE, tileKey } from '../world/tiles.js';
 import { lanesInTile, roadClearance } from './roads.js';
 
 const FLOOR = 3.1;
@@ -821,8 +821,8 @@ function outlineOf(building) {
 const DISTANT_ROOFS = { tile: 0x9c5540, sheet: 0x7f8f9c, flat: 0xa9a598 };
 
 export function buildDistantBuildings(scene, { culler, materials }, mapped) {
-  const walls = createBatch(unitBox, materials.facade, { far: 1300 });
-  const roofs = createBatch(unitBox, materials.paint, { far: 1300 });
+  const walls = createBatch(unitBox, materials.facade, { far: 1300, chunk: TILE });
+  const roofs = createBatch(unitBox, materials.paint, { far: 1300, chunk: TILE });
   selectBuildings(mapped).forEach((building) => {
     const { x, z, yaw, width, depth, roof, base, foundation } = building;
     const height = outlineOf(building);

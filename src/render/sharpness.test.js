@@ -24,3 +24,16 @@ test('full sharpness returns when a lower resolution does not help', () => {
 test('resolution never drops below the lowest step', () => {
   assert.equal(play((ratio) => 200 * ratio * ratio), 0.75);
 });
+
+test('a very slow computer goes straight to the lowest step', () => {
+  const sharpness = createSharpness(1.5);
+  const changes = Array.from({ length: 60 }, () => sharpness.sample(120)).filter(Boolean);
+  assert.deepEqual(changes, [0.75]);
+});
+
+test('a busy street that hides the gain does not stop later tries', () => {
+  const sharpness = createSharpness(1.5);
+  let ratio = 1.5;
+  for (let i = 0; i < 2000; i++) ratio = sharpness.sample(i < 60 ? 30 : i < 120 ? 60 : 30 * ratio) ?? ratio;
+  assert.equal(ratio, 0.75);
+});
