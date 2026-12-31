@@ -353,6 +353,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   const trees = createKeralaTrees(scene, species, uTime);
   const attractions = createAttractions(scene);
   let pending = false;
+  let missing = false;
   let job = null;
   let detailFor = null;
   const details = loadDetails().then((lookUp) => { detailFor = lookUp; });
@@ -396,6 +397,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     const keep = new Set(),
       used = new Set();
     pending = false;
+    missing = false;
     const nearMountains = inMountains(x, z, MOUNTAIN_PRELOAD);
     if (nearMountains) loadHeights();
     const waitForHeights = nearMountains && !heightsReady();
@@ -415,18 +417,21 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
         let entry = cache.get(name);
         if (!entry || entry.retryAt < Date.now()) {
           const controller = new AbortController();
-          entry = { controller };
+          entry = { controller, failed: !!entry };
           cache.set(name, entry);
           Promise.all([download(name, controller.signal), details])
             .then(([data]) => {
               entry.data = data;
+              entry.failed = false;
             })
             .catch((err) => {
               if (controller.signal.aborted) return;
               console.error(err);
+              entry.failed = true;
               entry.retryAt = Date.now() + 15000;
             });
         }
+        if (!di && !dj && entry.failed) missing = true;
         if (active.has(key)) continue;
         if (!entry.data) {
           if (!di && !dj && !entry.retryAt) pending = true;
@@ -472,6 +477,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     },
     loadedShare: (range) => (pending ? 0 : stream.loadedShare(range)),
     isReady: (range) => !pending && stream.isReady(range),
+    isMissing: (range) => missing || stream.isMissing(range),
     near(x, z) {
       const results = stream.near(x, z);
       for (const cell of active.values()) results.push(...cell.colliders.near(x, z));
