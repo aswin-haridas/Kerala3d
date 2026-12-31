@@ -54,7 +54,7 @@ import { inMountains } from './offroad/region.js';
 import { gunzipText } from './assets/gunzip.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
-import { createSharpness } from './render/sharpness.js';
+import { castOnlySeenShadows } from './render/shadowSight.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
 
@@ -96,14 +96,11 @@ const winOverlay = document.getElementById('win-overlay');
 
 const TARGET_W = 1920;
 const TARGET_H = 1080;
-const fullSharpness = () => {
-  const fit1080p = Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
-  return Math.min(window.devicePixelRatio, Math.max(1, fit1080p));
-};
-let sharpness = createSharpness(fullSharpness());
+/** The picture is always the largest that fits in 1080p, whatever the window or screen. */
+const lockedRatio = () => Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
 const { Sky, PMREMGenerator } = nodes ?? { Sky: ShaderSky, PMREMGenerator: THREE.PMREMGenerator };
 const renderer = nodes ? await nodes.createRenderer(canvas) : new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(fullSharpness());
+renderer.setPixelRatio(lockedRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
 // Software rasterizers can return invalid environment samples and take seconds per shadow pass.
 const gl = nodes ? document.createElement('canvas').getContext('webgl2') : renderer.getContext();
@@ -147,12 +144,13 @@ sunLight.shadow.bias = -0.00025;
 sunLight.shadow.normalBias = 0.035;
 scene.add(sunLight);
 scene.add(sunLight.target);
+castOnlySeenShadows(sunLight, camera);
 
 const pipeline = createPipeline(renderer, scene, camera);
 
 const sky = new Sky();
 sky.scale.setScalar(3800);
-sky.renderOrder = -2;
+sky.renderOrder = 1; // after everything solid, so only the part that shows is painted
 softenSkyGlare(sky.material);
 scene.add(sky);
 const atmosphere = createAtmosphere(scene);
@@ -1854,16 +1852,11 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  sharpness = createSharpness(fullSharpness());
-  showAtSharpness(fullSharpness());
+  renderer.setPixelRatio(lockedRatio());
+  atmosphere.setPixelRatio(lockedRatio());
+  pipeline.resize();
   if (state.paused) pipeline.render();
 });
-
-function showAtSharpness(ratio) {
-  renderer.setPixelRatio(ratio);
-  atmosphere.setPixelRatio(ratio);
-  pipeline.resize();
-}
 
 const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, bank: 0, surface: 0 });
 
@@ -2157,15 +2150,6 @@ function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
   return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
-let lastFrameAt = 0;
-function keepFramesQuick(arrivalReady) {
-  const now = performance.now();
-  const frameMs = now - lastFrameAt;
-  lastFrameAt = now;
-  if (state.mapView || !arrivalReady) return;
-  const ratio = sharpness.sample(frameMs);
-  if (ratio) showAtSharpness(ratio);
-}
 const TRAFFIC_REACH = 850;
 const TRAFFIC_VISIBLE = 600;
 function keepAround(t, centre, reach) {
@@ -2409,7 +2393,6 @@ function noticeMissingScenery(dt) {
 
 function presentWorld(dt, t) {
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
-  keepFramesQuick(arrivalReady);
   if (arrivalReady && !nightPrepared) prepareNight();
   if (!state.mapView) {
     const engineText = carStatus();
