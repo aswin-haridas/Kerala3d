@@ -583,6 +583,7 @@ const GRASS_PLACEMENT = `
   float tallBoost = 1.0 + wetEdge * 0.52 + vergeEdge * 0.24 + clump * 0.34;
   float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, length(fromCentre));
   float size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * fade * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
+  size *= smoothstep(1.2, 2.4, distance(wrapped, uCar)); // pressed flat under the car
   if (size > 0.001) {
     float widthScale = (1.0 + lush * 0.8 + clump * 0.22);
     transformed = mat3(instanceMatrix) * position * vec3(widthScale, tallBoost, widthScale) * size;
@@ -816,6 +817,7 @@ const WILD_COVER_METRES = 1600;
 // Outside Kochi, grass takes its colour from the satellite picture and its height from the mountains.
 const WILD_LOOKUP = `
   uniform vec2 uCentreInTile;
+  uniform vec2 uCar;
   uniform float uWild;
   uniform float uHilly;
   uniform sampler2D uWildCover;
@@ -949,6 +951,7 @@ function buildGrass(scene, cover, animatables) {
   const wildCover = createWildCover();
   const uniforms = {
     uCentreInTile: { value: new THREE.Vector2() },
+    uCar: { value: new THREE.Vector2(Infinity, Infinity) },
     uWild: { value: 0 },
     uHilly: { value: 0 },
     uWildCover: { value: wildCover.texture },
@@ -973,7 +976,8 @@ function buildGrass(scene, cover, animatables) {
       roadMask.setStreamedRoads(roads);
       wildLand.forget();
     },
-    update(x, z) {
+    update(x, z, car) {
+      uniforms.uCar.value.set(car.x, car.z);
       uniforms.uCentre.value.set(x, z);
       uniforms.uCentreInTile.value.set(THREE.MathUtils.euclideanModulo(x, GRASS_TILE), THREE.MathUtils.euclideanModulo(z, GRASS_TILE));
       const wild = !inKochi(x, z);

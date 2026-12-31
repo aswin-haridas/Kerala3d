@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { geo, heightAt, HIGHWAY, HOME, inPocket } from '../world/mapData.js';
 import { createBatch, localFrame } from '../render/batch.js';
-import { createGrid } from '../geometry/grid.js';
+import { createGrid, cutClear } from '../geometry/grid.js';
 import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
 import { addMerged, hash } from '../geometry/shapes.js';
 import { createSignTexture } from '../render/textures.js';
 import { buildHeroHouse } from './heroHouse.js';
 import shopfronts from '../world/shopfronts.json' with { type: 'json' };
 import { dressShop } from '../world/shopfront.js';
-import { tileKey } from '../world/tiles.js';
-import { lanesInTile, roadClearance } from './roads.js';
+import { TILE, tileKey } from '../world/tiles.js';
+import { lanesInTile, roadClearance, roadSpots } from './roads.js';
 
 const FLOOR = 3.1;
 const DETAIL_RANGE = 340;
@@ -51,12 +51,25 @@ function facingRoad(building) {
 const heroCentre = localFrame(HOME.x, HOME.z, HOME.yaw)(0, -(HOME.roadWidth / 2 + 6));
 const daycareSpot = localFrame(HOME.x, HOME.z, HOME.yaw)(32, -12);
 
+const ROAD_MARGIN = 0.6;
+// Mapped footprints are stored as rectangles, so an L-shaped block can cover the road it wraps around.
+function offTheRoad(building) {
+  const { x, z, r, w, d } = building;
+  const edges = cutClear(w, d, roadSpots({ x, z, yaw: r, width: w, depth: d }, ROAD_MARGIN));
+  if (!edges) return [];
+  const [width, depth] = [edges.x1 - edges.x0, edges.z1 - edges.z0];
+  if (width === w && depth === d) return [building];
+  const [cx, cz] = localFrame(x, z, r)((edges.x0 + edges.x1) / 2, (edges.z0 + edges.z1) / 2);
+  return [{ ...building, x: cx, z: cz, w: width, d: depth }];
+}
+
 export function selectBuildings(mapped) {
   const list = mapped
     .filter((b) => Math.hypot(b.x - heroCentre[0], b.z - heroCentre[1]) > 13 || b.name)
     .filter((b) => Math.hypot(b.x + 273.9, b.z - 473.9) > 6)
     .filter((b) => closestOnLine(b.x, b.z, HIGHWAY.centre).distance > HIGHWAY.halfWidth + Math.min(b.w, b.d) / 2)
     .filter((b) => b.w * b.d > 180 || roadClearance(b.x, b.z) > Math.min(b.w, b.d) / 2 - 0.6)
+    .flatMap(offTheRoad)
     .map(facingRoad);
   const daycare = list.find((b) => Math.hypot(b.x - daycareSpot[0], b.z - daycareSpot[1]) < 9);
   if (daycare) daycare.name = 'ABC Daycare & Play School';
@@ -821,8 +834,8 @@ function outlineOf(building) {
 const DISTANT_ROOFS = { tile: 0x9c5540, sheet: 0x7f8f9c, flat: 0xa9a598 };
 
 export function buildDistantBuildings(scene, { culler, materials }, mapped) {
-  const walls = createBatch(unitBox, materials.facade, { far: 1300 });
-  const roofs = createBatch(unitBox, materials.paint, { far: 1300 });
+  const walls = createBatch(unitBox, materials.facade, { far: 1300, chunk: TILE });
+  const roofs = createBatch(unitBox, materials.paint, { far: 1300, chunk: TILE });
   selectBuildings(mapped).forEach((building) => {
     const { x, z, yaw, width, depth, roof, base, foundation } = building;
     const height = outlineOf(building);
@@ -840,7 +853,7 @@ export function* buildBuildings(scene, context, key, mapped) {
   if (tileKey(HOME.x, HOME.z) === key) addHome(scene, colliders, materials);
   for (const building of buildings) {
     addBuilding(building, kit, sign, scene, materials);
-    colliders.add({ x: building.x, z: building.z, hw: building.width / 2, hd: building.depth / 2, r: building.yaw });
+    colliders.add({ x: building.x, z: building.z, hw: building.width / 2, hd: building.depth / 2, r: building.yaw, tall: true });
     yield;
   }
   yield* buildCompoundWalls(buildings, kit, colliders, key);

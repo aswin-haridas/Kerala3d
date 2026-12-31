@@ -783,14 +783,14 @@ export function createSpecies(uTime) {
   };
 }
 
-function groupByChunk(plants, formOf) {
+function groupByChunk(plants, formOf, size) {
   const chunks = new Map();
   plants.forEach((plant) => {
-    const cx = Math.floor(plant.x / CHUNK);
-    const cz = Math.floor(plant.z / CHUNK);
+    const cx = Math.floor(plant.x / size);
+    const cz = Math.floor(plant.z / size);
     const form = formOf(plant.species);
     const key = `${form},${cx},${cz}`;
-    if (!chunks.has(key)) chunks.set(key, { form, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK, plants: [] });
+    if (!chunks.has(key)) chunks.set(key, { form, x: (cx + 0.5) * size, z: (cz + 0.5) * size, plants: [] });
     chunks.get(key).plants.push(plant);
   });
   return [...chunks.values()];
@@ -891,15 +891,20 @@ function homeGarden() {
   });
 }
 
-function* buildLevel(scene, { culler, species }, plants, level) {
+function* buildLevel(scene, { culler, species }, plants, level, size = CHUNK) {
   const formOf = (name) => (level === 'far' && species[name].farForm) || name;
-  for (const chunk of groupByChunk(plants, formOf)) {
+  for (const chunk of groupByChunk(plants, formOf, size)) {
     buildChunk(scene, culler, species, chunk, level);
     yield;
   }
 }
 
-export const buildDistantTrees = (scene, context, trees) => buildLevel(scene, context, trees.map(toPlant).filter(clearOfRoads), 'far');
+/** `nearby` can hand over to detailed trees piece by piece. `faraway` has half the trees and one mesh for each kind. */
+export function* buildDistantTrees(nearby, faraway, context, trees) {
+  const plants = trees.map(toPlant).filter(clearOfRoads);
+  yield* buildLevel(nearby, context, plants, 'far');
+  yield* buildLevel(faraway, context, plants.filter(({ x, z }) => hash(z, x) < 0.5), 'far', TILE);
+}
 
 export function* buildNearPlants(scene, context, { key, trees, buildings }) {
   const { colliders } = context;

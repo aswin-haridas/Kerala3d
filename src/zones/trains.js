@@ -185,12 +185,18 @@ export const createRailTrain = () => {
 const position = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 
-export function placeTrain(train, curve, length, travelled) {
+const CAR_VISIBLE = 1500;
+/** Coaches far from the `viewer` are hidden, because they are only a few pixels wide there. */
+export function placeTrain(train, curve, length, travelled, viewer = null) {
   train.children.forEach((car) => {
     const t = (travelled + car.userData.offset) / length;
     car.visible = t >= 0 && t <= 1;
     if (!car.visible) return;
     curve.getPointAt(t, position);
+    if (viewer && Math.hypot(position.x - viewer.x, position.z - viewer.z) > CAR_VISIBLE) {
+      car.visible = false;
+      return;
+    }
     curve.getTangentAt(t, ahead);
     car.position.copy(position);
     car.lookAt(ahead.add(position));

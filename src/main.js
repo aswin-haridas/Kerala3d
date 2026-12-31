@@ -14,7 +14,6 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildAmbattukavuWorld } from './world/world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
-import { nextTrafficPosition } from './drive/trafficSpacing.js';
 import { placeTrain } from './zones/trains.js';
 import {
   geo,
@@ -24,8 +23,9 @@ import {
   heightAt,
   landmark,
   neighbourhoodAt,
+  inWater,
 } from './world/mapData.js';
-import { carReachAcross, createCar, placeCar, rideOver, updateCar } from './drive/car.js';
+import { carReach, createCar, placeCar, rideOver, updateCar } from './drive/car.js';
 import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './drive/engine.js';
 import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './ui/loading.js';
@@ -33,7 +33,10 @@ import { UNREFLECTED_LAYER } from './render/batch.js';
 import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
-import { groundHeight, LANES, surfaceHeight } from './zones/roads.js';
+import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
+import { createStreetTraffic } from './drive/streetTraffic.js';
+import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
+import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
 import { pivotWheels } from './drive/wheels.js';
 import { createMountainDrive } from './offroad/drive.js';
@@ -154,6 +157,7 @@ const {
   updateSignals,
   updateBoats,
   life,
+  paths,
 } = buildAmbattukavuWorld(scene);
 
 const METRO_SAMPLES = 1000;
@@ -1437,12 +1441,14 @@ function nearestDrivePoint(x, z) {
   return best;
 }
 
+const LEFT_LANE = 1.6; // starts lie on the middle of the road, where oncoming traffic would meet the car
 function jumpToLocation(id) {
   if (!id) return;
   let target;
   if (Object.hasOwn(starts, id)) {
     const [x, z, heading] = starts[id];
-    target = { x, z, heading, label: id };
+    const left = inMountains(x, z) ? 0 : LEFT_LANE;
+    target = { x: x + Math.cos(heading) * left, z: z - Math.sin(heading) * left, heading, label: id };
   } else if (id === 'ambattukavu-home') {
     target = { x: SPAWN.x, z: SPAWN.z, heading: SPAWN.heading, label: 'Ambattukavu (Home)' };
   } else {
@@ -1809,7 +1815,7 @@ function poseCar(handbrake, dt) {
   car.slope = damp(car.slope, tiltAlong(car.heading, AXLE_REACH), 12, dt);
   car.bank = damp(car.bank, tiltAlong(car.heading + Math.PI / 2, TRACK_REACH), 12, dt);
   car.surface = damp(car.surface, surfaceHeight(car.x, car.z), 14, dt);
-  playerAuto.position.set(car.x, car.y + car.surface, car.z);
+  playerAuto.position.set(car.x, car.y + car.surface - SINK_DEPTH * Math.min(1, sinking / (SINK_SECONDS * 0.7)), car.z);
   playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
   const spin = (car.speed * dt) / (activeVehicleIdx === 0 ? bmwWheelRadius : activeAltWheelRadius);
@@ -1892,6 +1898,7 @@ function keepAboveHills(clearance) {
   camera.position.y = Math.max(camera.position.y, mountains.height(camera.position.x, camera.position.z) + clearance);
 }
 
+const NEAREST_CHASE = 2.6;
 function followCar(dt) {
   const distance = 7.2;
   const angle = car.heading + state.chaseYawOffset;
@@ -1902,16 +1909,31 @@ function followCar(dt) {
     car.z - Math.cos(angle) * horizontal
   );
   camera.position.lerp(chaseTarget, 1 - Math.exp(-9 * dt));
+  const [backX, backZ] = [camera.position.x - car.x, camera.position.z - car.z];
+  const back = Math.hypot(backX, backZ);
+  if (back > NEAREST_CHASE) {
+    const reach = Math.max(NEAREST_CHASE, clearView(colliders.near, car.x, car.z, backX / back, backZ / back, back));
+    camera.position.x = car.x + (backX / back) * reach;
+    camera.position.z = car.z + (backZ / back) * reach;
+  }
   keepAboveHills(1);
   camera.lookAt(car.x, car.y + 1.05, car.z);
 }
 
-function isCarBlocking(v, tanX, tanZ) {
+const TRAFFIC_SIGHT = 45;
+const SIDE_ROOM = 0.4;
+/** Makes the player's car the thing to follow when it is the nearest one in the way. */
+function noticePlayer(v, tanX, tanZ) {
   const dx = car.x - v.mesh.position.x;
   const dz = car.z - v.mesh.position.z;
-  const ahead = dx * tanX * v.dir + dz * tanZ * v.dir;
+  if (Math.abs(dx) > TRAFFIC_SIGHT || Math.abs(dz) > TRAFFIC_SIGHT) return;
+  const ahead = (dx * tanX + dz * tanZ) * v.dir;
   const aside = Math.abs(-dx * tanZ + dz * tanX);
-  return ahead > 0 && ahead < 8 && aside < v.box.hw + carReachAcross(car) + 0.5;
+  const reach = carReach(car, Math.atan2(tanX, tanZ));
+  const gap = ahead - v.box.hd - reach.along;
+  if (ahead <= 0 || gap >= v.gap || aside > v.box.hw + reach.across + SIDE_ROOM) return;
+  v.gap = gap;
+  v.leaderSpeed = (car.vx * tanX + car.vz * tanZ) * v.dir;
 }
 
 async function streamSharpImages() {
@@ -2020,6 +2042,8 @@ const railLen = railCurve ? railCurve.getLength() || 1 : 1;
 animatables.traffic.forEach((v) => {
   if (v.curve) v.curveLen = v.curve.getLength() || 1;
 });
+let trafficLanes = createLanes(animatables.traffic);
+const lanePeriod = (v) => (v.roams ? (TRAFFIC_REACH * 2) / v.curveLen : 1);
 const tmpPt = new THREE.Vector3();
 const tmpTan = new THREE.Vector3();
 const tmpAhead = new THREE.Vector3();
@@ -2036,8 +2060,39 @@ function buildBudget(arrivalReady) {
 }
 const TRAFFIC_REACH = 850;
 const TRAFFIC_VISIBLE = 600;
+function keepAround(t, centre, reach) {
+  const middle = THREE.MathUtils.clamp(centre, reach, 1 - reach);
+  return middle - reach + THREE.MathUtils.euclideanModulo(t - middle + reach, reach * 2);
+}
 
-const carInput = { throttle: 0, steer: 0, handbrake: false };
+const streetTraffic = createStreetTraffic(animatables.traffic, paths, heightAt);
+const ROAD_SHOULDER = 1.5;
+const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER;
+
+const SINK_SECONDS = 2.5;
+const SINK_DEPTH = 1.1;
+let sinking = 0;
+let lastOnRoad = null;
+/** Off the road and in the river: the engine dies, the car settles, then it is put back where it left the road. */
+function sinkInWater(dt) {
+  if (!carInput.offRoad) lastOnRoad = { x: car.x, z: car.z, heading: car.heading };
+  if (!carInput.offRoad || !inWater(car.x, car.z)) {
+    sinking = 0;
+    return;
+  }
+  if (sinking === 0) showToast('In the water! Towing you back to the road');
+  sinking += dt;
+  switchOff();
+  car.vx *= Math.exp(-2.5 * dt);
+  car.vz *= Math.exp(-2.5 * dt);
+  if (sinking < SINK_SECONDS) return;
+  const { x, z, yaw } = nearestDrivePoint(car.x, car.z);
+  const back = lastOnRoad && Math.hypot(lastOnRoad.x - car.x, lastOnRoad.z - car.z) < FAST_TRAVEL_REACH ? lastOnRoad : { x, z, heading: yaw };
+  sinking = 0;
+  arriveAt({ ...back, label: 'the road' });
+}
+
+const carInput = { throttle: 0, steer: 0, handbrake: false, offRoad: false };
 let lastPlayerAlongX = Infinity;
 let lastPlayerAlongZ = Infinity;
 let cachedPlayerAlong = 0;
@@ -2108,14 +2163,14 @@ function stepTraffic(dt) {
       }
       if (metro.t > 1) metro.t -= 1;
     }
-    placeTrain(metro.train, metroCurve, metroLen, metro.t * metroLen);
+    placeTrain(metro.train, metroCurve, metroLen, metro.t * metroLen, state);
   }
 
   const railList = animatables.railTrains;
   for (let r = 0; r < railList.length; r++) {
     const rail = railList[r];
     rail.t = (rail.t + (RAIL_SPEED * dt) / railLen) % 1;
-    placeTrain(rail.train, railCurve, railLen, rail.t * railLen);
+    placeTrain(rail.train, railCurve, railLen, rail.t * railLen, state);
   }
 
   const dxAlong = state.x - lastPlayerAlongX;
@@ -2128,33 +2183,34 @@ function stepTraffic(dt) {
   const playerAlong = cachedPlayerAlong;
 
   const trafficList = animatables.traffic;
+  streetTraffic.update(car, !state.mapView && !inOriginal(car.x, car.z) && !inMountains(car.x, car.z), dt);
+  lookAhead(trafficLanes, lanePeriod);
   for (let i = 0; i < trafficList.length; i++) {
     const v = trafficList[i];
     if (!v.curve) continue;
     v.mesh.visible = state.mapView || (Math.hypot(v.mesh.position.x - state.x, v.mesh.position.z - state.z) < TRAFFIC_VISIBLE && !(glide && blocksGarageView(v)) && !coversCamera(v));
+    const len = v.curveLen;
     v.curve.getTangentAt(THREE.MathUtils.clamp(v.t, 0, 1), tmpTan);
     tmpTan.y = 0;
     if (tmpTan.lengthSq() > 1e-8) tmpTan.normalize();
     else tmpTan.set(0, 0, 1);
 
     if (v.hornYield > 0) v.hornYield = Math.max(0, v.hornYield - dt);
-    const playerBlocks = v.placed && isCarBlocking(v, tmpTan.x, tmpTan.z);
-    const desiredSpeed = playerBlocks ? 0 : v.speed * (v.hornYield > 0 ? 0.35 : 1);
-    const next = playerBlocks
-      ? { t: v.t, travel: 0, canPlace: true }
-      : nextTrafficPosition(v, trafficList, desiredSpeed * dt, playerAlong, TRAFFIC_REACH);
-    const curSpeed = dt > 0 ? next.travel / dt : 0;
-    v.blocked = curSpeed === 0;
-    if (!next.canPlace) {
-      v.mesh.visible = false;
+    if (v.placed && !v.street) noticePlayer(v, tmpTan.x, tmpTan.z);
+    const curSpeed = followSpeed(v.rolling, v.hornYield > 0 ? v.speed * 0.35 : v.speed, v.gap, v.leaderSpeed, dt);
+    v.rolling = curSpeed;
+    if (!v.street) v.blocked = curSpeed < 0.5;
+    if (curSpeed === 0 && v.placed && !v.street) {
+      if (v.box) {
+        v.box.vx = 0;
+        v.box.vz = 0;
+      }
       continue;
     }
-    if (next.t === v.t && v.placed) {
-      v.box.vx = 0;
-      v.box.vz = 0;
-      continue;
-    }
-    v.t = next.t;
+    v.t += (v.dir * curSpeed * dt) / len;
+    if (v.roams) v.t = keepAround(v.t, playerAlong, TRAFFIC_REACH / len);
+    else if (turnAtEnd(v)) trafficLanes = createLanes(trafficList);
+    if (v.street) continue;
 
     v.curve.getPointAt(v.t, tmpPt);
     v.curve.getTangentAt(v.t, tmpTan);
@@ -2198,6 +2254,7 @@ function stepDrive(dt) {
     carInput.throttle = throttle;
     carInput.steer = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
     carInput.handbrake = Boolean(keys.Space);
+    carInput.offRoad = isOffRoad(car.x, car.z);
     const wasRunning = car.engineOn;
     combinedObstacles.length = 0;
     const nearColliders = colliders.near(car.x, car.z);
@@ -2211,7 +2268,8 @@ function stepDrive(dt) {
       if (canDrive) updateCar(car, carInput, combinedObstacles, dt);
     }
     hearCrash(dt);
-    if (wasRunning && !car.engineOn) showToast('Engine stalled. Press E or W to restart');
+    if (!offroad) sinkInWater(dt);
+    if (wasRunning && !car.engineOn && !sinking) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
     state.z = car.z;
     if (flipBtn.hidden === mountainDrive.tipped()) flipBtn.hidden = !flipBtn.hidden;
@@ -2281,7 +2339,7 @@ function presentWorld(dt, t) {
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, false);
   stream.update(state.x, state.z, false, buildBudget(arrivalReady), camera, car.vx, car.vz);
-  grass.update(camera.position.x, camera.position.z);
+  grass.update(camera.position.x, camera.position.z, car);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     if (!loading.show(Object.values(loadedShares))) return;
