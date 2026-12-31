@@ -37,7 +37,7 @@ export function createTileStream(scene, world, keys) {
       new THREE.Vector3(x - TILE / 2 - 70, -20, z - TILE / 2 - 70),
       new THREE.Vector3(x + TILE / 2 + 70, 220, z + TILE / 2 + 70),
     );
-    return { key, x, z, bounds, state: 'unloaded', content: null, distance: Infinity, colliders: null, roads: null, outline: null, treeline: null, group: null, detailCuller: null, culler: createDistanceCuller() };
+    return { key, x, z, bounds, state: 'unloaded', content: null, distance: Infinity, colliders: null, roads: null, outline: null, treeline: null, forest: null, group: null, detailCuller: null, culler: createDistanceCuller() };
   });
   const withDetail = new Set();
   const nearResults = [];
@@ -79,9 +79,10 @@ export function createTileStream(scene, world, keys) {
     buildDistantBuildings(tile.outline, context, tile.content.buildings);
     yield;
     tile.treeline = new THREE.Group();
-    yield* buildDistantTrees(tile.treeline, context, tile.content.trees);
-    [tile.outline, tile.treeline].forEach(holdStill);
-    scene.add(tile.outline, tile.treeline);
+    tile.forest = new THREE.Group();
+    yield* buildDistantTrees(tile.treeline, tile.forest, context, tile.content.trees);
+    [tile.outline, tile.treeline, tile.forest].forEach(holdStill);
+    scene.add(tile.outline, tile.treeline, tile.forest);
     tile.state = 'outlined';
   }
 
@@ -110,13 +111,13 @@ export function createTileStream(scene, world, keys) {
       return;
     }
     if (tile.state === 'outlined') {
-      for (const group of [tile.roads, tile.outline, tile.treeline]) {
+      for (const group of [tile.roads, tile.outline, tile.treeline, tile.forest]) {
         if (!group) continue;
         scene.remove(group);
         release(group, world.animatables.signMats);
       }
       tile.culler = createDistanceCuller();
-      tile.roads = tile.outline = tile.treeline = null;
+      tile.roads = tile.outline = tile.treeline = tile.forest = null;
     } else if (tile.state !== 'downloaded') return;
     tile.content = null;
     tile.state = 'unloaded';
@@ -179,9 +180,10 @@ export function createTileStream(scene, world, keys) {
       if (!tile.roads) continue;
       tile.roads.visible = tile.visible;
       tile.roads.userData.edging.visible = tile.distance < EDGING_RANGE;
-      if (!tile.treeline) continue;
+      if (!tile.forest) continue;
       tile.outline.visible = tile.visible && tile.state !== 'detailed';
-      tile.treeline.visible = tile.visible;
+      tile.treeline.visible = tile.visible && tile.distance < DROP_RANGE;
+      tile.forest.visible = tile.visible && tile.distance >= DROP_RANGE;
       if (tile.group) tile.group.visible = tile.visible;
       if (!tile.visible) continue;
       tile.culler.update(x, z, showAll);
@@ -191,15 +193,16 @@ export function createTileStream(scene, world, keys) {
 
   // Water is rippled, so it reflects only the simple version of each square.
   const forReflection = (draw) => {
-    const before = tiles.map(({ roads, outline, treeline, group }) => [roads, outline, treeline, group].map((part) => part?.visible));
-    tiles.forEach(({ roads, outline, treeline, group, distance }) => {
+    const before = tiles.map(({ roads, outline, treeline, forest, group }) => [roads, outline, treeline, forest, group].map((part) => part?.visible));
+    tiles.forEach(({ roads, outline, treeline, forest, group, distance }) => {
       if (roads) roads.visible = false;
       if (outline) outline.visible = distance < REFLECT_RANGE;
       if (treeline) treeline.visible = distance < REFLECT_RANGE;
+      if (forest) forest.visible = false;
       if (group) group.visible = false;
     });
     draw();
-    tiles.forEach(({ roads, outline, treeline, group }, i) => [roads, outline, treeline, group].forEach((part, j) => {
+    tiles.forEach(({ roads, outline, treeline, forest, group }, i) => [roads, outline, treeline, forest, group].forEach((part, j) => {
       if (part) part.visible = before[i][j];
     }));
   };

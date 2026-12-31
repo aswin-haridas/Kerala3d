@@ -7,6 +7,10 @@ import { createTerrain } from './terrain.js';
 import { landHeight } from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
 
+// The mapped points sit on side streets. These two buildings stand clear of them.
+geo.aluvaLandmarks['aluva-ksrtc'].z += 23;
+geo.aluvaLandmarks['thrikkunnathu-seminary'].z -= 9;
+
 export { geo };
 export const BOUNDS = geo.bounds;
 
@@ -226,3 +230,11 @@ export const MEDIAN = splitMedian(HIGHWAY.centre, TURN_POINTS);
 export const isMedianOpening = (x, z, padding = 0) => MEDIAN.gaps.some((gap) => (
   closestOnLine(x, z, gap).distance < HIGHWAY.medianWidth / 2 + padding
 ));
+
+const boxed = (polygon) => {
+  const [xs, zs] = [0, 1].map((axis) => polygon.map((p) => p[axis]));
+  return { polygon, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+};
+const [WATER, SANDBANKS] = [geo.water, geo.sandbanks ?? []].map((polygons) => polygons.map(boxed));
+const insideAny = (areas, x, z) => areas.some(({ polygon, x0, x1, z0, z1 }) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && insidePolygon(x, z, polygon));
+export const inWater = (x, z) => insideAny(WATER, x, z) && !insideAny(SANDBANKS, x, z);

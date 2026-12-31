@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, inUTurn, isMedianOpening, landmark, METRO_LINE } from '../mapData.js';
+import { geo, heightAt, HIGHWAY, inUTurn, inWater, isMedianOpening, landmark, METRO_LINE } from '../mapData.js';
 import { createBatch, localFrame } from '../batch.js';
 import { branchPath } from '../branch.js';
 import { pierFeet } from '../piers.js';
@@ -7,7 +7,7 @@ import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } fr
 import { addMerged, addSpread, beam, drape, drapeArea, flatten, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../shapes.js';
 import { createSignTexture } from '../textures.js';
 import { createTexture } from './materials.js';
-import { roadClearance } from './roads.js';
+import { clearsRoads, roadClearance } from './roads.js';
 import { createMetroTrain, createRailTrain, placeTrain } from './trains.js';
 import { frontGateModel, securityCabinModel } from './yardProps.js';
 
@@ -26,14 +26,6 @@ const STATIONS = [
   { id: 'pulinchodu-metro', title: 'PULINCHODU', local: 'പുളിഞ്ചോട്' },
   { id: 'aluva-metro', title: 'ALUVA', local: 'ആലുവ' },
 ].filter(({ id }) => Boolean(landmark(id)));
-
-const WATER_BOXES = geo.water.map((polygon) => {
-  const [xs, zs] = [0, 1].map((axis) => polygon.map((p) => p[axis]));
-  return { polygon, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
-});
-const inWater = (x, z) => WATER_BOXES.some(({ polygon, x0, x1, z0, z1 }) => (
-  x >= x0 && x <= x1 && z >= z0 && z <= z1 && insidePolygon(x, z, polygon)
-));
 
 const curveThrough = (points) => {
   const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, heightAt(x, z) + y, z)), false, 'centripetal');
@@ -187,20 +179,30 @@ function buildStation(scene, { animatables, colliders, culler, materials }, stat
   for (let along = -length / 2 + 10; along < length / 2; along += 24) {
     [-HIGHWAY.halfWidth - 1.2, 0, HIGHWAY.halfWidth + 1.2].forEach((across) => {
       const tall = across === 0 ? GIRDER_BOTTOM : platform - 1;
-      put(solid, across, tall / 2, along, 1.5, tall, 1.5, 0xb9bab5);
       const [px, pz] = at(across, along);
+      if (!isOffRoads(px, pz)) return;
+      put(solid, across, tall / 2, along, 1.5, tall, 1.5, 0xb9bab5);
       colliders.add({ x: px, z: pz, hw: 0.8, hd: 0.8, r: yaw });
     });
     put(solid, 0, platform - 1.6, along, width, 1, 1.4, 0xb9bab5);
   }
   [-1, 1].forEach((side) => {
-    const across = side * (HIGHWAY.halfWidth + 9);
     const along = side * 8;
+    // Where the highway bends away from the platforms, the entrance moves out to stay beside it.
+    const nearest = HIGHWAY.halfWidth + 9;
+    const isClear = (reach) => {
+      const [bx, bz] = at(side * reach, along);
+      return clearsRoads({ x: bx, z: bz, yaw, width: 10, depth: 20 }, 0.6);
+    };
+    const reach = Array.from({ length: 25 }, (_, i) => nearest + i).find(isClear);
+    if (!reach) return;
+    const across = side * reach;
+    const link = reach - nearest;
     put(solid, across, 5.5, along, 10, 11, 20, 0xd9dcdc);
     put(glass, across + side * 5.03, 5.4, along, 0.1, 7, 14, 0x6f9bb4);
     put(glass, across - side * 5.03, 2.1, along, 0.1, 3.2, 8, 0x32485a);
     put(painted, across, 10.6, along, 10.3, 0.8, 20.3, 0x2a6f9e);
-    put(painted, side * (HIGHWAY.halfWidth + 3), concourseFloor + 1.8, along, 9, 3.4, 5, 0xc9ced2);
+    put(painted, side * (HIGHWAY.halfWidth + 3 + link / 2), concourseFloor + 1.8, along, 9 + link, 3.4, 5, 0xc9ced2);
     const [px, pz] = at(across, along);
     colliders.add({ x: px, z: pz, hw: 5, hd: 10, r: yaw });
     addStationSign(scene, animatables, station, at(across - side * 5.15, along), yaw - side * Math.PI / 2, 5.3, 8);
@@ -246,6 +248,7 @@ function buildRailway(scene, { culler, materials, colliders }) {
     const side = t === 0 ? -1 : 1;
     const px = x + rx * side * 3.1;
     const pz = z + rz * side * 3.1;
+    if (roadClearance(px, pz) < 0.6) return;
     masts.add(px, 3.9, pz, 0.22, 7.8, 0.22, yaw, 0x9aa1a5);
     masts.add(px - rx * side * 1.5, 6.9, pz - rz * side * 1.5, 3.2, 0.09, 0.09, yaw, 0x9aa1a5);
     colliders.add({ x: px, z: pz, hw: 0.2, hd: 0.2 });
@@ -429,7 +432,7 @@ function buildYard(scene, context) {
   buildYardEntrances(scene, context);
   buildFence(scene, context);
   buildMetroYardRoadFrontage(scene, context);
-  parkTrains(scene, tracks);
+  parkTrains(scene, context.culler, tracks);
   addYardLights(scene, culler, materials);
 }
 
@@ -720,7 +723,7 @@ function buildFence(scene, { culler, materials, colliders }) {
     // Along Metro Yard Rd (SE side), push wall 2.4m inward (NW, +across) into the yard so it borders the road cleanly
     const onMetroYardRd = mx > -315 && mx < 160 && mz > 180 && mz < 610;
     const [px, pz] = onMetroYardRd ? localFrame(mx, mz, segYaw)(2.4, 0) : [mx, mz];
-    if (!onMetroYardRd && roadClearance(px, pz) < 2) return;
+    if (roadClearance(px, pz) < (onMetroYardRd ? 0.4 : 2)) return;
     addSecurityWallSegment(batches, px, pz, segYaw, 3.65);
     colliders.add({ x: px, z: pz, hw: 0.18, hd: 1.82, r: segYaw });
   });
@@ -769,12 +772,13 @@ function buildMetroYardRoadFrontage(scene, { culler, materials }) {
   scene.add(diamond);
 }
 
-function parkTrains(scene, tracks) {
+function parkTrains(scene, culler, tracks) {
   tracks.filter((points) => points.length > 16 && hash(...points[0]) > 0.45).slice(0, 7).forEach((points) => {
     const curve = curveThrough(points.map(([x, z]) => [x, z, 0.2]));
     const train = createMetroTrain();
     scene.add(train);
     placeTrain(train, curve, curve.getLength(), curve.getLength() * 0.6);
+    train.children.forEach((car) => culler.add(car, car.position.x, car.position.z, 0, 1500));
   });
 }
 

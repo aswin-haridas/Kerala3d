@@ -27,6 +27,11 @@ test('the car levels out at 120 km/h and crawls in reverse', () => {
   assert.ok(reverse < -5 && reverse > -8, `${reverse}`);
 });
 
+test('grass and dirt slow the car without stopping it', () => {
+  const speed = run(createCar(), { throttle: 1, offRoad: true }, 30).speed * 3.6;
+  assert.ok(speed > 45 && speed < 65, `${speed}`);
+});
+
 test('a thin wall still stops the car at top speed', () => {
   const wall = [{ x: 0, z: 1200, hw: 10, hd: 0.15 }];
   const car = run(createCar(), { throttle: 1 }, 60, wall);

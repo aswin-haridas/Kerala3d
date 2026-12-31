@@ -7,6 +7,7 @@ const TRIES = 6; // new places looked at each frame
 const HOUSE = 2.2; // half a wall length that makes a place built up
 const YARD = 11; // how far back from the road a house may stand
 const DODGE = 6;
+const ELBOW_ROOM = 5; // metres kept clear around a newcomer, or short lanes fill up with crowds
 
 const ease = (value, target, share) => value + (target - value) * share;
 const turnTowards = (yaw, target, share) => yaw + Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw)) * share;
@@ -43,6 +44,7 @@ export function createWalkers(paths, { colliders, groundAt, isTrekking, random =
     placeAt(walker, at, 1);
     const distance = Math.hypot(walker.x - x, walker.z - z);
     if (distance > crowd.reach || (!arriving && distance < crowd.reach * 0.6)) return; // nobody pops up close by
+    if (people.some((other) => Math.hypot(other.x - walker.x, other.z - walker.z) < ELBOW_ROOM)) return;
     if (colliders.blocks(walker.x, walker.z, 0.3) || (!trekking && !builtUp(walker, at))) return;
     made++;
     people.push(walker);

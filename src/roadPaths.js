@@ -1,3 +1,5 @@
+import { closestOnSegment } from './polyline.js';
+
 const JOIN = 1; // metres between two road ends that count as meeting
 
 /** Join a cell's loose road pieces [x, z, u, v, width] back into lines that can be followed. */
@@ -35,6 +37,16 @@ export function createRoadPaths(fixedPaths, random = Math.random) {
   const near = (x, z, reach) => areas.filter((area) => x > area.x0 - reach && x < area.x1 + reach && z > area.z0 - reach && z < area.z1 + reach);
 
   return {
+    /** Metres from a point to the nearest road's edge, negative on the road. */
+    clearance(x, z) {
+      let least = Infinity;
+      for (const { paths } of near(x, z, 10)) {
+        for (const { points, half } of paths) {
+          for (let i = 1; i < points.length; i++) least = Math.min(least, closestOnSegment(x, z, points[i - 1], points[i]).distance - half);
+        }
+      }
+      return least;
+    },
     setRoads(cells) {
       around = null;
       areas = [fixed, ...cells.map((pieces) => {

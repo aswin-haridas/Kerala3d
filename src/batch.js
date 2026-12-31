@@ -15,6 +15,20 @@ export function holdStill(object) {
   object.updateMatrixWorld = () => {};
 }
 
+const SMALL_REACH = 15;
+const SMALL_VISIBLE = 900;
+/** Freezes finished scenery and hides the small pieces nobody could make out from far away. */
+export function settle(objects, culler) {
+  const sphere = new THREE.Sphere();
+  const box = new THREE.Box3();
+  for (const object of objects) {
+    holdStill(object);
+    if (object.userData.culled || object.isLight || object.isInstancedMesh) continue;
+    box.setFromObject(object).getBoundingSphere(sphere);
+    if (!box.isEmpty() && sphere.radius < SMALL_REACH) culler.add(object, sphere.center.x, sphere.center.z, 0, SMALL_VISIBLE);
+  }
+}
+
 export function createDistanceCuller() {
   const items = [];
   let lastX = Infinity;
@@ -23,6 +37,7 @@ export function createDistanceCuller() {
   let lastReach = null;
   return {
     add(mesh, x, z, near, far) {
+      mesh.userData.culled = true;
       items.push({ mesh, x, z, near, far });
       lastX = Infinity;
     },
@@ -53,17 +68,17 @@ export function createDistanceCuller() {
   };
 }
 
-export function createBatch(geometry, material, { castShadow = false, far = 1200 } = {}) {
+export function createBatch(geometry, material, { castShadow = false, far = 1200, chunk = CHUNK } = {}) {
   const chunks = new Map();
   return {
     add(x, aboveGround, z, ...rest) {
       this.place(x, heightAt(x, z) + aboveGround, z, ...rest);
     },
     place(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
-      const cx = Math.floor(x / CHUNK);
-      const cz = Math.floor(z / CHUNK);
+      const cx = Math.floor(x / chunk);
+      const cz = Math.floor(z / chunk);
       const key = `${cx},${cz}`;
-      if (!chunks.has(key)) chunks.set(key, { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK, items: [] });
+      if (!chunks.has(key)) chunks.set(key, { x: (cx + 0.5) * chunk, z: (cz + 0.5) * chunk, items: [] });
       dummy.position.set(x, y, z);
       dummy.rotation.set(tilt, yaw, 0, 'YXZ');
       dummy.scale.set(w, h, d);

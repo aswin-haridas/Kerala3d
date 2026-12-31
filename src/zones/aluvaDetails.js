@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createBatch, localFrame } from '../batch.js';
 import { geo, heightAt } from '../mapData.js';
 import { createSignTexture } from '../textures.js';
-import { roadClearance } from './roads.js';
+import { clearsRoads, roadClearance } from './roads.js';
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const unitCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
@@ -231,6 +231,7 @@ function buildPeriyarBoats(scene, { culler }) {
   const boats = configs.map((cfg) => {
     const { group, oarPivot } = createVallamBoat(woodMat, darkWoodMat, clothMat, oarMat, lanternMat);
     group.scale.setScalar(cfg.scale);
+    group.userData.moves = true;
     scene.add(group);
     culler.add(group, 1180, -3880, 0, 1800);
     return { ...cfg, group, oarPivot };
@@ -266,6 +267,7 @@ function buildPeriyarBoats(scene, { culler }) {
 }
 
 function addKsrtcBus(scene, animatables, culler, colliders, batches, x, z, yaw, routeSub) {
+  if (!clearsRoads({ x, z, yaw, width: 2.6, depth: 10 }, 0.2)) return;
   const base = heightAt(x, z);
   const at = localFrame(x, z, yaw);
   const put = (key, ax, ay, az, w, h, d, color) => {
@@ -314,9 +316,7 @@ function addKsrtcBus(scene, animatables, culler, colliders, batches, x, z, yaw, 
     height: 0.44,
   });
 
-  if (roadClearance(x, z) > 1.2) {
-    colliders.add({ x, z, hw: 1.3, hd: 5.0, r: yaw });
-  }
+  colliders.add({ x, z, hw: 1.3, hd: 5.0, r: yaw });
 }
 
 function addParkedAuto(batches, x, z, yaw) {

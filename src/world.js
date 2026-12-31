@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createDistanceCuller } from './batch.js';
+import { createDistanceCuller, settle } from './batch.js';
 import { createColliders, overlapsBox } from './grid.js';
 import { geo, HIGHWAY, HOME_ROAD } from './mapData.js';
 import { createTileStream } from './streaming.js';
@@ -71,6 +71,7 @@ export function buildAmbattukavuWorld(scene) {
   const fixed = createColliders();
   const context = { animatables, colliders: fixed, culler: createDistanceCuller(), materials, species: createSpecies(uTime) };
 
+  const before = new Set(scene.children);
   buildGround(scene, context);
   buildRoads(scene, context);
   buildPylons(scene, context);
@@ -79,6 +80,8 @@ export function buildAmbattukavuWorld(scene) {
   const curves = buildMetro(scene, context);
   buildAluva(scene, context);
   const aluvaDetails = buildAluvaDetails(scene, context);
+  const moving = new Set([animatables.grass.mesh, ...[...animatables.metroTrains, ...animatables.railTrains].map(({ train }) => train)]);
+  settle(scene.children.filter((child) => !before.has(child) && !moving.has(child) && !child.userData.moves), context.culler);
   buildTraffic(scene, animatables.traffic, {
     ...HIGHWAY,
     highway: groundCurve(HIGHWAY.centre),
@@ -112,5 +115,5 @@ export function buildAmbattukavuWorld(scene) {
   };
   const colliders = { near, blocks: (x, z, radius) => near(x, z).some((box) => overlapsBox(x, z, radius, box)) };
   const life = createLife(scene, paths, { colliders, fixed });
-  return { ...context, ...curves, ...aluvaDetails, colliders, stream, life };
+  return { ...context, ...curves, ...aluvaDetails, colliders, stream, life, paths };
 }
