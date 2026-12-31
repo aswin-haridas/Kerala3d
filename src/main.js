@@ -46,6 +46,7 @@ import { driveTrain } from './drive/trains.js';
 import { calmOf, createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
+import { createTyreMarks, markStrength } from './drive/tyreMarks.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels, tyreRadius } from './drive/wheels.js';
 import { dressTyres, letteredTyreMaterial } from './drive/tyres.js';
 import { createMountainDrive } from './offroad/drive.js';
@@ -651,6 +652,36 @@ carContactShadow.position.y = 0.022;
 carContactShadow.visible = false;
 playerAuto.add(carContactShadow);
 const backfire = createBackfire(playerAuto);
+const tyreMarks = createTyreMarks(scene);
+const tyreMarkPos = new THREE.Vector3();
+const tyreMarkContacts = [];
+
+function leaveTyreMarks(offroad) {
+  if (!activeWheels.length || sinking) return tyreMarks.breakAll();
+  playerAuto.updateMatrixWorld(true);
+  const width = ridingBike ? 0.12 : 0.22;
+  tyreMarkContacts.length = 0;
+  for (let i = 0; i < activeWheels.length; i++) {
+    const pivot = activeWheels[i];
+    const wheel = offroad ? mountainDrive.wheelState(pivot) : null;
+    if (offroad && !wheel) continue;
+    pivot.getWorldPosition(tyreMarkPos);
+    const radius = pivot.userData.radius ?? 0.32;
+    const strength = markStrength({
+      speed: car.speed,
+      slip: car.slip,
+      accel: car.accel,
+      braking: car.braking,
+      handbrake: carInput.handbrake,
+      rear: pivot.position.z < 0,
+      offRoad: carInput.offRoad,
+      wheel,
+    });
+    const dirt = offroad ? wheel.ground.mud > 0.15 || wheel.sink > 0.008 : carInput.offRoad;
+    tyreMarkContacts.push({ id: i, x: tyreMarkPos.x, y: tyreMarkPos.y - radius, z: tyreMarkPos.z, width, strength, dirt });
+  }
+  tyreMarks.step(tyreMarkContacts);
+}
 
 function showCarProgress({ lengthComputable, loaded, total }) {
   if (lengthComputable) loadedShares.car = (loaded / total) * 0.9;
@@ -828,6 +859,7 @@ function showActiveVehicle(spec) {
   activeAltSteering = entry?.steering ?? null;
   wheelRig.clear();
   activeWheels.forEach((wheel) => wheelRig.add(wheel));
+  tyreMarks.breakAll();
   if (vehicleBtn) vehicleBtn.textContent = spec.label;
 }
 
@@ -1525,6 +1557,7 @@ function jumpToLocation(id) {
 function arriveAt(target) {
   if (state.mapView) toggleMapView(false);
   mountainDrive.leave();
+  tyreMarks.breakAll();
   putCar(target.x, target.z, target.heading);
   if (inMountains(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'thar'));
   state.x = car.x;
@@ -2373,6 +2406,7 @@ function stepDrive(dt) {
     if (flipBtn.hidden === mountainDrive.tipped()) flipBtn.hidden = !flipBtn.hidden;
     if (offroad) poseInMountains();
     else poseCar(carInput.handbrake, dt);
+    leaveTyreMarks(offroad);
     placeCarCamera(dt);
   }
   runEngine(throttle, dt);

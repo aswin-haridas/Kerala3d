@@ -101,5 +101,5 @@ export function createMountainDrive(terrain) {
   }
   const tipped = () => active && roof.set(0, 1, 0).applyQuaternion(vehicle.quaternion).y < TIPPED;
 
-  return { step, pose, leave, surface, flip, tipped, vehicle, isActive: () => active };
+  return { step, pose, leave, surface, flip, tipped, vehicle, wheelState: (pivot) => wheelAt(pivot.position), isActive: () => active };
 }
