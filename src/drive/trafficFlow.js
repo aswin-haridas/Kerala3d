@@ -1,18 +1,28 @@
-const ACCELERATION = 2.2;
-const COMFORTABLE_BRAKING = 3;
-const HARDEST_BRAKING = 8;
+import { ACCELERATION, HARDEST_BRAKING, chooseAcceleration } from './driverModel.js';
+import trained from './driverWeights.js';
+
+const SURE_BRAKING = 6;
 const STANDING_GAP = 2.5;
 const TOUCHING = 0.2;
+const CALM = { bike: 0, auto: 0.25, car: 0.5, truck: 0.9, bus: 1 };
 
-/** The speed after `dt` for a driver who sees `gap` metres to something moving at `leaderSpeed`. */
-export function followSpeed(speed, cruise, gap, leaderSpeed, dt) {
+export const calmOf = ({ kind }) => CALM[kind] ?? 0.5;
+
+/** The fastest anyone may go and still stop behind the leader, whatever the model says. */
+export function safeSpeed(gap, leaderSpeed) {
   const leader = Math.max(0, leaderSpeed);
   if (gap < TOUCHING) return 0;
-  const safe = gap < STANDING_GAP
+  return gap < STANDING_GAP
     ? leader * (gap / STANDING_GAP)
-    : Math.sqrt(leader * leader + 2 * COMFORTABLE_BRAKING * (gap - STANDING_GAP));
-  const target = Math.min(cruise, safe);
-  return target > speed ? Math.min(target, speed + ACCELERATION * dt) : Math.max(target, speed - HARDEST_BRAKING * dt);
+    : Math.sqrt(leader * leader + 2 * SURE_BRAKING * (gap - STANDING_GAP));
+}
+
+/** The speed after `dt` for a driver who sees `gap` metres to something moving at `leaderSpeed`. */
+export function followSpeed(speed, cruise, gap, leaderSpeed, dt, calm = 0.5, weights = trained) {
+  if (gap < TOUCHING) return 0;
+  const wanted = speed + chooseAcceleration(weights, speed, cruise, gap, Math.max(0, leaderSpeed), calm) * dt;
+  const target = Math.min(wanted, Math.max(speed, cruise), safeSpeed(gap, leaderSpeed));
+  return Math.max(0, target, speed - HARDEST_BRAKING * dt);
 }
 
 const wrap = (value, period) => ((value % period) + period) % period;

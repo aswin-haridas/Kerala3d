@@ -39,6 +39,10 @@ A gamepad works too: the left stick steers, the triggers accelerate and brake, A
 
 Press **T** to pick up a passenger. Follow the blue dots to the destination. The fare grows with the distance, and arriving in time earns a tip. Fast travel or choosing another waypoint ends the trip without pay. Your earnings are saved in the browser and shown beside the Taxi trip button.
 
+## Traffic drivers
+
+A 116-weight neural network chooses the speed of all traffic, trekkers' jeeps and trains. It runs in the browser on every frame; `POST /api/decide` runs the same model on Cloudflare. `node scripts/train-drivers.mjs` retrains it in about 30 seconds. A fixed braking limit in `src/drive/trafficFlow.js` overrules it before a collision.
+
 ## Weather and time
 
 One minute of driving advances the clock by one hour. Each game day brings the next season, cycling through summer, southwest monsoon, northeast monsoon and winter. Open **Environment** to cycle seasons manually. The new forecast blends in over the remaining game hour. The **Monsoon** shortcut starts a storm immediately at 10 AM in the southwest monsoon.
