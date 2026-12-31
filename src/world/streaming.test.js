@@ -29,3 +29,27 @@ test('preload follows driving direction, cancels distant downloads and follows t
   await Promise.resolve();
   assert.equal(stream.summary().unloaded, 1);
 });
+
+test('scenery is reported missing from a failed download until one succeeds', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let online = false;
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!online) throw new TypeError('Failed to fetch');
+    return { ok: true, json: async () => ({ buildings: [], trees: [] }) };
+  });
+  const stream = createTileStream(new Scene(), {}, ['0_0']);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  stream.update(130, 130, false, 0);
+  assert.equal(stream.isMissing(320), false);
+  await settle();
+  assert.equal(stream.isMissing(320), true);
+  assert.equal(stream.isMissing(0), false);
+  online = true;
+  now = 6000;
+  stream.update(130, 130, false, 0);
+  assert.equal(stream.isMissing(320), true);
+  await settle();
+  assert.equal(stream.isMissing(320), false);
+});

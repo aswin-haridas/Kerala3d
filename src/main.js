@@ -2357,6 +2357,15 @@ function stepDrive(dt) {
   runEngine(throttle, dt);
 }
 
+const MISSING_NOTICE_SECONDS = 6;
+let sinceMissingNotice = Infinity;
+function noticeMissingScenery(dt) {
+  sinceMissingNotice += dt;
+  if (sinceMissingNotice < MISSING_NOTICE_SECONDS || !stream.isMissing(ARRIVAL_RANGE)) return;
+  sinceMissingNotice = 0;
+  showToast('Trees and buildings are not loading. Check your connection. Trying again…');
+}
+
 function presentWorld(dt, t) {
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
   if (!state.mapView) {
@@ -2431,6 +2440,7 @@ function presentWorld(dt, t) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     if (!loading.show(Object.values(loadedShares))) return;
   }
+  noticeMissingScenery(dt);
 
   if (false) beacons.forEach((b) => {
     if (!collected.has(b.lm.id)) {

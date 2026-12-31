@@ -81,7 +81,7 @@ const fields = {
   },
 };
 
-const GREENEST = { grass: [1.14, 1.44], flowers: [1.16, 1.46] };
+const GREENEST = { grass: [0.80, 1.10], flowers: [1.16, 1.46] };
 
 export function fieldMaterial(material, kind, { uniforms, land, cover, tile, maskSpan, camp, wildSizes }) {
   const [centre, centreInTile, maskCentre, now] = [uniforms.uCentre, uniforms.uCentreInTile, uniforms.uMaskCentre, uniforms.uTime].map(live);

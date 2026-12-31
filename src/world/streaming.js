@@ -54,6 +54,7 @@ export function createTileStream(scene, world, keys) {
       if (!response.ok) throw new Error(`Map square ${tile.key}: ${response.status}`);
       tile.content = await response.json();
       tile.state = 'downloaded';
+      tile.retryAt = null;
     } catch (error) {
       if (error.name === 'AbortError') tile.state = 'unloaded';
       else {
@@ -230,11 +231,12 @@ export function createTileStream(scene, world, keys) {
     return out;
   };
   const isReady = (range) => tiles.every((tile) => tile.distance > range || tile.state === 'detailed' || tile.state === 'failed');
+  const isMissing = (range) => tiles.some(({ distance, retryAt }) => distance < range && !!retryAt);
   const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > DETAIL_RANGE);
   const loadedShare = (range) => {
     const inRange = tiles.filter(({ distance }) => distance < range);
     return inRange.length === 0 ? 1 : inRange.filter(isLoaded).length / inRange.length;
   };
   const summary = () => tiles.reduce((counts, { state }) => ({ ...counts, [state]: (counts[state] ?? 0) + 1 }), {});
-  return { update, forReflection, near, treesNear, isReady, loadedShare, summary };
+  return { update, forReflection, near, treesNear, isReady, isMissing, loadedShare, summary };
 }
