@@ -26,3 +26,13 @@ test('a batch can be one mesh for a whole square', () => {
   batch.build(scene, createDistanceCuller());
   assert.deepEqual(scene.children.map(({ count }) => count), [2]);
 });
+
+test('a batch stands its pieces on the ground it is given', () => {
+  const scene = new THREE.Group();
+  const batch = createBatch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), { heightAt: (x, z) => x + z });
+  batch.add(3, 0.5, 4, 1, 1, 1);
+  batch.build(scene, createDistanceCuller());
+  const placed = new THREE.Matrix4();
+  scene.children[0].getMatrixAt(0, placed);
+  assert.equal(new THREE.Vector3().setFromMatrixPosition(placed).y, 7.5);
+});

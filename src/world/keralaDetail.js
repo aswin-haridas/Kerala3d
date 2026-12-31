@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './mapData.js';
-import { closestOnSegment } from '../geometry/polyline.js';
+import { closestOnSegment, insidePolygon } from '../geometry/polyline.js';
 import { nodes } from '../render/nodes.js';
 
 const FLOOR = 3.2;
@@ -108,10 +108,11 @@ export function placeTrees(roads, corners, colliders, density) {
   return trees;
 }
 
+const ROAD_BUCKET = 40;
 /** Looks up the roads that pass within about 12 m of a point. */
 export function roadsNear(roads) {
   const grid = new Map();
-  const cell = (value) => Math.floor(value / 40);
+  const cell = (value) => Math.floor(value / ROAD_BUCKET);
   for (const road of roads) {
     const [x, z, u, v] = road;
     for (let i = cell(Math.min(x, u) - 12); i <= cell(Math.max(x, u) + 12); i++) {
@@ -126,17 +127,75 @@ export function roadsNear(roads) {
 }
 
 const PAVEMENT = 0.5;
-/** Moves a building corner that stands on a road straight back to the roadside. */
-export function offRoad(x, z, near) {
-  for (const [ax, az, bx, bz, width] of near(x, z)) {
-    const { x: onX, z: onZ, distance } = closestOnSegment(x, z, [ax, az], [bx, bz]);
-    const reach = width / 2 + PAVEMENT;
-    if (distance >= reach || distance < 0.01) continue;
-    x = onX + ((x - onX) * reach) / distance;
-    z = onZ + ((z - onZ) * reach) / distance;
-  }
-  return [x, z];
+const wallsOf = (rings) => rings.flatMap((ring) => ring.map((corner, i) => [corner, ring[(i + 1) % ring.length]]));
+
+const turn = ([ax, az], [bx, bz], [x, z]) => (bx - ax) * (z - az) - (bz - az) * (x - ax);
+const crosses = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+
+function wallToRoad([a, b], [x, z, u, v]) {
+  const [start, end] = [[x, z], [u, v]];
+  if (crosses(a, b, start, end)) return 0;
+  return Math.min(
+    closestOnSegment(...a, start, end).distance, closestOnSegment(...b, start, end).distance,
+    closestOnSegment(...start, a, b).distance, closestOnSegment(...end, a, b).distance,
+  );
 }
+
+/** Every road that could touch a building, given the lookup from roadsNear. */
+export function roadsAround([ring], near) {
+  const [[x0, x1], [z0, z1]] = [0, 1].map((axis) => ring.map((corner) => corner[axis])).map((values) => [Math.min(...values), Math.max(...values)]);
+  const found = new Set();
+  for (let x = x0; x < x1 + ROAD_BUCKET; x += ROAD_BUCKET) {
+    for (let z = z0; z < z1 + ROAD_BUCKET; z += ROAD_BUCKET) near(Math.min(x, x1), Math.min(z, z1)).forEach((road) => found.add(road));
+  }
+  return [...found].filter(([x, z, u, v, width]) => {
+    const reach = width / 2 + PAVEMENT;
+    return Math.max(x, u) + reach > x0 && Math.min(x, u) - reach < x1 && Math.max(z, v) + reach > z0 && Math.min(z, v) - reach < z1;
+  });
+}
+
+const TOUCHING = 1e-6;
+/** Whether a building reaches within `pavement` of a road's tarmac. A road through a courtyard is fine. */
+export const isOnRoad = (rings, road, pavement = 0) => (
+  rings.filter((ring) => insidePolygon(road[0], road[1], ring)).length % 2 === 1
+  || wallsOf(rings).some((wall) => wallToRoad(wall, road) < road[4] / 2 + pavement - TOUCHING)
+);
+
+const ringArea = (ring) => Math.abs(ring.reduce((sum, [x, z], i) => {
+  const [u, v] = ring[(i + 1) % ring.length];
+  return sum + (x - ring[0][0]) * (v - ring[0][1]) - (u - ring[0][0]) * (z - ring[0][1]);
+}, 0)) / 2;
+export const footprintArea = (rings) => rings.reduce((sum, ring, i) => sum + (i ? -1 : 1) * ringArea(ring), 0);
+
+/** The part of a ring that lies at least `edge` along the direction (nx, nz). */
+function cutRing(ring, nx, nz, edge) {
+  const past = ([x, z]) => x * nx + z * nz - edge;
+  return ring.flatMap((corner, i) => {
+    const next = ring[(i + 1) % ring.length];
+    const [here, there] = [past(corner), past(next)];
+    const kept = here >= 0 ? [corner] : [];
+    if (here * there < 0) kept.push(corner.map((value, axis) => value + ((next[axis] - value) * here) / (here - there)));
+    return kept;
+  });
+}
+
+function cutBack(rings, [x, z, u, v, width]) {
+  const length = Math.hypot(u - x, v - z);
+  const [dx, dz] = [(u - x) / length, (v - z) / length];
+  return [[dz, -dx], [-dz, dx], [dx, dz], [-dx, -dz]].map(([nx, nz]) => {
+    const edge = Math.max(x * nx + z * nz, u * nx + v * nz) + width / 2 + PAVEMENT;
+    const [outer, ...holes] = rings.map((ring) => cutRing(ring, nx, nz, edge));
+    return outer.length < 3 ? [] : [outer, ...holes.filter((ring) => ring.length > 2)];
+  }).reduce((best, cut) => (footprintArea(cut) > footprintArea(best) ? cut : best));
+}
+
+/** A building's rings in metres: the outer wall, then any courtyards. */
+export const ringsOf = (record) => record.slice(1)
+  .map((flat) => Array.from({ length: flat.length / 2 }, (_, i) => [flat[i * 2] / 10, flat[i * 2 + 1] / 10]));
+
+/** Cuts a building back to the roadside wherever a road runs into it. Leaves nothing when the road covers it all. */
+export const clearOutline = (outline, near) => roadsAround(outline, near)
+  .reduce((rings, road) => (rings.length && isOnRoad(rings, road, PAVEMENT) ? cutBack(rings, road) : rings), outline);
 
 const MARK_STEP = 1.5;
 /** Splits a painted line into the runs that no other road crosses, as [from, to] in metres along it. */

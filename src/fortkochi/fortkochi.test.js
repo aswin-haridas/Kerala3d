@@ -25,6 +25,9 @@ import {
   localBoxToCollider,
   inscribedOctagonColliders,
 } from './layout.js';
+import * as THREE from 'three';
+import { collidersAlong, drawnRoads, standingOnRoads } from '../attractions/roadCheck.js';
+import { createFortKochi } from './index.js';
 import { overlapsBox } from '../geometry/grid.js';
 
 const boxesOverlap = (a, b) => (
@@ -124,4 +127,16 @@ test('localBoxToCollider & inscribedOctagonColliders match overlapsBox', () => {
       assert.equal(overlapsBox(p.x, p.z, 0, c), false, `octagon exceeded radius at ${deg}`);
     }
   }
+});
+
+test('no building or collider stands on a drawn road', () => {
+  const scene = new THREE.Scene();
+  const fortKochi = createFortKochi(scene);
+  fortKochi.update(FORTKOCHI_ORIGIN.x, FORTKOCHI_ORIGIN.z);
+  scene.getObjectByName('fortkochi-life').removeFromParent(); // people may cross the road
+  const { x, z } = FORTKOCHI_ORIGIN;
+  const roads = drawnRoads({ x0: x - 810, x1: x + 2290, z0: z - 810, z1: z + 1490 });
+  assert.ok(roads.length > 3000);
+  assert.deepEqual(standingOnRoads(scene, collidersAlong(roads, fortKochi.near), roads), []);
+  for (const [name, [sx, sz]] of Object.entries(FORTKOCHI_STARTS)) assert.ok(!fortKochi.near(sx, sz).some((box) => overlapsBox(sx, sz, 2, box)), name);
 });

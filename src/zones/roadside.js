@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
 import { geo, heightAt, HOME, HOME_ROAD } from '../world/mapData.js';
 import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
-import { beam, createRandom, drape, drapeArea, flatten, polygonGeometry, sweep } from '../geometry/shapes.js';
+import { beam, createRandom, flatten, polygonGeometry, sweep } from '../geometry/shapes.js';
+import { createBatch, drape, drapeArea } from '../world/onGround.js';
 import { createSignTexture } from '../render/textures.js';
 import { box, paint, place } from './junction.js';
 import { machansModel } from './machans.js';

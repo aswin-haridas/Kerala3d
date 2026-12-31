@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { UNREFLECTED_LAYER } from '../render/batch.js';
-import { heightAt } from '../world/mapData.js';
 import { frames } from './polyline.js';
 
 export function createRandom(seed) {
@@ -70,9 +69,9 @@ export function polygonGeometry(polygon, height, planar) {
 
 const DRAPE_STEP = 5;
 const HALVINGS = 16;
-export const drapeArea = (geometry) => drape(new TessellateModifier(DRAPE_STEP, HALVINGS).modify(geometry));
+export const drapeArea = (geometry, heightAt) => drape(new TessellateModifier(DRAPE_STEP, HALVINGS).modify(geometry), heightAt);
 
-export function drape(geometry) {
+export function drape(geometry, heightAt) {
   const { position } = geometry.attributes;
   for (let i = 0; i < position.count; i++) position.setY(i, position.getY(i) + heightAt(position.getX(i), position.getZ(i)));
   geometry.computeVertexNormals();
@@ -89,7 +88,7 @@ export function addMerged(scene, geometries, material, { castShadow = false, rec
 }
 
 const SPREAD_CELL = 400;
-export function addSpread(scene, geometries, material, options) {
+export function addSpread(scene, geometries, material, { heightAt, ...options }) {
   const cells = new Map();
   geometries.forEach((geometry) => {
     const { position } = geometry.attributes;
@@ -97,7 +96,7 @@ export function addSpread(scene, geometries, material, options) {
     cells.set(key, [...(cells.get(key) ?? []), geometry]);
   });
   cells.forEach((group) => {
-    const mesh = addMerged(scene, group.map(drape), material, options);
+    const mesh = addMerged(scene, group.map((geometry) => drape(geometry, heightAt)), material, options);
     if (!mesh.castShadow) mesh.layers.set(UNREFLECTED_LAYER);
   });
 }

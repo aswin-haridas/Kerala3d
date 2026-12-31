@@ -37,6 +37,9 @@ import {
   localBoxToCollider,
   buildAirportBuildingColliders,
 } from './layout.js';
+import * as THREE from 'three';
+import { collidersAlong, drawnRoads, standingOnRoads } from '../attractions/roadCheck.js';
+import { createAirport } from './index.js';
 import { overlapsBox } from '../geometry/grid.js';
 
 const boxesOverlap = (a, b, pad = 0) => (
@@ -206,4 +209,15 @@ test('Major buildings, runway, taxiways, solar arrays, and parking lots do not o
   assert.ok(CARGO.width >= 300);
   assert.ok(HANGAR.width >= 150);
   assert.ok(FIRE_STATION.width >= 60);
+});
+
+test('no building or collider stands on a drawn road', () => {
+  const scene = new THREE.Scene();
+  const airport = createAirport(scene);
+  const { x, z } = AIRPORT_ORIGIN;
+  airport.update(x, z);
+  const roads = drawnRoads({ x0: x - 2400, x1: x + 3720, z0: z - 1620, z1: z + 940 });
+  assert.ok(roads.length > 3000);
+  assert.deepEqual(standingOnRoads(scene, collidersAlong(roads, airport.near), roads), []);
+  for (const [name, [sx, sz]] of Object.entries(AIRPORT_STARTS)) assert.ok(!airport.near(sx, sz).some((box) => overlapsBox(sx, sz, 2, box)), name);
 });

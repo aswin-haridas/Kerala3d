@@ -27,7 +27,10 @@ import {
   toLocal,
   toWorld as defaultToWorld,
 } from './layout.js';
+import { createRoadClearance, roadPieces } from '../attractions/roadClearance.js';
 import { makeSignTexture } from './materials.js';
+
+export const roads = createRoadClearance(roadPieces(osmData.highways));
 
 // Fort Kochi colonial & Mattancherry heritage palette (vertex colors tint plaster texture)
 const HERITAGE_WALL_PALETTE = [
@@ -264,6 +267,11 @@ function computeObbFromRing(ring) {
   };
 }
 
+function obbCorners({ cx, cz, hw, hd, yaw }) {
+  const [ca, sa] = [Math.cos(yaw), Math.sin(yaw)];
+  return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [cx + u * ca + v * sa, cz - u * sa + v * ca]);
+}
+
 function obbHitsPoint(obb, px, pz, pad = 0) {
   const dx = px - obb.cx;
   const dz = pz - obb.cz;
@@ -297,47 +305,6 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
   const startLocals = Object.values(FORTKOCHI_STARTS).map(([wx, wz]) => toLocal(wx, wz));
   let colliderCount = 0;
 
-  // Lightweight spatial hash of real drivable OSM highway sample points so L-shaped
-  // building OBB corners never falsely block narrow Fort Kochi / Mattancherry lanes.
-  const roadGrid = new Map();
-  const RCELL = 16;
-  const rKey = (cx, cz) => cx * 65536 + cz;
-  for (const hw of (osmData.highways || [])) {
-    if (!['primary', 'secondary', 'tertiary', 'residential', 'unclassified'].includes(hw.kind)) continue;
-    for (let i = 0; i < hw.pts.length - 1; i++) {
-      const [x0, z0] = hw.pts[i];
-      const [x1, z1] = hw.pts[i + 1];
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const steps = Math.max(1, Math.ceil(len / 4));
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps;
-        const px = x0 + (x1 - x0) * t;
-        const pz = z0 + (z1 - z0) * t;
-        const k = rKey(Math.floor(px / RCELL), Math.floor(pz / RCELL));
-        let arr = roadGrid.get(k);
-        if (!arr) { arr = []; roadGrid.set(k, arr); }
-        arr.push([px, pz]);
-      }
-    }
-  }
-  const obbTouchesRoad = (obb, pad = 1.2) => {
-    const reach = Math.hypot(obb.hw, obb.hd) + pad;
-    const x0 = Math.floor((obb.cx - reach) / RCELL);
-    const x1 = Math.floor((obb.cx + reach) / RCELL);
-    const z0 = Math.floor((obb.cz - reach) / RCELL);
-    const z1 = Math.floor((obb.cz + reach) / RCELL);
-    for (let cx = x0; cx <= x1; cx++) {
-      for (let cz = z0; cz <= z1; cz++) {
-        const arr = roadGrid.get(rKey(cx, cz));
-        if (!arr) continue;
-        for (let i = 0; i < arr.length; i++) {
-          if (obbHitsPoint(obb, arr[i][0], arr[i][1], pad)) return true;
-        }
-      }
-    }
-    return false;
-  };
-
   const registerObb = (obb) => {
     if (!addCollider) return;
     if (startLocals.some((s) => obbHitsPoint(obb, s.lx, s.lz, 2.2))) return;
@@ -359,7 +326,7 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
     if (!addCollider || ring.length < 3) return;
     const obb = computeObbFromRing(ring);
     if (obb.hw <= 0.6 || obb.hd <= 0.6) return;
-    if (!obbTouchesRoad(obb, 1.35)) {
+    if (!roads.blocked(obbCorners(obb))) {
       registerObb(obb);
       return;
     }
@@ -369,14 +336,13 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
       const [x1, z1] = ring[(e + 1) % ring.length];
       const len = Math.hypot(x1 - x0, z1 - z0);
       if (len < 0.8) continue;
-      const edgeObb = {
+      registerObb({
         cx: (x0 + x1) / 2,
         cz: (z0 + z1) / 2,
         hw: len / 2,
-        hd: 0.32,
+        hd: 0.1,
         yaw: -Math.atan2(z1 - z0, x1 - x0),
-      };
-      if (!obbTouchesRoad(edgeObb, 0.85)) registerObb(edgeObb);
+      });
     }
   };
 
@@ -396,8 +362,10 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
   const buildings = osmData.buildings || [];
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    const ring = normalizeRing(b.ring, true);
-    if (!ring) continue;
+    const mapped = normalizeRing(b.ring, true);
+    const outline = mapped && roads.trim(mapped, b.holes);
+    if (!outline) continue;
+    const [ring, ...holes] = outline;
     const h = Math.max(3.2, Math.min(34, Number(b.h) || 5.4));
     const baseY = 0.04;
     const topY = baseY + h;
@@ -434,7 +402,7 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
     }
 
     // Roof cap: hipped Mangalore clay roof for simple small heritage footprints, exact triangulated cap otherwise
-    const hasHoles = Array.isArray(b.holes) && b.holes.length > 0;
+    const hasHoles = holes.length > 0;
     const areaAbs = Math.abs(signedAreaXZ(ring));
     if (!hasHoles && !hero && ring.length <= 6 && h <= 11.0 && areaAbs < 950) {
       const rise = Math.min(3.4, 1.3 + Math.sqrt(areaAbs) * 0.11);
@@ -461,7 +429,7 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
     } else {
       const contour = ring.map(([x, z]) => new THREE.Vector2(x, -z));
       const holePaths = hasHoles
-        ? b.holes.map((hr) => normalizeRing(hr, false)).filter(Boolean).map((hr) => hr.map(([x, z]) => new THREE.Vector2(x, -z)))
+        ? holes.map((hr) => normalizeRing(hr, false)).filter(Boolean).map((hr) => hr.map(([x, z]) => new THREE.Vector2(x, -z)))
         : [];
       const holeFlat = holePaths.flat();
       const allPts = ring.concat(holeFlat.map((v) => [v.x, -v.y]));
@@ -604,12 +572,18 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
       const len = Math.hypot(x1 - x0, z1 - z0);
       if (len < 0.5) continue;
       const yaw = -Math.atan2(z1 - z0, x1 - x0);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(len, 2.6, 0.8), materials.laterite);
-      m.position.set((x0 + x1) / 2, 1.3, (z0 + z1) / 2);
-      m.rotation.y = yaw;
-      twin.add(m);
-      registerObb({ cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hw: len / 2, hd: 0.4, yaw });
-      totalTris += 12;
+      const count = Math.ceil(len / 5); // in lengths, so that a road leaves a gap
+      for (let n = 0; n < count; n++) {
+        const t = (n + 0.5) / count;
+        const obb = { cx: x0 + (x1 - x0) * t, cz: z0 + (z1 - z0) * t, hw: len / count / 2, hd: 0.4, yaw };
+        if (roads.blocked(obbCorners(obb))) continue;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(obb.hw * 2, 2.6, 0.8), materials.laterite);
+        m.position.set(obb.cx, 1.3, obb.cz);
+        m.rotation.y = yaw;
+        twin.add(m);
+        registerObb(obb);
+        totalTris += 12;
+      }
     }
   }
 
@@ -727,7 +701,7 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
   // Outdoor CC photo heritage plaques for Chinese Fishing Nets & Princess Street
   const outdoorPlaques = [
     { path: 'textures/landmarks/chinese-fishing-nets.jpg', lx: -136, lz: -216, yaw: 0.2, title: 'CHINESE FISHING NETS · ചീനവലകൾ' },
-    { path: 'textures/landmarks/princess-street.jpg', lx: -115, lz: -98.5, yaw: 0, title: 'PRINCESS STREET · പ്രിൻസസ് സ്ട്രീറ്റ്' },
+    { path: 'textures/landmarks/princess-street.jpg', lx: -115, lz: -96, yaw: 0, title: 'PRINCESS STREET · പ്രിൻസസ് സ്ട്രീറ്റ്' },
   ];
   for (const op of outdoorPlaques) {
     if (inWaterLocal(op.lx, op.lz)) continue;
@@ -776,6 +750,7 @@ export function buildFortKochiOsmTwin({ group, addCollider, materials, lights, t
     if (!priorityKinds.has(poi.kind) && !poi.tags?.historic && !poi.tags?.tourism) continue;
     if (inWaterLocal(poi.x, poi.z)) continue;
     if (startLocals.some((s) => Math.hypot(poi.x - s.lx, poi.z - s.lz) < 8)) continue;
+    if (roads.blocked(obbCorners({ cx: poi.x, cz: poi.z, hw: 1.6, hd: 0.1, yaw: 0 }))) continue;
     if (streetPolys.some((pts) => distToPolyline(poi.x, poi.z, pts) < 5.0)) continue;
 
     seenPoiNames.add(poi.name);

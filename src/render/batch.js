@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { heightAt } from '../world/mapData.js';
 import { view } from './viewDistance.js';
 
 export const UNREFLECTED_LAYER = 1;
@@ -68,7 +67,7 @@ export function createDistanceCuller() {
   };
 }
 
-export function createBatch(geometry, material, { castShadow = false, far = 1200, chunk = CHUNK } = {}) {
+export function createBatch(geometry, material, { castShadow = false, far = 1200, chunk = CHUNK, heightAt } = {}) {
   const chunks = new Map();
   return {
     add(x, aboveGround, z, ...rest) {

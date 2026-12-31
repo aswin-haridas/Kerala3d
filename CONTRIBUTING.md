@@ -32,9 +32,12 @@ For anything large, such as a new area, open an issue first.
 | `src/sound/` | Birds, insects, traffic and trains, all synthesised |
 | `src/zones/` | Buildings, roads, metro, trains, plants, traffic |
 | `src/world/terrain.js` | Hills, valleys and the level ground under stations and the metro yard |
+| `src/world/onGround.js` | Shape and batch helpers that follow the land. `src/geometry/` and `src/render/batch.js` take the ground height as an input |
 | `src/world/streaming.js`, `public/tiles/` | Loads the map in 260 m squares |
 | `src/world/kerala.js`, `public/kerala/` | Loads the rest of Kerala in 1,040 m squares |
 | `scripts/` | Entry points and helpers for generating world and vehicle assets |
+| `scripts/watch-tree.mjs` | Shows a folder as a live tree and map: `node scripts/watch-tree.mjs`, then open http://localhost:4777 |
+| `docs/architecture/` | Architecture diagram (open the HTML file) and the JSON it is made from |
 | `scripts/validation/` | Read-only checks for the packaged Ambattukavu and Thrikkakara map data |
 | `scripts/kerala/` | Statewide pack generation, audit and validation |
 | `assembly/navigation.ts` | Source for the compiled routing solver |

@@ -19,6 +19,9 @@ import {
   localBoxToCollider,
 } from './layout.js';
 import { makeSignTexture } from './materials.js';
+import { roads } from './osmTwin.js';
+
+const onRoad = (x0, x1, z0, z1) => roads.blocked([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]);
 
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -639,7 +642,7 @@ export function buildPlaza({ group, addCollider, materials, lights, toWorld, loc
     [-16, -214, Math.PI / 2], [16, -214, -Math.PI / 2],
     [-16, -228, 0], [16, -228, 0],
   ]) {
-    benchMats.push(composeMat(bx, 0.44, bz, 0, byaw, 0));
+    if (!onRoad(bx - 1.3, bx + 1.3, bz - 1.3, bz + 1.3)) benchMats.push(composeMat(bx, 0.44, bz, 0, byaw, 0));
   }
 
   // =========================================================================
@@ -816,7 +819,7 @@ export function buildPlaza({ group, addCollider, materials, lights, toWorld, loc
           const sz = zc + side * (stallD / 2 + 0.15);
           for (let sx = xA; sx <= xB; sx += stallW) {
             stripeMats.push(composeMat(sx, 0.072, sz, 0, 0, 0, 0.12, 0.02, stallD));
-            if (sx + stallW <= xB && rand() < 0.72) {
+            if (sx + stallW <= xB && rand() < 0.72 && !onRoad(sx, sx + stallW, sz - stallD / 2, sz + stallD / 2)) {
               rowOccupied = true;
               const yaw = (side === -1 ? Math.PI / 2 : -Math.PI / 2) + (rand() - 0.5) * 0.06;
               if (rand() < 0.34) {
@@ -829,7 +832,9 @@ export function buildPlaza({ group, addCollider, materials, lights, toWorld, loc
             }
           }
         }
-        if (rowOccupied) registerBox(xA, xB, zc - 4.8, zc + 4.8);
+        let end = xB; // a mapped road cuts across the end of the south-west rows
+        while (end > xA && onRoad(xA, end, zc - 4.8, zc + 4.8)) end -= stallW;
+        if (rowOccupied) registerBox(xA, end, zc - 4.8, zc + 4.8);
       }
     }
   }
@@ -878,10 +883,12 @@ export function buildPlaza({ group, addCollider, materials, lights, toWorld, loc
   // =========================================================================
   // Royal palm avenue lining the north VIP plaza
   for (let z = -230; z <= -180; z += 16) {
-    royalMats.push(composeMat(-14.5, 0.04, z, 0, rand() * 6.28, 0, 0.92, 0.94 + rand() * 0.14, 0.92));
-    royalMats.push(composeMat(14.5, 0.04, z, 0, rand() * 6.28, 0, 0.92, 0.94 + rand() * 0.14, 0.92));
-    bougYelMats.push(composeMat(-14.5, 0.52, z + 5, 0, rand() * 6.28, 0, 1.05, 0.65, 1.05));
-    bougMagMats.push(composeMat(14.5, 0.52, z + 5, 0, rand() * 6.28, 0, 1.05, 0.65, 1.05));
+    for (const [x, shrubs] of [[-14.5, bougYelMats], [14.5, bougMagMats]]) {
+      const palm = composeMat(x, 0.04, z, 0, rand() * 6.28, 0, 0.92, 0.94 + rand() * 0.14, 0.92);
+      const shrub = composeMat(x, 0.52, z + 5, 0, rand() * 6.28, 0, 1.05, 0.65, 1.05);
+      if (!onRoad(x - 0.6, x + 0.6, z - 0.6, z + 0.6)) royalMats.push(palm);
+      if (!onRoad(x - 1.2, x + 1.2, z + 3.8, z + 6.2)) shrubs.push(shrub);
+    }
   }
 
   // Ornamental shrubs around welcome monument base
@@ -904,6 +911,7 @@ export function buildPlaza({ group, addCollider, materials, lights, toWorld, loc
     if (x >= -252 && x <= -164 && z >= -100 && z <= 100) return true; // West parking
     if (x >= 164 && x <= 252 && z >= -100 && z <= 100) return true;   // East parking
     if (x >= -102 && x <= 102 && z >= 180 && z <= 252) return true;   // South parking
+    if (onRoad(x - 0.6, x + 0.6, z - 0.6, z + 0.6)) return true;
     // Keep metro link corridor clear
     if (x >= -112 && x <= -20 && z >= -290 && z <= -220) return true;
     // Keep floodlight bases clear just in case

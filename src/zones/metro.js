@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { geo, heightAt, HIGHWAY, inUTurn, inWater, isMedianOpening, landmark, METRO_LINE } from '../world/mapData.js';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
 import { branchPath } from '../world/branch.js';
 import { pierFeet } from '../world/piers.js';
 import { closestOnLine, frames, insidePolygon, offsetLine, resample, smooth } from '../geometry/polyline.js';
-import { addMerged, addSpread, beam, drape, drapeArea, flatten, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../geometry/shapes.js';
+import { addMerged, beam, flatten, hash, polygonGeometry, strip, sweep, sweepInPieces } from '../geometry/shapes.js';
+import { addSpread, createBatch, drape, drapeArea } from '../world/onGround.js';
 import { createSignTexture } from '../render/textures.js';
 import { createTexture } from './materials.js';
 import { clearsRoads, roadClearance } from './roads.js';

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { geo, heightAt, HIGHWAY, MEDIAN, U_TURNS } from '../world/mapData.js';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
 import { createGrid, overlapsBox } from '../geometry/grid.js';
 import { tileKey } from '../world/tiles.js';
 import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, roadHeight, smooth } from '../geometry/polyline.js';
-import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../geometry/shapes.js';
+import { beam, hash, strip, sweep, sweepInPieces } from '../geometry/shapes.js';
+import { addSpread, createBatch } from '../world/onGround.js';
 import { createTexture, normalMapFromCanvas } from './materials.js';
 import { createSignTexture } from '../render/textures.js';
 
@@ -61,10 +62,14 @@ export function roadSpots({ x, z, yaw, width, depth }, margin) {
     for (let j = 0; j <= along; j++) segments.near(...at((i / across - 0.5) * width, (j / along - 0.5) * depth)).forEach((segment) => found.add(segment));
   }
   const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
-  return [...found].flatMap(({ a, b, halfWidth }) => [a, b].map((p) => {
-    const [dx, dz] = [p[0] - x, p[1] - z];
-    return { x: dx * cos - dz * sin, z: dx * sin + dz * cos, reach: halfWidth + margin };
-  }));
+  return [...found].flatMap(({ a, b, halfWidth }) => {
+    const quarter = Math.hypot(b[0] - a[0], b[1] - a[1]) / 4;
+    const reach = Math.hypot(halfWidth + margin, quarter); // the circles still cover the road where they meet
+    return [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b].map((p) => {
+      const [dx, dz] = [p[0] - x, p[1] - z];
+      return { x: dx * cos - dz * sin, z: dx * sin + dz * cos, reach };
+    }).filter((spot) => Math.abs(spot.x) < width / 2 + reach && Math.abs(spot.z) < depth / 2 + reach);
+  });
 }
 
 /** Whether a footprint keeps `margin` metres away from every road. */
