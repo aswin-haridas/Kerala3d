@@ -613,6 +613,9 @@ export function makeSignTexture({
  */
 export function createLightRegistry() {
   const entries = [];
+  let lastNight = -1;
+  let lastBoost = -1;
+  let lastCount = -1;
   return {
     entries,
     /**
@@ -626,6 +629,7 @@ export function createLightRegistry() {
     },
     /** Apply a scalar factor (0 = off, 1 = full nominal intensity) to a named group. */
     setGroup(group, factor) {
+      lastCount = -1;
       for (const e of entries) {
         if (e.group !== group) continue;
         applyEntry(e, factor);
@@ -633,15 +637,21 @@ export function createLightRegistry() {
     },
     /** Apply a scalar factor to every registered entry. */
     setAll(factor) {
+      lastCount = -1;
       for (const e of entries) applyEntry(e, factor);
     },
     /** Convenience: nightAmount in [0..1] drives runway/taxiway/apron/terminal/road lights. */
     setNight(nightAmount, visibilityBoost = 0) {
       const n = Math.max(0, Math.min(1, nightAmount));
       const boost = Math.max(0, Math.min(1, visibilityBoost));
+      if (entries.length === lastCount && Math.abs(n - lastNight) < 0.002 && Math.abs(boost - lastBoost) < 0.002) return;
+      lastNight = n;
+      lastBoost = boost;
+      lastCount = entries.length;
       const airside = Math.min(1, Math.max(n, boost * 0.9));
       const landside = Math.min(1, Math.max(n * 0.95, boost * 0.45));
-      for (const e of entries) {
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
         const factor = e.group === 'beacon'
           ? 0.45 + airside * 0.55
           : (e.group === 'runway' || e.group === 'taxiway' || e.group === 'approach' || e.group === 'apron')
@@ -658,6 +668,7 @@ export function createLightRegistry() {
     },
     clear() {
       entries.length = 0;
+      lastCount = -1;
     },
   };
 }

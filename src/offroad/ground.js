@@ -221,7 +221,8 @@ export function createMountainGround(scene, species, surroundings) {
     uniforms.uDetailCentre.value.set(Infinity, Infinity);
   }
 
-  function showDetail(x, z) {
+  const CHUNK_BEHIND_MARGIN = 60;
+  function showDetail(x, z, camera = null) {
     const px = Math.floor(x / CHUNK);
     const pz = Math.floor(z / CHUNK);
     for (const [key, chunk] of chunks) {
@@ -231,29 +232,65 @@ export function createMountainGround(scene, species, surroundings) {
       chunks.delete(key);
     }
 
-    const wanted = [];
+    let cullBehind = false;
+    let camX = 0;
+    let camZ = 0;
+    let fx = 0;
+    let fz = 0;
+    if (camera) {
+      const e = camera.matrixWorld.elements;
+      const rx = -e[8];
+      const rz = -e[10];
+      const len = Math.sqrt(rx * rx + rz * rz);
+      if (len >= 0.25) {
+        cullBehind = true;
+        camX = camera.position.x;
+        camZ = camera.position.z;
+        fx = rx / len;
+        fz = rz / len;
+      }
+    }
+
+    let next = null;
+    let bestDist = Infinity;
     for (let cz = pz - VIEW; cz <= pz + VIEW; cz++) {
       for (let cx = px - VIEW; cx <= px + VIEW; cx++) {
         const key = `${cx},${cz}`;
-        if (!chunks.has(key)) chunks.set(key, { cx, cz, far: build(cx, cz, FAR_CELLS), near: null });
-        const chunk = chunks.get(key);
-        const distance = Math.hypot((cx + 0.5) * CHUNK - x, (cz + 0.5) * CHUNK - z);
+        let chunk = chunks.get(key);
+        if (!chunk) {
+          chunk = { cx, cz, far: build(cx, cz, FAR_CELLS), near: null };
+          chunks.set(key, chunk);
+        }
+        const midX = (cx + 0.5) * CHUNK;
+        const midZ = (cz + 0.5) * CHUNK;
+        const dx = midX - x;
+        const dz = midZ - z;
+        const distance = Math.sqrt(dx * dx + dz * dz);
         if (chunk.near && distance > NEAR_OUT) {
           drop(chunk.near);
           chunk.near = null;
-          chunk.far.visible = true;
-        } else if (!chunk.near && distance < NEAR_IN) wanted.push({ chunk, distance });
+        } else if (!chunk.near && distance < NEAR_IN && distance < bestDist) {
+          bestDist = distance;
+          next = chunk;
+        }
+        const inView = !cullBehind || (midX - camX) * fx + (midZ - camZ) * fz > -CHUNK_BEHIND_MARGIN;
+        chunk.far.visible = inView && !chunk.near;
+        if (chunk.near) chunk.near.visible = inView;
       }
     }
-    const next = wanted.sort((a, b) => a.distance - b.distance)[0]?.chunk; // one a frame keeps driving smooth
     if (next) {
       next.near = build(next.cx, next.cz, NEAR_CELLS);
       next.far.visible = false;
+      if (cullBehind) {
+        const midX = (next.cx + 0.5) * CHUNK;
+        const midZ = (next.cz + 0.5) * CHUNK;
+        next.near.visible = (midX - camX) * fx + (midZ - camZ) * fz > -CHUNK_BEHIND_MARGIN;
+      }
     }
     uniforms.uDetailCentre.value.set(x, z);
   }
 
-  function update(x, z) {
+  function update(x, z, camera = null) {
     group.visible = heightsReady() && inMountains(x, z, Math.max(HILL_VIEW, view.far));
     if (!group.visible) {
       if (chunks.size) clear();
@@ -263,8 +300,8 @@ export function createMountainGround(scene, species, surroundings) {
     if (!hills.length) buildHills();
     refreshPhoto();
     refreshRoads(x, z);
-    plants.update(x, z);
-    if (inMountains(x, z)) showDetail(x, z);
+    plants.update(x, z, camera);
+    if (inMountains(x, z)) showDetail(x, z, camera);
     else if (chunks.size) clear();
   }
   return { update, near: plants.near };

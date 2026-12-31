@@ -135,9 +135,48 @@ export function createWaypoint(scene, camera, state, toast, travel) {
     set({ x, z, name: 'Waypoint' });
   }
 
-  function stroke(context, project, width) {
+  let lastLabel = '';
+  let lastDetailTarget = null;
+  let lastDetailPending = false;
+  let lastDetailBucket = -2;
+  let lastPanelHidden = null;
+  let lastPickerHidden = null;
+  let lastGoHidden = null;
+  let lastClearHidden = null;
+  let lastDotsVisible = null;
+  let lastPinHidden = null;
+  let lastGpuHidden = null;
+  let lastOverlayHidden = null;
+  let lastPinX = NaN;
+  let lastPinY = NaN;
+
+  function setLabel(text) {
+    if (text === lastLabel) return;
+    lastLabel = text;
+    label.textContent = text;
+  }
+
+  function stroke2D(context, mapX, mapZ, width) {
     context.beginPath();
-    route.forEach(([x, z, y]) => context.lineTo(...project(x, z, y)));
+    for (let i = 0; i < route.length; i++) {
+      const p = route[i];
+      context.lineTo(mapX(p[0]), mapZ(p[1]));
+    }
+    context.strokeStyle = '#76b5c9';
+    context.lineJoin = 'round';
+    context.lineWidth = width;
+    context.stroke();
+  }
+
+  function strokeProjected(context, width) {
+    const hw = innerWidth / 2;
+    const hh = innerHeight / 2;
+    context.beginPath();
+    for (let i = 0; i < route.length; i++) {
+      const p = route[i];
+      point.set(p[0], 0, p[1]).project(camera);
+      context.lineTo((point.x + 1) * hw, (1 - point.y) * hh);
+    }
     context.strokeStyle = '#76b5c9';
     context.lineJoin = 'round';
     context.lineWidth = width;
@@ -146,10 +185,11 @@ export function createWaypoint(scene, camera, state, toast, travel) {
 
   function minimap(context, mapX, mapZ, ground) {
     if (!target) return;
-    const origin = [state.x, state.z, ground - heightAt(state.x, state.z)];
-    if (worker && hasDirections(target) && !pending && Math.hypot(state.x - last[0], state.z - last[1]) > 5) request(origin, false);
+    if (worker && hasDirections(target) && !pending && Math.hypot(state.x - last[0], state.z - last[1]) > 5) {
+      request([state.x, state.z, ground - heightAt(state.x, state.z)], false);
+    }
     const direct = Math.hypot(state.x - target.x, state.z - target.z);
-    const end = route.at(-1);
+    const end = route.length ? route[route.length - 1] : null;
     const approach = end ? Math.hypot(end[0] - target.x, end[1] - target.z) : Infinity;
     if (!state.mapView && (direct < 12 || (distance < 10 && approach < 80 && direct < approach + 15))) {
       toast('Arrived near ' + target.name);
@@ -157,11 +197,21 @@ export function createWaypoint(scene, camera, state, toast, travel) {
       return;
     }
     const estimate = distance + approach + (route.length ? Math.hypot(state.x - route[0][0], state.z - route[0][1]) : 0);
-    const detail = Number.isFinite(estimate) ? format(estimate) : pending ? 'Routing…' : format(direct) + ' direct';
-    label.textContent = target.name + ' · ' + detail;
-    stroke(context, (x, z) => [mapX(x), mapZ(z)], 10);
+    const hasEstimate = Number.isFinite(estimate);
+    const bucket = hasEstimate
+      ? (estimate >= 1000 ? Math.round(estimate / 100) * 100 : Math.round(estimate))
+      : pending ? -1 : -Math.round(direct) - 2;
+    if (target !== lastDetailTarget || pending !== lastDetailPending || bucket !== lastDetailBucket) {
+      lastDetailTarget = target;
+      lastDetailPending = pending;
+      lastDetailBucket = bucket;
+      const detail = hasEstimate ? format(estimate) : pending ? 'Routing…' : format(direct) + ' direct';
+      setLabel(target.name + ' · ' + detail);
+    }
+    stroke2D(context, mapX, mapZ, 10);
+    const [rx, ry] = keepInRing(mapX(target.x), mapZ(target.z), context.canvas.width);
     context.beginPath();
-    context.arc(...keepInRing(mapX(target.x), mapZ(target.z), context.canvas.width), 13, 0, Math.PI * 2);
+    context.arc(rx, ry, 13, 0, Math.PI * 2);
     context.fillStyle = '#08caff';
     context.fill();
     context.strokeStyle = '#fff';
@@ -171,23 +221,34 @@ export function createWaypoint(scene, camera, state, toast, travel) {
 
   function frame() {
     const map = state.mapView;
-    panel.hidden = !map && !target;
-    picker.hidden = !map;
-    go.hidden = !map || !target;
-    clear.hidden = !target;
-    if (!target) label.textContent = 'Click a road to travel there or set a waypoint';
-    dots.visible = !map && !!target;
-    pin.hidden = !target || !map;
+    const hasTarget = !!target;
+    const panelHidden = !map && !hasTarget;
+    if (panelHidden !== lastPanelHidden) { panel.hidden = lastPanelHidden = panelHidden; }
+    const pickerHidden = !map;
+    if (pickerHidden !== lastPickerHidden) { picker.hidden = lastPickerHidden = pickerHidden; }
+    const goHidden = !map || !hasTarget;
+    if (goHidden !== lastGoHidden) { go.hidden = lastGoHidden = goHidden; }
+    const clearHidden = !hasTarget;
+    if (clearHidden !== lastClearHidden) { clear.hidden = lastClearHidden = clearHidden; }
+    if (!hasTarget) setLabel('Click a road to travel there or set a waypoint');
+    const dotsVisible = !map && hasTarget;
+    if (dotsVisible !== lastDotsVisible) { dots.visible = lastDotsVisible = dotsVisible; }
+    const pinHidden = !hasTarget || !map;
+    if (pinHidden !== lastPinHidden) { pin.hidden = lastPinHidden = pinHidden; }
     const visible = map && route.length > 1;
-    gpu.hidden = !visible || !drawGPU;
-    overlay.hidden = !visible || !!drawGPU;
-    if (!map || !target) return;
-    const project = (x, z) => {
-      point.set(x, 0, z).project(camera);
-      return [(point.x + 1) * innerWidth / 2, (1 - point.y) * innerHeight / 2];
-    };
-    const [x, y] = project(target.x, target.z);
-    pin.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%, -50%)';
+    const gpuHidden = !visible || !drawGPU;
+    if (gpuHidden !== lastGpuHidden) { gpu.hidden = lastGpuHidden = gpuHidden; }
+    const overlayHidden = !visible || !!drawGPU;
+    if (overlayHidden !== lastOverlayHidden) { overlay.hidden = lastOverlayHidden = overlayHidden; }
+    if (!map || !hasTarget) return;
+    point.set(target.x, 0, target.z).project(camera);
+    const x = Math.round(((point.x + 1) * innerWidth / 2) * 2) / 2;
+    const y = Math.round(((1 - point.y) * innerHeight / 2) * 2) / 2;
+    if (x !== lastPinX || y !== lastPinY) {
+      lastPinX = x;
+      lastPinY = y;
+      pin.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%, -50%)';
+    }
     if (!visible) return;
     const canvas = drawGPU ? gpu : overlay;
     if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
@@ -198,7 +259,7 @@ export function createWaypoint(scene, camera, state, toast, travel) {
       drawGPU(vertices, projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     } else {
       ctx.clearRect(0, 0, innerWidth, innerHeight);
-      stroke(ctx, project, 3);
+      strokeProjected(ctx, 3);
     }
   }
   return { pick, minimap, frame, active: () => !!target, set };

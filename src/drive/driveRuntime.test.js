@@ -19,7 +19,7 @@ test('driving and traffic stay in lockstep across display refresh rates', () => 
     const { frame, log } = simulate();
     for (let i = 0; i <= hz; i++) frame(i * 1000 / hz);
     assert.deepEqual(log.steps, Array(60).fill([['drive', 1 / 60], ['traffic', 1 / 60]]).flat());
-    assert.equal(log.frames.length, Math.min(hz, 60) + 1);
+    assert.equal(log.frames.length, hz + 1);
   }
 });
 

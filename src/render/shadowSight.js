@@ -1,4 +1,4 @@
-import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
+import { Frustum, Matrix4, Vector3 } from 'three';
 
 const DEEPEST = 40; // metres below the light's target that a shadow may still land on
 
@@ -9,19 +9,32 @@ export function castOnlySeenShadows(light, camera) {
   const seen = new Frustum();
   const seenBox = new Matrix4();
   const away = new Vector3();
-  const landing = new Sphere();
+  const landingCenter = new Vector3();
+  const { planes } = seen;
+  let floorY = 0;
+  let maxFar = 0;
+  let invDown = 1;
   const inLight = lit.intersectsSphere.bind(lit);
   lit.intersectsSphere = (sphere) => {
     if (!inLight(sphere)) return false;
-    const drop = sphere.center.y + sphere.radius - (light.target.position.y - DEEPEST);
-    const reach = Math.min(shadow.camera.far, Math.max(0, drop) / Math.max(-away.y, 1e-3)) + sphere.radius;
-    landing.copy(sphere).center.addScaledVector(away, reach);
+    const { center, radius } = sphere;
+    const drop = center.y + radius - floorY;
+    const reach = Math.min(maxFar, drop > 0 ? drop * invDown : 0) + radius;
+    landingCenter.copy(center).addScaledVector(away, reach);
+    const limit = -radius;
     // A plane that has both ends of the shadow behind it has all of it behind it.
-    return seen.planes.every((plane) => Math.max(plane.distanceToPoint(sphere.center), plane.distanceToPoint(landing.center)) >= -sphere.radius);
+    for (let i = 0; i < planes.length; i++) {
+      const plane = planes[i];
+      if (plane.distanceToPoint(center) < limit && plane.distanceToPoint(landingCenter) < limit) return false;
+    }
+    return true;
   };
   shadow.getFrustum = () => {
     seen.setFromProjectionMatrix(seenBox.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     away.copy(light.target.position).sub(light.position).normalize();
+    floorY = light.target.position.y - DEEPEST;
+    maxFar = shadow.camera.far;
+    invDown = 1 / Math.max(-away.y, 1e-3);
     return lit;
   };
 }

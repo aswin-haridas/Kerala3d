@@ -22,6 +22,8 @@ export async function loadPlace(id) {
 export function createAttractions(scene) {
   const active = new Map();
 
+  const nearResults = [];
+
   async function show(site) {
     const entry = {};
     active.set(site.id, entry);
@@ -30,6 +32,8 @@ export function createAttractions(scene) {
       if (active.get(site.id) !== entry) return geometry.dispose();
       entry.mesh = new THREE.Mesh(geometry, material);
       entry.mesh.position.set(site.x, heightAt(site.x, site.z), site.z);
+      entry.mesh.matrixAutoUpdate = false;
+      entry.mesh.updateMatrix();
       entry.mesh.castShadow = entry.mesh.receiveShadow = true;
       entry.colliders = createColliders();
       colliders.forEach((box) => entry.colliders.add({ ...box, x: box.x + site.x, z: box.z + site.z }));
@@ -48,13 +52,47 @@ export function createAttractions(scene) {
   }
 
   return {
-    update(x, z) {
-      for (const site of sites) {
-        const distance = Math.hypot(x - site.x, z - site.z);
-        if (distance < LOAD_DISTANCE && !active.has(site.id)) show(site);
-        if (distance > DROP_DISTANCE && active.has(site.id)) hide(site.id);
+    update(x, z, camera = null) {
+      let cullBehind = false;
+      let camX = 0;
+      let camZ = 0;
+      let fx = 0;
+      let fz = 0;
+      if (camera && active.size > 0) {
+        const e = camera.matrixWorld.elements;
+        const rx = -e[8];
+        const rz = -e[10];
+        const len = Math.sqrt(rx * rx + rz * rz);
+        if (len >= 0.25) {
+          cullBehind = true;
+          camX = camera.position.x;
+          camZ = camera.position.z;
+          fx = rx / len;
+          fz = rz / len;
+        }
+      }
+      for (let i = 0; i < sites.length; i++) {
+        const site = sites[i];
+        const dx = x - site.x;
+        const dz = z - site.z;
+        const distance = Math.sqrt(dx * dx + dz * dz);
+        const entry = active.get(site.id);
+        if (distance < LOAD_DISTANCE && !entry) show(site);
+        else if (distance > DROP_DISTANCE && entry) hide(site.id);
+        else if (entry?.mesh) {
+          entry.mesh.visible = !cullBehind || (site.x - camX) * fx + (site.z - camZ) * fz > -(site.radius + 80);
+        }
       }
     },
-    near: (x, z) => [...active.values()].flatMap(({ colliders }) => colliders?.near(x, z) ?? []),
+    near(x, z) {
+      nearResults.length = 0;
+      if (active.size === 0) return nearResults;
+      for (const entry of active.values()) {
+        if (!entry.colliders) continue;
+        const found = entry.colliders.near(x, z);
+        for (let i = 0; i < found.length; i++) nearResults.push(found[i]);
+      }
+      return nearResults;
+    },
   };
 }

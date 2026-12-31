@@ -214,10 +214,12 @@ export function createCamp(scene, colliders) {
       if (!camp && distance < SHOWN && heightsReady()) build();
       if (!camp) return;
       camp.visible = distance < SHOWN;
-      flames.forEach((flame, i) => {
+      if (!camp.visible) return;
+      for (let i = 0; i < flames.length; i++) {
+        const flame = flames[i];
         const { size } = flame.userData;
         flame.scale.set(size * (0.6 + 0.08 * Math.sin(t * 9 + i * 2)), size * (1 + 0.22 * Math.sin(t * 11 + i * 1.7) + 0.1 * Math.sin(t * 23 + i)), 1);
-      });
+      }
     },
   };
 }

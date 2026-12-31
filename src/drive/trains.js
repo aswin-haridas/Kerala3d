@@ -8,10 +8,20 @@ const CALMEST = 1;
 export function driveTrain(train, { stops, length, cruise, wait }, dt) {
   train.wait = (train.wait ?? 0) - dt;
   if (train.wait > 0) return;
-  const next = stops.find((at) => at > train.t);
+  let next;
+  for (let i = 0; i < stops.length; i++) {
+    if (stops[i] > train.t) {
+      next = stops[i];
+      break;
+    }
+  }
   const room = next === undefined ? Infinity : (next - train.t) * length + STOPPING_ROOM;
   train.speed = Math.max(CREEP, followSpeed(train.speed ?? cruise, cruise, room, 0, dt, CALMEST));
   train.t += (train.speed * dt) / length;
-  if (next !== undefined && train.t >= next) Object.assign(train, { t: next, wait, speed: 0 });
+  if (next !== undefined && train.t >= next) {
+    train.t = next;
+    train.wait = wait;
+    train.speed = 0;
+  }
   if (train.t > 1) train.t -= 1;
 }

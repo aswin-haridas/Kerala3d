@@ -27,15 +27,15 @@ export function createDriveRuntime({ paused, drive, traffic, present, garage }) 
     }
     remainder += displayStep;
     const steps = Math.floor((remainder + 1e-9) / STEP);
-    if (!first && !steps) return;
-    const dt = steps * STEP;
-    remainder = Math.max(0, remainder - dt);
-    for (let i = 0; i < steps; i++) {
-      drive(STEP);
-      traffic(STEP);
+    if (steps > 0) {
+      remainder = Math.max(0, remainder - steps * STEP);
+      for (let i = 0; i < steps; i++) {
+        drive(STEP);
+        traffic(STEP);
+      }
     }
-    worldTime += dt;
-    present(dt, worldTime);
+    worldTime += displayStep;
+    present(displayStep, worldTime);
   }
 
   return { frame, resetClock };

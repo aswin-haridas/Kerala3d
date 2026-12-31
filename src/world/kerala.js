@@ -375,29 +375,49 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   const airport = createAirport(scene);
   const stadium = createStadium(scene);
   const fortKochi = createFortKochi(scene);
+  const keep = new Set();
+  const used = new Set();
+  const cellCentres = new Map();
+  let cachedReach = -1;
+  let cachedSteps = [];
+  function stepsFor(reach) {
+    if (reach === cachedReach) return cachedSteps;
+    cachedReach = reach;
+    cachedSteps = Array.from({ length: reach * 2 + 1 }, (_, n) => n - reach).sort((a, b) => Math.abs(a) - Math.abs(b));
+    return cachedSteps;
+  }
+  function pushAll(target, source) {
+    for (let k = 0; k < source.length; k++) target.push(source[k]);
+  }
   function work(budget) {
     const deadline = performance.now() + budget;
     let step;
     do step = job.steps.next(); while (!step.done && performance.now() < deadline);
     if (!step.done) return false;
     active.set(job.key, step.value);
+    const sep = job.key.indexOf('_');
+    const ci = Number(job.key.slice(0, sep));
+    const cj = Number(job.key.slice(sep + 1));
+    cellCentres.set(job.key, [(ci + 0.5) * size, (cj + 0.5) * size]);
     addRoads(job.key, step.value.roads);
     scene.add(step.value.mesh);
     job = null;
     return true;
   }
+  const cellBehindMargin = size * 0.78;
   function update(x, z, showAll, budget = 0, ...args) {
     stream.update(x, z, showAll, budget, ...args);
     airport.update(x, z);
     stadium.update(x, z);
     fortKochi.update(x, z);
+    const viewCam = !showAll ? args[0] ?? null : null;
     land.position.set(x, -0.4, z);
-    showSatelliteAround(x, z);
-    attractions.update(x, z);
+    showSatelliteAround(x, z, viewCam);
+    attractions.update(x, z, viewCam);
     const i = Math.floor(x / size),
       j = Math.floor(z / size);
-    const keep = new Set(),
-      used = new Set();
+    keep.clear();
+    used.clear();
     pending = false;
     missing = false;
     const nearMountains = inMountains(x, z, MOUNTAIN_PRELOAD);
@@ -406,9 +426,11 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     if (waitForHeights && inMountains(x, z)) pending = true;
     let built = false;
     let dropped = false;
-    const steps = Array.from({ length: view.cells * 2 + 1 }, (_, n) => n - view.cells).sort((a, b) => Math.abs(a) - Math.abs(b));
-    for (const di of steps)
-      for (const dj of steps) {
+    const steps = stepsFor(view.cells);
+    for (let si = 0; si < steps.length; si++) {
+      const di = steps[si];
+      for (let sj = 0; sj < steps.length; sj++) {
+        const dj = steps[sj];
         const a = i + di,
           b = j + dj,
           key = a + '_' + b,
@@ -444,19 +466,52 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
         if (job || waitForHeights) continue;
         job = { key, steps: cellSteps(cellRecords(entry.data[key], key), { ...detailFor(name, key), trees: trees.looks }) };
       }
+    }
     if (job) built = work(budget);
-    for (const [key, cell] of active)
+    let cullBehind = false;
+    let camX = 0;
+    let camZ = 0;
+    let fx = 0;
+    let fz = 0;
+    if (viewCam) {
+      const e = viewCam.matrixWorld.elements;
+      const rx = -e[8];
+      const rz = -e[10];
+      const len = Math.sqrt(rx * rx + rz * rz);
+      if (len >= 0.25) {
+        cullBehind = true;
+        camX = viewCam.position.x;
+        camZ = viewCam.position.z;
+        fx = rx / len;
+        fz = rz / len;
+      }
+    }
+    for (const [key, cell] of active) {
       if (!keep.has(key)) {
         scene.remove(cell.mesh);
         cell.mesh.geometry.dispose();
         cell.trees.forEach((mesh) => mesh.dispose());
         active.delete(key);
+        cellCentres.delete(key);
         removeRoads(key);
         dropped = true;
+        continue;
       }
+      let visible = true;
+      if (cullBehind) {
+        const centre = cellCentres.get(key);
+        if (centre) {
+          const dot = (centre[0] - camX) * fx + (centre[1] - camZ) * fz;
+          visible = dot > -cellBehindMargin;
+        }
+      }
+      cell.mesh.visible = visible;
+      const cellTrees = cell.trees;
+      for (let t = 0; t < cellTrees.length; t++) cellTrees[t].visible = visible;
+    }
     if (inMountains(x, z) && !mountainsReady(x, z)) pending = true;
-    else mountains.update(x, z);
-    trees.update(x, z, active, built || dropped);
+    else mountains.update(x, z, viewCam);
+    trees.update(x, z, active, built || dropped, viewCam);
     if (built || dropped) onRoadsChanged([...active.values()].map((cell) => cell.roads));
     for (const [name, entry] of cache)
       if (!used.has(name)) {
@@ -464,6 +519,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
         cache.delete(name);
       }
   }
+  const nearMargin = size * 0.75;
   return {
     ...stream,
     update,
@@ -482,11 +538,16 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     isMissing: (range) => missing || stream.isMissing(range),
     near(x, z) {
       const results = stream.near(x, z);
-      for (const cell of active.values()) results.push(...cell.colliders.near(x, z));
-      results.push(...mountains.near(x, z), ...attractions.near(x, z));
-      results.push(...airport.near(x, z));
-      results.push(...stadium.near(x, z));
-      results.push(...fortKochi.near(x, z));
+      for (const [key, cell] of active) {
+        const centre = cellCentres.get(key);
+        if (centre && (Math.abs(x - centre[0]) > nearMargin || Math.abs(z - centre[1]) > nearMargin)) continue;
+        pushAll(results, cell.colliders.near(x, z));
+      }
+      pushAll(results, mountains.near(x, z));
+      pushAll(results, attractions.near(x, z));
+      pushAll(results, airport.near(x, z));
+      pushAll(results, stadium.near(x, z));
+      pushAll(results, fortKochi.near(x, z));
       return results;
     },
     drawRoads(ctx, mapX, mapZ, scale) {

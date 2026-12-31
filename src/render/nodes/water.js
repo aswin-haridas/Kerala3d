@@ -55,14 +55,19 @@ function onlyRenderWhenSeen(base, { isInReach, hiddenLayer, whileReflecting }) {
     mirrored.layers.disable(hiddenLayer);
     return mirrored;
   };
+  let sun = null;
+  let activeFrame = null;
+  const draw = () => render(activeFrame);
   base.updateBefore = (frame) => {
     if (!isInReach(frame.camera)) return;
-    const sun = frame.scene.getObjectByProperty('isDirectionalLight', true);
+    if (!sun || !sun.parent) sun = frame.scene.getObjectByProperty('isDirectionalLight', true);
     const keptUpdating = sun.shadow.autoUpdate;
     sun.shadow.autoUpdate = false;
+    activeFrame = frame;
     try {
-      whileReflecting(() => render(frame));
+      whileReflecting(draw);
     } finally {
+      activeFrame = null;
       sun.shadow.autoUpdate = keptUpdating;
     }
   };

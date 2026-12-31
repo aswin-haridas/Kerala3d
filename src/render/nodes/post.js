@@ -43,9 +43,11 @@ function createView(depth) {
   };
   const rayAt = (at) => vec3(at.x.mul(2).sub(1), at.y.mul(2).oneMinus(), 1).div(vec3(lens.scale, 1));
   const spotAt = (at) => {
-    const size = vec2(textureSize(depth));
-    const middle = clamp(floor(at.mul(size)), vec2(0), size.sub(1)).add(0.5).div(size);
-    const z = zAt(at).toVar();
+    const size = vec2(textureSize(depth)).toVar();
+    const pixel = clamp(floor(at.mul(size)), vec2(0), size.sub(1)).toVar();
+    const middle = pixel.add(0.5).div(size);
+    const clipZ = depth.load(ivec2(pixel)).r.mul(lens.clip.x).add(lens.clip.y);
+    const z = lens.range.x.negate().div(clipZ.add(lens.range.y)).toVar();
     return vec3(rayAt(middle).xy.mul(z.negate()), z);
   };
   const normalAt = (at, spot) => {
@@ -223,7 +225,8 @@ const detailLook = (picture, look) => Fn(() => {
   const at = uv();
   const pixel = vec2(1).div(vec2(textureSize(picture))).toVar();
   const seen = (spot) => clamp(picture.sample(spot).level(0).rgb, 0, 1);
-  const color = seen(at).toVar();
+  const middle = picture.sample(at).level(0).toVar();
+  const color = clamp(middle.rgb, 0, 1).toVar();
   const up = at.y.oneMinus().toVar();
   const roadside = smoothstep(0.12, 0.38, abs(at.x.sub(0.5)));
   const underfoot = smoothstep(0, 0.16, up).oneMinus();
@@ -240,7 +243,6 @@ const detailLook = (picture, look) => Fn(() => {
   });
   const lens = at.sub(0.5).toVar();
   const fringe = lens.mul(dot(lens, lens)).mul(0.003).mul(look.uStrength).toVar();
-  const middle = picture.sample(at).level(0).toVar();
   color.r.addAssign(picture.sample(at.sub(fringe)).level(0).r.sub(middle.r));
   color.b.addAssign(picture.sample(at.add(fringe)).level(0).b.sub(middle.b));
   color.assign(clamp(color, 0, 1));

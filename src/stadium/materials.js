@@ -449,6 +449,9 @@ export function makeSignTexture({
  */
 export function createLightRegistry() {
   const entries = [];
+  let lastNight = -1;
+  let lastBoost = -1;
+  let lastCount = -1;
   return {
     entries,
     add(target, baseIntensity = 1, group = 'default') {
@@ -457,19 +460,26 @@ export function createLightRegistry() {
       return entry;
     },
     setGroup(group, factor) {
+      lastCount = -1;
       for (const e of entries) {
         if (e.group === group) applyEntry(e, factor);
       }
     },
     setAll(factor) {
+      lastCount = -1;
       for (const e of entries) applyEntry(e, factor);
     },
     setNight(nightAmount, visibilityBoost = 0) {
       const n = Math.max(0, Math.min(1, nightAmount));
       const boost = Math.max(0, Math.min(1, visibilityBoost));
+      if (entries.length === lastCount && Math.abs(n - lastNight) < 0.002 && Math.abs(boost - lastBoost) < 0.002) return;
+      lastNight = n;
+      lastBoost = boost;
+      lastCount = entries.length;
       const flood = Math.min(1, Math.max(n, boost * 0.85));
       const plaza = Math.min(1, Math.max(n * 0.95, boost * 0.45));
-      for (const e of entries) {
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
         const factor = e.group === 'beacon'
           ? 0.45 + flood * 0.55
           : (e.group === 'floodlight' || e.group === 'scoreboard' || e.group === 'adboard')
@@ -485,6 +495,7 @@ export function createLightRegistry() {
     },
     clear() {
       entries.length = 0;
+      lastCount = -1;
     },
   };
 }

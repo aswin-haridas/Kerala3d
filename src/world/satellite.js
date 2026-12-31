@@ -104,14 +104,25 @@ export function createSatelliteMap(onChange) {
 export function createSatelliteGround(scene) {
   const loader = new THREE.TextureLoader().setCrossOrigin('anonymous');
   const shown = new Map();
-  let centreKey = '';
+  let lastCol = NaN;
+  let lastRow = NaN;
+  let lastReach = -1;
 
   function add(key, column, row) {
     const { x0, x1, z0, z1 } = tileBounds(column, row, SHARPEST);
-    const geometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2);
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const geometry = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2);
     const material = wildSurface(new THREE.MeshStandardMaterial(), { photo: 'diffuseColor.rgb' });
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set((x0 + x1) / 2, GROUND_LEVEL, (z0 + z1) / 2);
+    mesh.position.set(cx, GROUND_LEVEL, cz);
+    mesh.userData.cx = cx;
+    mesh.userData.cz = cz;
+    mesh.userData.radius = Math.sqrt(w * w + d * d) * 0.5 + 80;
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     mesh.receiveShadow = true;
     shown.set(key, mesh);
     loader.load(tileUrl(column, row, SHARPEST), (texture) => {
@@ -136,19 +147,39 @@ export function createSatelliteGround(scene) {
     shown.delete(key);
   }
 
-  return (x, z) => {
+  return (x, z, camera = null) => {
     const [column, row] = tileAt(x, z, SHARPEST);
     const reach = view.cells > 1 ? 2 : 1;
-    if (centreKey === `${column}_${row}_${reach}`) return;
-    centreKey = `${column}_${row}_${reach}`;
-    const wanted = new Set();
-    for (let dc = -reach; dc <= reach; dc++) {
-      for (let dr = -reach; dr <= reach; dr++) {
-        const key = `${column + dc}_${row + dr}`;
-        wanted.add(key);
-        if (!shown.has(key)) add(key, column + dc, row + dr);
+    if (column !== lastCol || row !== lastRow || reach !== lastReach) {
+      lastCol = column;
+      lastRow = row;
+      lastReach = reach;
+      const wanted = new Set();
+      for (let dc = -reach; dc <= reach; dc++) {
+        for (let dr = -reach; dr <= reach; dr++) {
+          const key = `${column + dc}_${row + dr}`;
+          wanted.add(key);
+          if (!shown.has(key)) add(key, column + dc, row + dr);
+        }
       }
+      for (const [key, mesh] of shown) if (!wanted.has(key)) remove(key, mesh);
     }
-    for (const [key, mesh] of shown) if (!wanted.has(key)) remove(key, mesh);
+    if (!camera || shown.size === 0) return;
+    const e = camera.matrixWorld.elements;
+    const rx = -e[8];
+    const rz = -e[10];
+    const len = Math.sqrt(rx * rx + rz * rz);
+    if (len < 0.25) {
+      for (const mesh of shown.values()) mesh.visible = true;
+      return;
+    }
+    const fx = rx / len;
+    const fz = rz / len;
+    const camX = camera.position.x;
+    const camZ = camera.position.z;
+    for (const mesh of shown.values()) {
+      const { cx, cz, radius } = mesh.userData;
+      mesh.visible = (cx - camX) * fx + (cz - camZ) * fz > -radius;
+    }
   };
 }

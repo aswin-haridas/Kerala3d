@@ -35,6 +35,8 @@ export async function createRouteOverlay(canvas, onLost) {
   });
   const view = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const uniforms = new Float32Array(20);
+  const lastUniforms = new Float32Array(20);
+  let hasUniforms = false;
   let buffer;
   let bindings;
   let previous;
@@ -49,9 +51,27 @@ export async function createRouteOverlay(canvas, onLost) {
         { binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: view } },
       ] });
     }
-    uniforms.set(matrix.elements);
-    uniforms.set([canvas.width, canvas.height], 16);
-    device.queue.writeBuffer(view, 0, uniforms);
+    const elems = matrix.elements;
+    let dirty = !hasUniforms;
+    for (let i = 0; i < 16; i++) {
+      const v = elems[i];
+      uniforms[i] = v;
+      if (v !== lastUniforms[i]) {
+        lastUniforms[i] = v;
+        dirty = true;
+      }
+    }
+    const w = canvas.width;
+    const h = canvas.height;
+    if (w !== lastUniforms[16] || h !== lastUniforms[17]) {
+      uniforms[16] = lastUniforms[16] = w;
+      uniforms[17] = lastUniforms[17] = h;
+      dirty = true;
+    }
+    if (dirty) {
+      hasUniforms = true;
+      device.queue.writeBuffer(view, 0, uniforms);
+    }
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{
       view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0],

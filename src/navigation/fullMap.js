@@ -20,7 +20,13 @@ export const clampToKerala = (x, z) => [
 export function createFullMap(canvas) {
   const ctx = canvas.getContext('2d');
   let changed = true;
-  let drawn = '';
+  let lastX = NaN;
+  let lastZ = NaN;
+  let lastMpp = NaN;
+  let lastW = -1;
+  let lastH = -1;
+  let lastMessage = null;
+  let lastHidden = null;
   const markChanged = () => { changed = true; };
   const status = document.getElementById('map-status');
   const google = createGoogleMap(document.getElementById('google-map'), markChanged);
@@ -28,13 +34,18 @@ export function createFullMap(canvas) {
   const roadsIn = packRoads(markChanged);
 
   function strokeRoads(view, name, narrowest) {
-    for (const { origin: [x, z], [name]: path } of roadsIn(view)) {
-      const scale = 1 / view.metresPerPixel;
-      ctx.setTransform(scale, 0, 0, scale, (x - view.x0) * scale, (z - view.z0) * scale);
-      ctx.lineWidth = Math.max(narrowest * view.metresPerPixel, name === 'major' ? 7 : 4);
-      ctx.strokeStyle = ROAD_COLOR;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    const scale = 1 / view.metresPerPixel;
+    const minWidth = name === 'major' ? 7 : 4;
+    const width = Math.max(narrowest * view.metresPerPixel, minWidth);
+    const list = roadsIn(view);
+    if (!list.length) return;
+    ctx.lineWidth = width;
+    ctx.strokeStyle = ROAD_COLOR;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < list.length; i++) {
+      const { origin, [name]: path } = list[i];
+      ctx.setTransform(scale, 0, 0, scale, (origin[0] - view.x0) * scale, (origin[1] - view.z0) * scale);
       ctx.stroke(path);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -50,21 +61,33 @@ export function createFullMap(canvas) {
 
   return {
     hide() {
-      canvas.hidden = true;
-      status.hidden = true;
+      if (lastHidden !== true) {
+        canvas.hidden = true;
+        status.hidden = true;
+        lastHidden = true;
+      }
       google.hide();
       changed = true;
     },
     draw(x, z, metresPerCssPixel) {
-      canvas.hidden = false;
+      if (lastHidden !== false) {
+        canvas.hidden = false;
+        lastHidden = false;
+      }
       const ratio = Math.min(SHARPEST_SCREEN, devicePixelRatio);
       const width = Math.round(innerWidth * ratio);
       const height = Math.round(innerHeight * ratio);
-      const key = [x, z, metresPerCssPixel, width, height].join();
-      if (!changed && key === drawn) return;
+      if (!changed && x === lastX && z === lastZ && metresPerCssPixel === lastMpp && width === lastW && height === lastH) return;
       changed = false;
-      drawn = key;
-      if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+      lastX = x;
+      lastZ = z;
+      lastMpp = metresPerCssPixel;
+      lastW = width;
+      lastH = height;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
       const metresPerPixel = metresPerCssPixel / ratio;
       const view = {
         metresPerPixel,
@@ -75,8 +98,11 @@ export function createFullMap(canvas) {
       };
       ctx.clearRect(0, 0, width, height);
       const message = google.show(x, z, metresPerCssPixel) ? '' : drawFallback(view, width, height);
-      status.textContent = message;
-      status.hidden = !message;
+      if (message !== lastMessage) {
+        lastMessage = message;
+        status.textContent = message;
+        status.hidden = !message;
+      }
       if (metresPerCssPixel < MINOR_ROADS_BELOW) strokeRoads(view, 'minor', ratio);
       if (metresPerCssPixel < MAJOR_ROADS_BELOW) strokeRoads(view, 'major', 2 * ratio);
       const toX = (px) => (px - view.x0) / metresPerPixel;

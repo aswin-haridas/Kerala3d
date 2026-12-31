@@ -333,24 +333,87 @@ export function createKeralaTrees(scene, species, uTime) {
       return mesh;
     }),
   }));
-  let last = null;
+  let hasLast = false;
+  let lastX = 0;
+  let lastZ = 0;
+  let lastFx = 0;
+  let lastFz = 0;
+  const close = [];
+  const entryPool = [];
+  const byKind = { palm: [], mango: [], jackfruit: [] };
 
-  function update(x, z, cells, changed) {
-    if (last && !changed && Math.hypot(x - last[0], z - last[1]) < MOVE_BEFORE_REFRESH) return;
-    last = [x, z];
-    const close = [];
+  function update(x, z, cells, changed, camera = null) {
+    let cullBehind = false;
+    let camX = x;
+    let camZ = z;
+    let fx = 0;
+    let fz = 0;
+    if (camera) {
+      const e = camera.matrixWorld.elements;
+      const rx = -e[8];
+      const rz = -e[10];
+      const len = Math.sqrt(rx * rx + rz * rz);
+      if (len >= 0.25) {
+        cullBehind = true;
+        camX = camera.position.x;
+        camZ = camera.position.z;
+        fx = rx / len;
+        fz = rz / len;
+      }
+    }
+    if (hasLast && !changed) {
+      const dx = x - lastX;
+      const dz = z - lastZ;
+      const moved = dx * dx + dz * dz >= MOVE_BEFORE_REFRESH * MOVE_BEFORE_REFRESH;
+      const turned = cullBehind && (lastFx * fx + lastFz * fz < 0.85);
+      if (!moved && !turned) return;
+    }
+    hasLast = true;
+    lastX = x;
+    lastZ = z;
+    lastFx = cullBehind ? fx : 0;
+    lastFz = cullBehind ? fz : 0;
+    close.length = 0;
+    let used = 0;
+    const maxDistSq = LEAFY_RANGE * LEAFY_RANGE;
     for (const { spots } of cells.values()) {
-      for (const spot of spots) {
-        const distance = Math.hypot(spot[0] - x, spot[1] - z);
-        if (distance < LEAFY_RANGE) close.push({ spot, distance });
+      for (let i = 0; i < spots.length; i++) {
+        const spot = spots[i];
+        const sx = spot[0];
+        const sz = spot[1];
+        if (cullBehind && (sx - camX) * fx + (sz - camZ) * fz < -55) continue;
+        const dx = sx - x;
+        const dz = sz - z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < maxDistSq) {
+          let entry = entryPool[used];
+          if (!entry) {
+            entry = { spot, distance: 0 };
+            entryPool[used] = entry;
+          } else {
+            entry.spot = spot;
+          }
+          entry.distance = Math.sqrt(dSq);
+          close.push(entry);
+          used++;
+        }
       }
     }
     close.sort((a, b) => a.distance - b.distance);
     leafyArea.value.set(x, z, close[LEAFY_MOST]?.distance ?? LEAFY_RANGE);
-    close.length = Math.min(close.length, LEAFY_MOST);
-    for (const { kind, meshes } of pools) {
-      const group = close.map(({ spot }) => spot).filter((spot) => kindOf(spot[0], spot[1]) === kind);
-      for (const mesh of meshes) {
+    const count = Math.min(close.length, LEAFY_MOST);
+    byKind.palm.length = 0;
+    byKind.mango.length = 0;
+    byKind.jackfruit.length = 0;
+    for (let i = 0; i < count; i++) {
+      const spot = close[i].spot;
+      byKind[kindOf(spot[0], spot[1])].push(spot);
+    }
+    for (let p = 0; p < pools.length; p++) {
+      const { kind, meshes } = pools[p];
+      const group = byKind[kind];
+      for (let m = 0; m < meshes.length; m++) {
+        const mesh = meshes[m];
         mesh.position.set(x, 0, z);
         mesh.count = group.length;
         mesh.visible = group.length > 0;

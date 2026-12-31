@@ -13,10 +13,13 @@ const profiles = {
   Storm:   [1,    1,    1,    1,    0.75, 0],
 };
 
+const PERIYAR_AREAS = new Set(['Aluva Manappuram', 'Periyar Nagar', 'Mangalapuzha']);
+const URBAN_AREAS = new Set(['Aluva Town', 'Kalamassery', 'Edappally', 'Kakkanad', 'CUSAT']);
+
 function regionAt(x, z) {
   const area = neighbourhoodAt(x, z);
-  if (['Aluva Manappuram', 'Periyar Nagar', 'Mangalapuzha'].includes(area)) return 'Periyar';
-  if (['Aluva Town', 'Kalamassery', 'Edappally', 'Kakkanad', 'CUSAT'].includes(area)) return 'Urban';
+  if (PERIYAR_AREAS.has(area)) return 'Periyar';
+  if (URBAN_AREAS.has(area)) return 'Urban';
   return 'Lowlands';
 }
 
@@ -55,15 +58,21 @@ export function createWeather(x, z) {
   let day = 0;
   let minute = 600;
   let target;
+  let lastRegionX = x;
+  let lastRegionZ = z;
   const weather = {
     wetness: 0,
     region: regionAt(x, z),
 
     advance(seconds, x, z) {
-      const region = regionAt(x, z);
-      if (region !== weather.region) {
-        weather.region = region;
-        selectTarget();
+      if (x !== lastRegionX || z !== lastRegionZ) {
+        lastRegionX = x;
+        lastRegionZ = z;
+        const region = regionAt(x, z);
+        if (region !== weather.region) {
+          weather.region = region;
+          selectTarget();
+        }
       }
       if (!Number.isFinite(seconds)) return;
       while (seconds > 0) {
@@ -72,10 +81,12 @@ export function createWeather(x, z) {
         const rain = weather.rain;
         // Rebase on the live values so a region change can replace the
         // destination immediately without changing the current appearance.
-        fields.forEach((key, i) => {
-          const end = profiles[target][i];
+        const endValues = profiles[target];
+        for (let i = 0; i < fields.length; i++) {
+          const key = fields[i];
+          const end = endValues[i];
           weather[key] = dt === remaining ? end : weather[key] + (end - weather[key]) * dt / remaining;
-        });
+        }
         // Exact exponential response to a linear rainfall ramp. The road
         // wets quickly and retains moisture after the rain has stopped.
         const tau = weather.rain > rain ? 6 : 32;
@@ -97,6 +108,8 @@ export function createWeather(x, z) {
     jump(idx, x, z) {
       minute = [600, 1080, 1260, 600][idx];
       if (idx === 3) day += (5 - day % 4) % 4;
+      lastRegionX = x;
+      lastRegionZ = z;
       weather.region = regionAt(x, z);
       const profile = idx === 3 ? profiles.Storm : profiles.Clear;
       fields.forEach((key, i) => { weather[key] = profile[i]; });
@@ -124,6 +137,8 @@ export function createWeather(x, z) {
           !Array.isArray(data.values) || data.values.length !== fields.length || !data.values.every(unit)) return false;
       day = data.day;
       minute = data.minute;
+      lastRegionX = NaN;
+      lastRegionZ = NaN;
       weather.region = data.region;
       weather.wetness = data.wetness;
       fields.forEach((key, i) => { weather[key] = data.values[i]; });

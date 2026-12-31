@@ -15,16 +15,21 @@ const keys = [
 ];
 
 export function daylight(weather) {
-  const i = keys.findIndex(row => row[0] > weather.hour);
+  let i = 1;
+  while (i < keys.length - 1 && keys[i][0] <= weather.hour) i++;
   const a = keys[i - 1], b = keys[i];
   const f = (weather.hour - a[0]) / (b[0] - a[0]);
-  const [, day, twilight, night, elevation, azimuth] =
-    a.map((v, j) => MathUtils.lerp(v, b[j], f));
+  const day = MathUtils.lerp(a[1], b[1], f);
+  const twilight = MathUtils.lerp(a[2], b[2], f);
+  const night = MathUtils.lerp(a[3], b[3], f);
+  const elevation = MathUtils.lerp(a[4], b[4], f);
+  const azimuth = MathUtils.lerp(a[5], b[5], f);
   const cover = Math.min(1, weather.cloud * 0.68 + weather.rain * 0.32 + weather.mist * 0.25);
   // Keep the night exposure and moonlight even under a full storm deck.
   const shade = cover * (1 - night * 0.86);
+  const lit = 1 - shade;
   return {
-    weights: [day * (1 - shade), twilight * (1 - shade), night * (1 - shade), shade],
+    weights: [day * lit, twilight * lit, night * lit, shade],
     elevation, azimuth, night, cover,
   };
 }
@@ -33,16 +38,29 @@ const color = new Color();
 const sample = new Color();
 export function blendPresets(presets, weights, colors) {
   const result = {};
-  const mix = get => weights.reduce((sum, w, i) => sum + w * get(presets[i]), 0);
-  for (const [key, value] of Object.entries(presets[0])) {
+  const first = presets[0];
+  const count = weights.length;
+  for (const key in first) {
+    const value = first[key];
     if (colors.includes(key)) {
       color.setRGB(0, 0, 0);
-      presets.forEach((p, i) => color.add(sample.setHex(p[key]).multiplyScalar(weights[i])));
+      for (let i = 0; i < count; i++) {
+        color.add(sample.setHex(presets[i][key]).multiplyScalar(weights[i]));
+      }
       result[key] = color.getHex();
     } else if (Array.isArray(value)) {
-      result[key] = value.map((_, j) => mix(p => p[key][j]));
+      const len = value.length;
+      const out = new Array(len);
+      for (let j = 0; j < len; j++) {
+        let sum = 0;
+        for (let i = 0; i < count; i++) sum += weights[i] * presets[i][key][j];
+        out[j] = sum;
+      }
+      result[key] = out;
     } else if (typeof value === 'number') {
-      result[key] = mix(p => p[key]);
+      let sum = 0;
+      for (let i = 0; i < count; i++) sum += weights[i] * presets[i][key];
+      result[key] = sum;
     }
   }
   return result;

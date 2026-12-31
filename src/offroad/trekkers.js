@@ -77,7 +77,9 @@ export function createTrekkers(scene, paths) {
     mesh.rotation.set(-Math.atan2(front - back, AXLE * 2), jeep.yaw, Math.atan2(left - right, TRACK * 2), 'YXZ');
     mesh.visible = true;
     for (const wheel of jeep.wheels) wheel.rotation.x += (jeep.speed * dt) / wheel.position.y;
-    Object.assign(box, { r: jeep.yaw, vx: sin * jeep.speed, vz: cos * jeep.speed });
+    box.r = jeep.yaw;
+    box.vx = sin * jeep.speed;
+    box.vz = cos * jeep.speed;
   }
 
   return {

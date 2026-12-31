@@ -33,7 +33,12 @@ export function createSoundscape(ctx, { highway, waters, treesNear }) {
   const surroundings = { trees: [], highwayDistance: Infinity, waterDistance: Infinity };
   const world = {};
   let surveyIn = 0;
-  let mix = { level: 0, cutoff: OPEN_AIR.cutoff };
+  let mixLevel = 0;
+  let mixCutoff = OPEN_AIR.cutoff;
+  let lastLevel = 0;
+  let lastCutoff = OPEN_AIR.cutoff;
+  let lx = NaN, ly = NaN, lz = NaN;
+  let fx = NaN, fy = NaN, fz = NaN;
 
   function survey({ x, z }) {
     surveyIn = SURVEY_SECONDS;
@@ -43,21 +48,36 @@ export function createSoundscape(ctx, { highway, waters, treesNear }) {
   }
 
   function placeListener({ x, y, z }, facing) {
-    ctx.listener.setPosition(x, y, z);
-    ctx.listener.setOrientation(facing.x, facing.y, facing.z, 0, 1, 0);
+    if (Math.abs(x - lx) > 0.001 || Math.abs(y - ly) > 0.001 || Math.abs(z - lz) > 0.001) {
+      lx = x; ly = y; lz = z;
+      ctx.listener.setPosition(x, y, z);
+    }
+    if (Math.abs(facing.x - fx) > 0.001 || Math.abs(facing.y - fy) > 0.001 || Math.abs(facing.z - fz) > 0.001) {
+      fx = facing.x; fy = facing.y; fz = facing.z;
+      ctx.listener.setOrientation(fx, fy, fz, 0, 1, 0);
+    }
   }
 
   return {
     update(scene, dt, audible) {
-      mix = smoothSoundscape(mix, scene.inside, audible, dt);
-      master.gain.value = mix.level;
-      muffle.frequency.value = mix.cutoff;
+      const targetLevel = audible ? (scene.inside ? CABIN.level : OPEN_AIR.level) * LEVEL : 0;
+      const targetCutoff = scene.inside ? CABIN.cutoff : OPEN_AIR.cutoff;
+      mixLevel = approach(mixLevel, targetLevel, dt, FADE_SECONDS);
+      mixCutoff = approach(mixCutoff, targetCutoff, dt, FADE_SECONDS);
+      if (Math.abs(mixLevel - lastLevel) > 1e-4) {
+        lastLevel = mixLevel;
+        master.gain.value = mixLevel;
+      }
+      if (Math.abs(mixCutoff - lastCutoff) > 0.5) {
+        lastCutoff = mixCutoff;
+        muffle.frequency.value = mixCutoff;
+      }
       if (!audible) return;
       surveyIn -= dt;
       if (surveyIn <= 0) survey(scene.listener);
       placeListener(scene.listener, scene.facing);
       Object.assign(world, scene, surroundings);
-      layers.forEach((layer) => layer.update(world, dt));
+      for (let i = 0; i < layers.length; i++) layers[i].update(world, dt);
     },
   };
 }

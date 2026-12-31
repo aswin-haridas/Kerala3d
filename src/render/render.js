@@ -19,13 +19,16 @@ const FULLSCREEN_VERTEX = `
 
 const VIEW_FROM_DEPTH = `
   uniform sampler2D tDepth;
-  uniform mat4 uInverseProjection;
+  uniform vec2 uDepthParams;
+  uniform vec2 uProjectionScale;
+  uniform vec2 uDepthSize;
+  uniform vec2 uInvDepthSize;
   vec3 viewAt(vec2 uv) {
-    vec2 size = vec2(textureSize(tDepth, 0));
-    vec2 pixel = clamp(floor(uv * size), vec2(0.0), size - 1.0);
+    vec2 pixel = clamp(floor(uv * uDepthSize), vec2(0.0), uDepthSize - 1.0);
     float depth = texelFetch(tDepth, ivec2(pixel), 0).r;
-    vec4 spot = uInverseProjection * vec4(vec3((pixel + 0.5) / size, depth) * 2.0 - 1.0, 1.0);
-    return spot.xyz / spot.w;
+    vec2 ndc = (pixel + 0.5) * uInvDepthSize * 2.0 - 1.0;
+    float z = -uDepthParams.x / (depth * 2.0 - 1.0 + uDepthParams.y);
+    return vec3(ndc / uProjectionScale * -z, z);
   }
   vec3 nearestStep(vec3 spot, vec2 stride) {
     vec3 ahead = viewAt(vUv + stride) - spot;
@@ -36,7 +39,6 @@ const VIEW_FROM_DEPTH = `
 
 const OCCLUSION_FRAGMENT = `
   varying vec2 vUv;
-  uniform vec2 uProjectionScale;
   ${VIEW_FROM_DEPTH}
   const int SAMPLES = 8;
   const float RADIUS = 1.1;
@@ -44,7 +46,7 @@ const OCCLUSION_FRAGMENT = `
     vec3 spot = viewAt(vUv);
     float distance = -spot.z;
     if (distance > 140.0) { gl_FragColor = vec4(1.0); return; }
-    vec2 pixel = 2.0 / vec2(textureSize(tDepth, 0));
+    vec2 pixel = 2.0 * uInvDepthSize;
     vec3 normal = normalize(cross(nearestStep(spot, vec2(pixel.x, 0.0)), nearestStep(spot, vec2(0.0, pixel.y))));
     float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
     float reach = max(RADIUS, distance * 0.025);
@@ -66,9 +68,9 @@ const OCCLUSION_FRAGMENT = `
 const VIEW_Z = `
   uniform sampler2D tDepth;
   uniform vec2 uDepthParams;
+  uniform vec2 uDepthSize;
   float viewZAt(vec2 uv) {
-    vec2 size = vec2(textureSize(tDepth, 0));
-    vec2 pixel = clamp(floor(uv * size), vec2(0.0), size - 1.0);
+    vec2 pixel = clamp(floor(uv * uDepthSize), vec2(0.0), uDepthSize - 1.0);
     float depth = texelFetch(tDepth, ivec2(pixel), 0).r;
     return -uDepthParams.x / (depth * 2.0 - 1.0 + uDepthParams.y);
   }
@@ -225,13 +227,15 @@ const COMPOSITE_FRAGMENT = `
 const DETAIL_FRAGMENT = `
   varying vec2 vUv;
   uniform sampler2D tDiffuse;
+  uniform vec2 uTexelSize;
   uniform float uTime;
   uniform float uMotionBlur;
   uniform float uStrength;
   float lightAt(vec2 uv) { return dot(texture2D(tDiffuse, uv).rgb, vec3(0.299, 0.587, 0.114)); }
   void main() {
-    vec2 pixel = 1.0 / vec2(textureSize(tDiffuse, 0));
-    vec3 color = clamp(texture2D(tDiffuse, vUv).rgb, 0.0, 1.0);
+    vec2 pixel = uTexelSize;
+    vec3 center = texture2D(tDiffuse, vUv).rgb;
+    vec3 color = clamp(center, 0.0, 1.0);
     float roadside = smoothstep(0.12, 0.38, abs(vUv.x - 0.5));
     float underfoot = 1.0 - smoothstep(0.0, 0.16, vUv.y);
     float blur = clamp(uMotionBlur, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.55, vUv.y)) * max(roadside, underfoot);
@@ -250,8 +254,8 @@ const DETAIL_FRAGMENT = `
     }
     vec2 lens = vUv - 0.5;
     vec2 fringe = lens * dot(lens, lens) * 0.003 * uStrength;
-    color.r += texture2D(tDiffuse, vUv - fringe).r - texture2D(tDiffuse, vUv).r;
-    color.b += texture2D(tDiffuse, vUv + fringe).b - texture2D(tDiffuse, vUv).b;
+    color.r += texture2D(tDiffuse, vUv - fringe).r - center.r;
+    color.b += texture2D(tDiffuse, vUv + fringe).b - center.b;
     color = clamp(color, 0.0, 1.0);
     float light = dot(color, vec3(0.299, 0.587, 0.114));
     vec4 beside = vec4(
@@ -290,12 +294,18 @@ export function createPipeline(renderer, scene, camera) {
     depthTexture: new THREE.DepthTexture(size.x, size.y, THREE.FloatType),
   });
   const occlusionTarget = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-  const depth = {
-    tDepth: { value: sceneTarget.depthTexture },
-    uInverseProjection: { value: camera.projectionMatrixInverse },
-  };
+  const tDepth = { value: sceneTarget.depthTexture };
   const depthParams = { value: new THREE.Vector2() };
-  const occlusion = new FullScreenQuad(screenMaterial(OCCLUSION_FRAGMENT, { ...depth, uProjectionScale: { value: new THREE.Vector2() } }));
+  const projectionScale = { value: new THREE.Vector2() };
+  const depthSize = { value: new THREE.Vector2(1, 1) };
+  const invDepthSize = { value: new THREE.Vector2(1, 1) };
+  const occlusion = new FullScreenQuad(screenMaterial(OCCLUSION_FRAGMENT, {
+    tDepth,
+    uDepthParams: depthParams,
+    uProjectionScale: projectionScale,
+    uDepthSize: depthSize,
+    uInvDepthSize: invDepthSize,
+  }));
   const look = {
     uSunScreen: { value: new THREE.Vector2(0.5, 0.7) },
     uSunColor: { value: new THREE.Color(0xfff5dc) },
@@ -311,8 +321,9 @@ export function createPipeline(renderer, scene, camera) {
     uMotionBlur: { value: 0 },
   };
   const composite = new ShaderPass(screenMaterial(COMPOSITE_FRAGMENT, {
-    tDepth: depth.tDepth,
+    tDepth,
     uDepthParams: depthParams,
+    uDepthSize: depthSize,
     uSunScreen: look.uSunScreen,
     uSunColor: look.uSunColor,
     uSunStrength: look.uSunStrength,
@@ -323,7 +334,7 @@ export function createPipeline(renderer, scene, camera) {
     uStrength: look.uStrength,
     uBalance: look.uBalance,
     uWetness: look.uWetness,
-    uProjectionScale: { value: new THREE.Vector2() },
+    uProjectionScale: projectionScale,
     uViewUp: { value: new THREE.Vector3(0, 1, 0) },
     tScene: { value: sceneTarget.texture },
     tOcclusion: { value: occlusionTarget.texture },
@@ -335,6 +346,7 @@ export function createPipeline(renderer, scene, camera) {
   const fxaa = new ShaderPass(FXAAShader);
   const detail = new ShaderPass(screenMaterial(DETAIL_FRAGMENT, {
     tDiffuse: { value: null },
+    uTexelSize: invDepthSize,
     uTime: look.uTime,
     uMotionBlur: look.uMotionBlur,
     uStrength: look.uStrength,
@@ -345,14 +357,16 @@ export function createPipeline(renderer, scene, camera) {
   const resize = () => {
     renderer.getDrawingBufferSize(size);
     sceneTarget.setSize(size.x, size.y);
+    depthSize.value.set(size.x, size.y);
+    invDepthSize.value.set(1 / size.x, 1 / size.y);
     half.set(Math.max(1, Math.floor(size.x * 0.5)), Math.max(1, Math.floor(size.y * 0.5)));
     quarter.set(Math.max(1, Math.floor(size.x * 0.25)), Math.max(1, Math.floor(size.y * 0.25)));
     occlusionTarget.setSize(half.x, half.y);
     composite.uniforms.uOcclusionTexel.value.set(1 / half.x, 1 / half.y);
     composite.uniforms.uAspect.value = size.x / size.y;
     fxaa.uniforms.resolution.value.set(1 / size.x, 1 / size.y);
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.setPixelRatio(1);
+    composer.setSize(size.x, size.y);
     bloom.setSize(quarter.x, quarter.y);
   };
   resize();
@@ -373,10 +387,9 @@ export function createPipeline(renderer, scene, camera) {
       depthParams.value.set(elements[14], elements[10]);
       renderer.setRenderTarget(sceneTarget);
       renderer.render(scene, camera);
-      composite.uniforms.uProjectionScale.value.set(elements[0], elements[5]);
+      projectionScale.value.set(elements[0], elements[5]);
       composite.uniforms.uViewUp.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
       if (look.uStrength.value > 0.001) {
-        occlusion.material.uniforms.uProjectionScale.value.set(elements[0], elements[5]);
         renderer.setRenderTarget(occlusionTarget);
         occlusion.render(renderer);
       }

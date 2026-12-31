@@ -363,31 +363,50 @@ function prepareNight() {
   showLamps(visible);
 }
 
+const areaLightEntries = Array.from({ length: AREA_LIGHT_POOL_SIZE }, () => ({ spec: null, d: Infinity }));
+const _lampOffColor = new THREE.Color(0xe5e7eb);
+const _lampOnColor = new THREE.Color(0xfff0b2);
+const _lampColor = new THREE.Color();
+
 function updateAreaLights(x, z, scale) {
   if (scale <= 0) {
     lastAreaX = Infinity;
     lastAreaZ = Infinity;
-    AREA_LIGHTS.forEach((light) => { light.intensity = 0; });
+    for (let i = 0; i < AREA_LIGHTS.length; i++) AREA_LIGHTS[i].intensity = 0;
     return;
   }
   lastAreaX = x;
   lastAreaZ = z;
-  const nearest = AREA_LIGHT_SPECS
-    .map((spec) => ({ spec, d: Math.hypot(spec.x - x, spec.z - z) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, AREA_LIGHTS.length);
-  AREA_LIGHTS.forEach((light, i) => {
-    const entry = nearest[i];
-    if (!entry) {
-      light.intensity = 0;
-      return;
+  const count = AREA_LIGHTS.length;
+  for (let i = 0; i < count; i++) {
+    areaLightEntries[i].spec = null;
+    areaLightEntries[i].d = Infinity;
+  }
+  for (let i = 0; i < AREA_LIGHT_SPECS.length; i++) {
+    const spec = AREA_LIGHT_SPECS[i];
+    const d = (spec.x - x) * (spec.x - x) + (spec.z - z) * (spec.z - z);
+    if (d >= areaLightEntries[count - 1].d) continue;
+    let pos = count - 1;
+    while (pos > 0 && d < areaLightEntries[pos - 1].d) {
+      areaLightEntries[pos].spec = areaLightEntries[pos - 1].spec;
+      areaLightEntries[pos].d = areaLightEntries[pos - 1].d;
+      pos--;
     }
-    const { spec } = entry;
+    areaLightEntries[pos].spec = spec;
+    areaLightEntries[pos].d = d;
+  }
+  for (let i = 0; i < count; i++) {
+    const light = AREA_LIGHTS[i];
+    const spec = areaLightEntries[i].spec;
+    if (!spec) {
+      light.intensity = 0;
+      continue;
+    }
     light.color.setHex(spec.color);
     light.distance = spec.dist;
     light.position.set(spec.x, spec.y, spec.z);
     light.intensity = spec.base * scale;
-  });
+  }
 }
 
 let bmwHeadMat = null;
@@ -450,22 +469,26 @@ function applyTime(refresh = false) {
   scene.fog.color.setHex(t.fog);
   scene.fog.density = state.mapView ? 0 : t.fogDensity;
   animatables.signGlow = t.signGlow;
-  animatables.signMats.forEach((m) => {
-    m.emissiveIntensity = t.signGlow;
-  });
+  const signMats = animatables.signMats;
+  for (let i = 0; i < signMats.length; i++) {
+    signMats[i].emissiveIntensity = t.signGlow;
+  }
   const lampLevel = THREE.MathUtils.smoothstep(t.lampGlow, 0.3, 0.9);
-  const lampColor = new THREE.Color(0xe5e7eb).lerp(new THREE.Color(0xfff0b2), lampLevel);
-  animatables.lamps.forEach((b) => {
-    b.material.color.copy(lampColor);
-    if ('emissive' in b.material) {
-      b.material.emissive.setHex(0xffcb6e);
-      b.material.emissiveIntensity = lampLevel * t.lampGlow * 1.4;
+  _lampColor.copy(_lampOffColor).lerp(_lampOnColor, lampLevel);
+  const lamps = animatables.lamps;
+  const lampEmissive = lampLevel * t.lampGlow * 1.4;
+  for (let i = 0; i < lamps.length; i++) {
+    const mat = lamps[i].material;
+    mat.color.copy(_lampColor);
+    if ('emissive' in mat) {
+      mat.emissive.setHex(0xffcb6e);
+      mat.emissiveIntensity = lampEmissive;
     }
-  });
+  }
   updateAreaLights(state.x, state.z, t.areaLightScale);
-  bmwHeadlights.forEach((hl, index) => {
-    hl.intensity = ridingBike && index === 1 ? 0 : t.headlightIntensity;
-  });
+  for (let i = 0; i < bmwHeadlights.length; i++) {
+    bmwHeadlights[i].intensity = ridingBike && i === 1 ? 0 : t.headlightIntensity;
+  }
   showLamps(t.areaLightScale > 0 || t.headlightIntensity > 0);
   if (bmwHeadMat) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
@@ -656,12 +679,26 @@ const backfire = createBackfire(playerAuto);
 const tyreMarks = createTyreMarks(scene);
 const tyreMarkPos = new THREE.Vector3();
 const tyreMarkContacts = [];
+let tyreMarksActive = false;
+let playerMatrixFresh = false;
+
+function ensurePlayerMatrixWorld() {
+  if (!playerMatrixFresh) {
+    playerAuto.updateMatrixWorld(true);
+    playerMatrixFresh = true;
+  }
+}
 
 function leaveTyreMarks(offroad) {
-  if (!activeWheels.length || sinking) return tyreMarks.breakAll();
-  playerAuto.updateMatrixWorld(true);
+  if (!activeWheels.length || sinking) {
+    tyreMarksActive = false;
+    return tyreMarks.breakAll();
+  }
+  if (!offroad && Math.abs(car.speed) < 0.5 && !carInput.handbrake && !tyreMarksActive) return;
+  ensurePlayerMatrixWorld();
   const width = ridingBike ? 0.12 : 0.22;
-  tyreMarkContacts.length = 0;
+  let count = 0;
+  let anyActive = false;
   for (let i = 0; i < activeWheels.length; i++) {
     const pivot = activeWheels[i];
     const wheel = offroad ? mountainDrive.wheelState(pivot) : null;
@@ -678,10 +715,25 @@ function leaveTyreMarks(offroad) {
       offRoad: carInput.offRoad,
       wheel,
     });
+    if (strength > 0.01) anyActive = true;
     const dirt = offroad ? wheel.ground.mud > 0.15 || wheel.sink > 0.008 : carInput.offRoad;
-    tyreMarkContacts.push({ id: i, x: tyreMarkPos.x, y: tyreMarkPos.y - radius, z: tyreMarkPos.z, width, strength, dirt });
+    let entry = tyreMarkContacts[count];
+    if (!entry) {
+      entry = { id: i, x: 0, y: 0, z: 0, width, strength, dirt };
+      tyreMarkContacts.push(entry);
+    }
+    entry.id = i;
+    entry.x = tyreMarkPos.x;
+    entry.y = tyreMarkPos.y - radius;
+    entry.z = tyreMarkPos.z;
+    entry.width = width;
+    entry.strength = strength;
+    entry.dirt = dirt;
+    count++;
   }
+  tyreMarkContacts.length = count;
   tyreMarks.step(tyreMarkContacts);
+  tyreMarksActive = anyActive;
 }
 
 function showCarProgress({ lengthComputable, loaded, total }) {
@@ -1230,13 +1282,30 @@ const GARAGE_FARTHEST = Math.max(...Object.values(GARAGE_SHOTS).map(({ distance 
 const blocksGarageView = ({ mesh, box }) => Math.hypot(mesh.position.x - car.x, mesh.position.z - car.z) < GARAGE_FARTHEST + box.hd + 1;
 const trafficShadows = createContactShadows(scene, animatables.traffic.length);
 function shadeUnderTraffic() {
+  if (!state.mapView) {
+    camera.getWorldDirection(tmpAhead);
+    const hLen = Math.hypot(tmpAhead.x, tmpAhead.z);
+    if (hLen > 1e-4) trafficShadows.setCamera(camera.position.x, camera.position.z, tmpAhead.x / hLen, tmpAhead.z / hLen);
+    else trafficShadows.setCamera(camera.position.x, camera.position.z, 0, 0);
+  } else {
+    trafficShadows.setCamera(camera.position.x, camera.position.z, 0, 0);
+  }
   trafficShadows.clear();
-  animatables.traffic.filter(({ mesh, placed, box }) => mesh.visible && placed && box)
-    .forEach(({ mesh, box }) => trafficShadows.add(mesh.matrixWorld, box.hw * 3, box.hd * 2.6));
+  const traffic = animatables.traffic;
+  for (let i = 0; i < traffic.length; i++) {
+    const v = traffic[i];
+    if (v.mesh.visible && v.placed && v.box) {
+      trafficShadows.add(v.mesh.matrixWorld, v.box.hw * 3, v.box.hd * 2.6);
+    }
+  }
   trafficShadows.finish();
 }
 function hideTrafficInView() {
-  animatables.traffic.filter(blocksGarageView).forEach(({ mesh }) => { mesh.visible = false; });
+  const traffic = animatables.traffic;
+  for (let i = 0; i < traffic.length; i++) {
+    const v = traffic[i];
+    if (blocksGarageView(v)) v.mesh.visible = false;
+  }
   shadeUnderTraffic();
 }
 
@@ -1894,7 +1963,8 @@ const STEEPEST_GRADE = 0.25;
 const damp = THREE.MathUtils.damp;
 
 function tiltAlong(heading, reach) {
-  const [dx, dz] = [Math.sin(heading) * reach, Math.cos(heading) * reach];
+  const dx = Math.sin(heading) * reach;
+  const dz = Math.cos(heading) * reach;
   const rise = vehicleGround(car.x + dx, car.z + dz, car.ground) - vehicleGround(car.x - dx, car.z - dz, car.ground);
   return Math.abs(rise) < reach * 2 * STEEPEST_GRADE ? Math.atan2(rise, reach * 2) : 0;
 }
@@ -1908,10 +1978,13 @@ function poseCar(handbrake, dt) {
   playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
   turnSteeringWheels();
-  activeWheels.forEach((wheel) => {
+  const travel = car.speed * dt;
+  const rake = ridingBike ? 0.45 : 0;
+  for (let i = 0; i < activeWheels.length; i++) {
+    const wheel = activeWheels[i];
     const locked = handbrake && wheel.position.z < 0;
-    poseRoadWheel(wheel, locked ? 0 : car.speed * dt, car.steer, wheel.userData.radius, ridingBike ? 0.45 : 0);
-  });
+    poseRoadWheel(wheel, locked ? 0 : travel, car.steer, wheel.userData.radius, rake);
+  }
 
   const turnAcceleration = car.speed * car.yawRate;
   const roll = ridingBike
@@ -1922,7 +1995,11 @@ function poseCar(handbrake, dt) {
   chassis.rotation.x = damp(chassis.rotation.x, pitch, 7, dt);
   wheelRig.rotation.z = ridingBike ? chassis.rotation.z : 0;
 
-  if (bmwTailMat) bmwTailMat.emissiveIntensity = car.braking ? 2.1 : 0.65;
+  if (bmwTailMat) {
+    const tailGlow = car.braking ? 2.1 : 0.65;
+    if (bmwTailMat.emissiveIntensity !== tailGlow) bmwTailMat.emissiveIntensity = tailGlow;
+  }
+  playerMatrixFresh = false;
 }
 
 function turnSteeringWheels() {
@@ -1935,10 +2012,11 @@ function poseInMountains() {
   turnSteeringWheels();
   chassis.rotation.set(0, 0, 0);
   wheelRig.rotation.z = 0;
+  playerMatrixFresh = false;
 }
 
 function sitInCar() {
-  playerAuto.updateMatrixWorld(true);
+  ensurePlayerMatrixWorld();
   camera.position.copy(DRIVER_EYE);
   chassis.localToWorld(camera.position);
   camera.rotation.set(state.driverPitch + car.slope, car.heading + Math.PI + state.chaseYawOffset, 0, 'YXZ');
@@ -2121,10 +2199,18 @@ function drawMinimap() {
   mmCtx.translate(-size / 2, -size / 2);
   drawMapBase(mmCtx, centerX, centerZ, half, toMapX, toMapY, scale);
   stream.drawRoads(mmCtx, toMapX, toMapY, scale);
-  const nextTarget = LANDMARKS.find((lm) => !collected.has(lm.id));
-  LANDMARKS.filter((lm) => lm !== nextTarget).forEach((lm) => {
+  let nextTarget = null;
+  for (let i = 0; i < LANDMARKS.length; i++) {
+    if (!collected.has(LANDMARKS[i].id)) {
+      nextTarget = LANDMARKS[i];
+      break;
+    }
+  }
+  for (let i = 0; i < LANDMARKS.length; i++) {
+    const lm = LANDMARKS[i];
+    if (lm === nextTarget) continue;
     drawMinimapDot(toMapX(lm.x), toMapY(lm.z), 7, collected.has(lm.id) ? '#22c55e' : '#f4b942');
-  });
+  }
   if (inOriginal(state.x, state.z) && nextTarget && !waypoint.active()) {
     drawMinimapDot(...keepInRing(toMapX(nextTarget.x), toMapY(nextTarget.z), size), 11, '#19e0d2');
   }
@@ -2162,7 +2248,7 @@ const tmpAhead = new THREE.Vector3();
 
 const ARRIVAL_RANGE = 320;
 const ARRIVAL_BUDGET_MS = 30;
-const DRIVING_BUDGET_MS = 4;
+const DRIVING_BUDGET_MS = 2;
 const LOADING_BUDGET_MS = 100;
 const VISIBLE_RANGE = 1000;
 let lastEngineText = '';
@@ -2253,15 +2339,22 @@ function renderGarage(time, dt) {
   pipeline.render();
 }
 
-const holds = ({ mesh, box }, x, z) => {
-  const [dx, dz] = [x - mesh.position.x, z - mesh.position.z];
-  const [sin, cos] = [Math.sin(box.r ?? 0), Math.cos(box.r ?? 0)];
+const TRAFFIC_VISIBLE_SQ = TRAFFIC_VISIBLE * TRAFFIC_VISIBLE;
+function holds(v, x, z) {
+  const box = v.box;
+  const dx = x - v.mesh.position.x;
+  const dz = z - v.mesh.position.z;
+  const maxR = box.hw + box.hd + 0.5;
+  if (dx > maxR || dx < -maxR || dz > maxR || dz < -maxR) return false;
+  const r = box.r ?? 0;
+  const sin = Math.sin(r);
+  const cos = Math.cos(r);
   return Math.abs(dx * cos - dz * sin) < box.hw + 0.3 && Math.abs(dx * sin + dz * cos) < box.hd + 0.5;
-};
-const coversCamera = (v) => {
+}
+function coversCamera(v) {
   const { x, z } = camera.position;
-  return holds(v, x, z) || holds(v, (x + state.x) / 2, (z + state.z) / 2);
-};
+  return holds(v, x, z) || holds(v, (x + state.x) * 0.5, (z + state.z) * 0.5);
+}
 
 function stepTraffic(dt) {
   const metroList = animatables.metroTrains;
@@ -2287,6 +2380,20 @@ function stepTraffic(dt) {
   }
   const playerAlong = cachedPlayerAlong;
 
+  const cullBehind = !state.mapView && !glide;
+  let camFx = 0;
+  let camFz = 0;
+  const camX = camera.position.x;
+  const camZ = camera.position.z;
+  if (cullBehind) {
+    camera.getWorldDirection(tmpAhead);
+    const hLen = Math.hypot(tmpAhead.x, tmpAhead.z);
+    if (hLen > 1e-4) {
+      camFx = tmpAhead.x / hLen;
+      camFz = tmpAhead.z / hLen;
+    }
+  }
+
   const trafficList = animatables.traffic;
   const playerObs = playerObstacle(car);
   streetTraffic.update(car, !state.mapView && !inOriginal(car.x, car.z) && !inMountains(car.x, car.z), dt);
@@ -2294,7 +2401,20 @@ function stepTraffic(dt) {
   for (let i = 0; i < trafficList.length; i++) {
     const v = trafficList[i];
     if (!v.curve) continue;
-    v.mesh.visible = state.mapView || (Math.hypot(v.mesh.position.x - state.x, v.mesh.position.z - state.z) < TRAFFIC_VISIBLE && !(glide && blocksGarageView(v)) && !coversCamera(v));
+    const vx = v.mesh.position.x;
+    const vz = v.mesh.position.z;
+    const vdx = vx - state.x;
+    const vdz = vz - state.z;
+    let visible = state.mapView;
+    if (!visible && vdx * vdx + vdz * vdz < TRAFFIC_VISIBLE_SQ && !(glide && blocksGarageView(v)) && !coversCamera(v)) {
+      if (cullBehind && (camFx !== 0 || camFz !== 0)) {
+        const margin = Math.max(25, (v.box?.hd ?? 4) + 15);
+        visible = (vx - camX) * camFx + (vz - camZ) * camFz >= -margin;
+      } else {
+        visible = true;
+      }
+    }
+    v.mesh.visible = visible;
     const len = v.curveLen;
     v.curve.getTangentAt(THREE.MathUtils.clamp(v.t, 0, 1), tmpTan);
     tmpTan.y = 0;
@@ -2396,13 +2516,18 @@ function stepTraffic(dt) {
     const wx = tmpPt.x + rightX * off + leftX * avoidOff;
     const wz = tmpPt.z + rightZ * off + leftZ * avoidOff;
 
-    const aheadX = tmpTan.x * v.dir * AXLE_REACH;
-    const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
-    const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
     const yaw = Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir);
-    rollWheels(v, wx, wz);
-    v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
-    v.mesh.rotation.set(-climb - hill, yaw, 0, 'YXZ');
+    if (visible) {
+      const aheadX = tmpTan.x * v.dir * AXLE_REACH;
+      const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
+      const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
+      rollWheels(v, wx, wz);
+      v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
+      v.mesh.rotation.set(-climb - hill, yaw, 0, 'YXZ');
+    } else {
+      v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
+      v.mesh.rotation.set(-climb, yaw, 0, 'YXZ');
+    }
     v.placed = true;
     if (v.box) {
       v.box.r = yaw;
@@ -2476,6 +2601,8 @@ function noticeMissingScenery(dt) {
   showToast('Trees and buildings are not loading. Check your connection. Trying again…');
 }
 
+const landmarkLight = { night: 0, sunElevation: 0, monsoon: 0, lampGlow: 0, signGlow: 0 };
+
 function presentWorld(dt, t) {
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
   if (arrivalReady && !nightPrepared) prepareNight();
@@ -2535,15 +2662,20 @@ function presentWorld(dt, t) {
   sky.position.set(camera.position.x, state.mapView ? 0 : camera.position.y, camera.position.z);
   grass.uniforms.uTime.value = t;
   grass.mesh.visible = !state.mapView;
-  culler.update(state.x, state.z, false);
+  if (!state.mapView) {
+    camera.getWorldDirection(tmpAhead);
+    const hLen = Math.hypot(tmpAhead.x, tmpAhead.z);
+    if (hLen > 1e-4) culler.update(state.x, state.z, false, tmpAhead.x / hLen, tmpAhead.z / hLen);
+    else culler.update(state.x, state.z, false);
+  } else {
+    culler.update(state.x, state.z, false);
+  }
   stream.update(state.x, state.z, false, buildBudget(arrivalReady), camera, car.vx, car.vz);
-  const landmarkLight = {
-    night: curDaylight?.night ?? 0,
-    sunElevation: THREE.MathUtils.degToRad(curDaylight?.elevation ?? 45),
-    monsoon: weather.rain,
-    lampGlow: curTime.lampGlow,
-    signGlow: curTime.signGlow,
-  };
+  landmarkLight.night = curDaylight?.night ?? 0;
+  landmarkLight.sunElevation = THREE.MathUtils.degToRad(curDaylight?.elevation ?? 45);
+  landmarkLight.monsoon = weather.rain;
+  landmarkLight.lampGlow = curTime.lampGlow;
+  landmarkLight.signGlow = curTime.signGlow;
   stream.tickAirport?.(state.x, state.z, t, dt, landmarkLight);
   stream.tickStadium?.(state.x, state.z, t, dt, landmarkLight);
   stream.tickFortKochi?.(state.x, state.z, t, dt, landmarkLight);
@@ -2590,8 +2722,10 @@ function presentWorld(dt, t) {
     lastSaveTime = t;
   }
 
-  if (curTime.areaLightScale > 0 && Math.hypot(state.x - lastAreaX, state.z - lastAreaZ) > 20) {
-    updateAreaLights(state.x, state.z, curTime.areaLightScale);
+  if (curTime.areaLightScale > 0) {
+    const adx = state.x - lastAreaX;
+    const adz = state.z - lastAreaZ;
+    if (adx * adx + adz * adz > 400) updateAreaLights(state.x, state.z, curTime.areaLightScale);
   }
   matchLookToTime();
   const { look } = pipeline;

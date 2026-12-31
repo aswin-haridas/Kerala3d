@@ -16,17 +16,23 @@ const AXLE_REACH = 1.3;
 const TURNING = 5; // how quickly a vehicle swings onto the next stretch
 
 const isLarge = ({ kind }) => kind === 'bus' || kind === 'truck';
-const suitsOf = (v) => ({ half }) => half >= (isLarge(v) ? WIDE : NARROWEST);
+const suitsNarrow = ({ half }) => half >= NARROWEST;
+const suitsWide = ({ half }) => half >= WIDE;
+const suitsOf = (v) => (isLarge(v) ? suitsWide : suitsNarrow);
 
 /** Turns a vehicle's wheels by the distance it is about to be moved. */
 export function rollWheels({ mesh, wheels }, x, z) {
   const metres = Math.hypot(x - mesh.position.x, z - mesh.position.z);
-  for (const wheel of wheels) wheel.rotation.x += metres / (wheel.userData.r ?? wheel.position.y);
+  for (let i = 0; i < wheels.length; i++) {
+    const wheel = wheels[i];
+    wheel.rotation.x += metres / (wheel.userData.r ?? wheel.position.y);
+  }
 }
 
 /** Lends the town and highway vehicles to whichever streets the player is on, far from their own routes. */
 export function createStreetTraffic(vehicles, paths, groundAt, random = Math.random) {
   const driving = new Set();
+  const order = [];
 
   function pose(v, { x, z, dx, dz }, share) {
     const { street, box } = v;
@@ -35,29 +41,46 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
     street.z += (z - dx * left - street.z) * share;
     const turn = Math.atan2(dx, dz) - street.yaw;
     street.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * share;
-    Object.assign(box, { x: street.x, z: street.z, r: street.yaw, vx: Math.sin(street.yaw) * street.speed, vz: Math.cos(street.yaw) * street.speed });
+    const sinYaw = Math.sin(street.yaw);
+    const cosYaw = Math.cos(street.yaw);
+    box.x = street.x;
+    box.z = street.z;
+    box.r = street.yaw;
+    box.vx = sinYaw * street.speed;
+    box.vz = cosYaw * street.speed;
     rollWheels(v, street.x, street.z);
     v.mesh.position.set(street.x, groundAt(street.x, street.z), street.z);
-    const [reachX, reachZ] = [Math.sin(street.yaw) * AXLE_REACH, Math.cos(street.yaw) * AXLE_REACH];
+    const reachX = sinYaw * AXLE_REACH;
+    const reachZ = cosYaw * AXLE_REACH;
     const rise = groundAt(street.x + reachX, street.z + reachZ) - groundAt(street.x - reachX, street.z - reachZ);
     v.mesh.rotation.set(-Math.atan2(rise, AXLE_REACH * 2), street.yaw, 0, 'YXZ');
     v.mesh.visible = true;
   }
 
   function send(player, arriving) {
-    const from = Math.floor(random() * vehicles.length);
-    const v = [...vehicles.slice(from), ...vehicles.slice(0, from)].find(({ street, mesh }) => (
-      !street && Math.hypot(mesh.position.x - player.x, mesh.position.z - player.z) > UNSEEN
-    ));
-    const found = v && paths.pick(player.x, player.z, REACH, suitsOf(v));
+    const count = vehicles.length;
+    if (!count) return;
+    const from = Math.floor(random() * count);
+    let v = null;
+    for (let k = 0; k < count; k++) {
+      const candidate = vehicles[(from + k) % count];
+      if (!candidate.street && Math.hypot(candidate.mesh.position.x - player.x, candidate.mesh.position.z - player.z) > UNSEEN) {
+        v = candidate;
+        break;
+      }
+    }
+    const suits = v ? suitsOf(v) : null;
+    const found = v && paths.pick(player.x, player.z, REACH, suits);
     if (!found) return;
     const street = { ...found, dir: random() < 0.5 ? 1 : -1, x: 0, z: 0, yaw: 0, waited: 0, cruise: Math.min(v.speed, isLarge(v) ? 8 : 10) };
     street.speed = street.cruise;
-    const at = follow(street, 0, paths, suitsOf(v));
+    const at = follow(street, 0, paths, suits);
     if (!at) return;
     const distance = Math.hypot(at.x - player.x, at.z - player.z);
     if (distance > REACH || distance < (arriving ? SPACING * 2 : REACH * 0.6)) return; // nobody pops up close by
-    if ([...driving].some((other) => Math.hypot(other.box.x - at.x, other.box.z - at.z) < SPACING)) return;
+    for (const other of driving) {
+      if (Math.hypot(other.box.x - at.x, other.box.z - at.z) < SPACING) return;
+    }
     v.street = street;
     driving.add(v);
     pose(v, at, 1);
@@ -65,12 +88,18 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
 
   function turnBack(v) {
     const { street } = v;
-    const [a, b] = [street.path.points[street.i], street.path.points[street.i + 1]];
+    const a = street.path.points[street.i];
+    const b = street.path.points[street.i + 1];
     street.along = Math.max(0, Math.hypot(b[0] - a[0], b[1] - a[1]) - street.along);
     street.dir = -street.dir;
     street.waited = 0;
     v.avoid = createAvoidance();
   }
+
+  const obstacles = [];
+  const bounds = { minOffset: 0, maxOffset: 0 };
+  const ego = { x: 0, z: 0, hw: 0, hd: 0, speed: 0, cruise: 0 };
+  const avoidOpts = { sideRoom: SIDE_ROOM };
 
   function update(player, isOpen, dt) {
     for (const v of driving) {
@@ -83,29 +112,36 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
       v.avoid = null;
       v.placed = false;
     }
-    const order = [...driving];
+    order.length = 0;
+    for (const v of driving) order.push(v);
     const playerObs = playerObstacle(player);
     for (let idx = 0; idx < order.length; idx++) {
       const v = order[idx];
       const { street } = v;
       if (!v.avoid) v.avoid = createAvoidance();
-      const [fwdX, fwdZ] = [Math.sin(v.box.r), Math.cos(v.box.r)];
-      const obstacles = [playerObs];
+      const fwdX = Math.sin(v.box.r);
+      const fwdZ = Math.cos(v.box.r);
+      obstacles.length = 0;
+      obstacles.push(playerObs);
       for (let i = 0; i < order.length; i++) {
+        if (i === idx) continue;
         const other = order[i];
-        if (other === v) continue;
         if (Math.cos(other.box.r - v.box.r) < 0.7 && i > idx) continue; // at crossings the one sent out first goes first
-        obstacles.push({ ...other.box, isStatic: false });
+        other.box.isStatic = false;
+        obstacles.push(other.box);
       }
       const left = street.path.half / 2;
-      const bounds = {
-        minOffset: -street.path.half - left + v.box.hw + 0.2,
-        maxOffset: street.path.half - left - v.box.hw - 0.2,
-      };
+      bounds.minOffset = -street.path.half - left + v.box.hw + 0.2;
+      bounds.maxOffset = street.path.half - left - v.box.hw - 0.2;
       const cruise = v.hornYield > 0 ? street.cruise * 0.35 : street.cruise;
       const avoidOff = v.avoid.offset;
-      const ego = { x: v.box.x - fwdZ * avoidOff, z: v.box.z + fwdX * avoidOff, hw: v.box.hw, hd: v.box.hd, speed: street.speed, cruise };
-      const avoid = stepAvoidance(v.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, { sideRoom: SIDE_ROOM });
+      ego.x = v.box.x - fwdZ * avoidOff;
+      ego.z = v.box.z + fwdX * avoidOff;
+      ego.hw = v.box.hw;
+      ego.hd = v.box.hd;
+      ego.speed = street.speed;
+      ego.cruise = cruise;
+      const avoid = stepAvoidance(v.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, avoidOpts);
       let stepDist;
       if (avoid.reverseSpeed < 0) {
         street.speed = 0;

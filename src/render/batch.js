@@ -24,44 +24,87 @@ export function settle(objects, culler) {
     holdStill(object);
     if (object.userData.culled || object.isLight || object.isInstancedMesh) continue;
     box.setFromObject(object).getBoundingSphere(sphere);
-    if (!box.isEmpty() && sphere.radius < SMALL_REACH) culler.add(object, sphere.center.x, sphere.center.z, 0, SMALL_VISIBLE);
+    if (!box.isEmpty() && sphere.radius < SMALL_REACH) culler.add(object, sphere.center.x, sphere.center.z, 0, SMALL_VISIBLE, sphere.radius);
   }
 }
 
+const BEHIND_MARGIN = 16;
+
 export function createDistanceCuller() {
   const items = [];
+  const hidden = [];
   let lastX = Infinity;
   let lastZ = Infinity;
+  let lastFx = Infinity;
+  let lastFz = Infinity;
   let lastShowAll = null;
   let lastReach = null;
   return {
-    add(mesh, x, z, near, far) {
+    add(mesh, x, z, near, far, radius) {
       mesh.userData.culled = true;
-      items.push({ mesh, x, z, near, far });
+      const boundRadius = radius ?? mesh.boundingSphere?.radius ?? (!mesh.isInstancedMesh ? mesh.geometry?.boundingSphere?.radius : 0) ?? 0;
+      items.push({
+        mesh, x, z, near, nearSq: near * near, far, farSq: far * far, scalesWithReach: far > 1000, radius: boundRadius,
+      });
       lastX = Infinity;
     },
     withoutDetails(draw) {
-      const hidden = items.filter(({ mesh, far }) => mesh.visible && far < 900);
-      hidden.forEach(({ mesh }) => { mesh.visible = false; });
-      draw();
-      hidden.forEach(({ mesh }) => { mesh.visible = true; });
+      hidden.length = 0;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.mesh.visible && item.far < 900) {
+          item.mesh.visible = false;
+          hidden.push(item.mesh);
+        }
+      }
+      try {
+        draw();
+      } finally {
+        for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
+        hidden.length = 0;
+      }
     },
-    update(x, z, showAll) {
-      if (showAll === lastShowAll && view.reach === lastReach) {
+    update(x, z, showAll, fx, fz) {
+      const reach = view.reach;
+      const hasForward = fx !== undefined && fz !== undefined;
+      if (showAll === lastShowAll && reach === lastReach) {
         const dx = x - lastX;
         const dz = z - lastZ;
-        if (dx * dx + dz * dz < 1) return;
+        const moved = dx * dx + dz * dz >= 1;
+        let turned = false;
+        if (hasForward) {
+          const dfx = fx - lastFx;
+          const dfz = fz - lastFz;
+          turned = dfx * dfx + dfz * dfz >= 0.0025;
+        }
+        if (!moved && !turned) return;
       }
       lastX = x;
       lastZ = z;
+      lastFx = hasForward ? fx : Infinity;
+      lastFz = hasForward ? fz : Infinity;
       lastShowAll = showAll;
-      lastReach = view.reach;
+      lastReach = reach;
+      const reachSq = reach * reach;
+      const thinOutSq = THIN_OUT * THIN_OUT;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        const distance = Math.hypot(item.x - x, item.z - z);
-        item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far * (item.far > 1000 ? view.reach : 1);
         const { all } = item.mesh.userData;
-        if (all) item.mesh.count = distance > THIN_OUT ? Math.ceil(all * 0.5) : all;
+        if (showAll && !all) {
+          item.mesh.visible = item.far > 500;
+          continue;
+        }
+        const dx = item.x - x;
+        const dz = item.z - z;
+        const distSq = dx * dx + dz * dz;
+        let visible = showAll
+          ? item.far > 500
+          : distSq >= item.nearSq && distSq < (item.scalesWithReach ? item.farSq * reachSq : item.farSq);
+        if (visible && hasForward && !showAll && !item.mesh.castShadow && item.radius > 0) {
+          if (dx * fx + dz * fz < -(item.radius + BEHIND_MARGIN)) visible = false;
+        }
+        item.mesh.visible = visible;
+        if (all && visible) item.mesh.count = distSq > thinOutSq ? Math.ceil(all * 0.5) : all;
       }
     },
   };
@@ -76,13 +119,17 @@ export function createBatch(geometry, material, { castShadow = false, far = 1200
     place(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
       const cx = Math.floor(x / chunk);
       const cz = Math.floor(z / chunk);
-      const key = `${cx},${cz}`;
-      if (!chunks.has(key)) chunks.set(key, { x: (cx + 0.5) * chunk, z: (cz + 0.5) * chunk, items: [] });
+      const key = (cx + 32768) * 65536 + (cz + 32768);
+      let bucket = chunks.get(key);
+      if (!bucket) {
+        bucket = { x: (cx + 0.5) * chunk, z: (cz + 0.5) * chunk, items: [] };
+        chunks.set(key, bucket);
+      }
       dummy.position.set(x, y, z);
       dummy.rotation.set(tilt, yaw, 0, 'YXZ');
       dummy.scale.set(w, h, d);
       dummy.updateMatrix();
-      chunks.get(key).items.push({ matrix: dummy.matrix.clone(), color });
+      bucket.items.push({ matrix: dummy.matrix.clone(), color });
     },
     build(scene, culler) {
       [...this.steps(scene, culler)];

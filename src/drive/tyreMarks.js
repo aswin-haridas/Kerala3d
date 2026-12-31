@@ -137,7 +137,12 @@ export function createTyreMarks(scene, maxSegments = MAX_SEGMENTS) {
     const dist = Math.hypot(dx, dz);
     if (dist < MIN_STEP) return false;
     if (dist > MAX_GAP) {
-      Object.assign(trail, { x, y, z, hasEdges: false, alpha: 0, v: 0 });
+      trail.x = x;
+      trail.y = y;
+      trail.z = z;
+      trail.hasEdges = false;
+      trail.alpha = 0;
+      trail.v = 0;
       return false;
     }
     const rx = (dz / dist) * halfWidth;
@@ -161,10 +166,19 @@ export function createTyreMarks(scene, maxSegments = MAX_SEGMENTS) {
 
     head = (head + 1) % maxSegments;
     filled = Math.min(maxSegments, filled + 1);
-    Object.assign(trail, {
-      x, y, z, lx: clx, ly: y, lz: clz, rx: crx, ry: y, rz: crz,
-      hasEdges: true, v: nextV, rgb, alpha,
-    });
+    trail.x = x;
+    trail.y = y;
+    trail.z = z;
+    trail.lx = clx;
+    trail.ly = y;
+    trail.lz = clz;
+    trail.rx = crx;
+    trail.ry = y;
+    trail.rz = crz;
+    trail.hasEdges = true;
+    trail.v = nextV;
+    trail.rgb = rgb;
+    trail.alpha = alpha;
     dirty = true;
     return true;
   }
@@ -175,7 +189,8 @@ export function createTyreMarks(scene, maxSegments = MAX_SEGMENTS) {
    */
   function step(contacts) {
     dirty = false;
-    for (const contact of contacts) {
+    for (let i = 0; i < contacts.length; i++) {
+      const contact = contacts[i];
       const { id, x, y, z, width = 0.22, strength = 0, dirt = false } = contact;
       const liftedY = y + LIFT;
       const rgb = dirt ? DIRT_RGB : RUBBER_RGB;

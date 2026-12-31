@@ -44,14 +44,30 @@ export const chain = (...nodes) => nodes.reduce((from, to) => from.connect(to));
 export function createSpot(ctx, output, { near, far, rolloff = 1 }) {
   const panner = new PannerNode(ctx, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: near, maxDistance: far, rolloffFactor: rolloff });
   panner.connect(output);
+  let lastX = NaN;
+  let lastY = NaN;
+  let lastZ = NaN;
   return {
     input: panner,
     moveTo(x, y, z) {
-      panner.positionX.setTargetAtTime(x, ctx.currentTime, SPOT_GLIDE);
-      panner.positionY.setTargetAtTime(y, ctx.currentTime, SPOT_GLIDE);
-      panner.positionZ.setTargetAtTime(z, ctx.currentTime, SPOT_GLIDE);
+      const now = ctx.currentTime;
+      if (Math.abs(x - lastX) > 0.01) {
+        lastX = x;
+        panner.positionX.setTargetAtTime(x, now, SPOT_GLIDE);
+      }
+      if (Math.abs(y - lastY) > 0.01) {
+        lastY = y;
+        panner.positionY.setTargetAtTime(y, now, SPOT_GLIDE);
+      }
+      if (Math.abs(z - lastZ) > 0.01) {
+        lastZ = z;
+        panner.positionZ.setTargetAtTime(z, now, SPOT_GLIDE);
+      }
     },
     jumpTo(x, y, z) {
+      lastX = x;
+      lastY = y;
+      lastZ = z;
       panner.positionX.value = x;
       panner.positionY.value = y;
       panner.positionZ.value = z;

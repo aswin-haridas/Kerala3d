@@ -84,7 +84,12 @@ function moveToNearestPoint(track, cars, count, listener) {
     const y = from.y + dy * along;
     const z = from.z + dz * along;
     const distance = Math.hypot(x - listener.x, y - listener.y, z - listener.z);
-    if (distance < track.distance) Object.assign(track, { x, y, z, distance });
+    if (distance < track.distance) {
+      track.x = x;
+      track.y = y;
+      track.z = z;
+      track.distance = distance;
+    }
   }
 }
 
@@ -239,6 +244,7 @@ function createVoice(ctx, output, reach) {
   const spot = createSpot(ctx, output, { near: 1, far: 10000, rolloff: 0 });
   const track = createTrack();
   let audible = false;
+  let lastAirFreq = NaN;
   air.connect(spot.input);
   return {
     input: air,
@@ -250,7 +256,11 @@ function createVoice(ctx, output, reach) {
       if (!audible) return wasAudible;
       if (wasAudible) spot.moveTo(track.x, track.y, track.z);
       else spot.jumpTo(track.x, track.y, track.z);
-      glide(ctx, air.frequency, airCutoff(track.distance));
+      const freq = airCutoff(track.distance);
+      if (!(Math.abs(freq - lastAirFreq) <= 5)) {
+        lastAirFreq = freq;
+        glide(ctx, air.frequency, freq);
+      }
       return true;
     },
   };
@@ -278,6 +288,10 @@ function createMetroVoice(ctx, output, sounds) {
   const rollLevel = silentGain(ctx);
   const whine = tone(ctx, sounds.whineWave, whinePitch(motion.speed));
   const whineLevel = silentGain(ctx);
+  let lastRollRate = NaN;
+  let lastRollGain = NaN;
+  let lastWhineFreq = NaN;
+  let lastWhineGain = NaN;
   whine.start();
   chain(roll, rollLevel, voice.input);
   chain(whine, whineLevel, voice.input);
@@ -289,10 +303,26 @@ function createMetroVoice(ctx, output, sounds) {
     const loudness = loudnessAt(distance, METRO_RANGE);
     const pace = motion.speed / METRO_TOP_SPEED;
     const doppler = dopplerRate(closing);
-    glide(ctx, roll.playbackRate, (0.45 + pace * 0.55) * doppler);
-    glide(ctx, rollLevel.gain, METRO_ROLL_LEVEL * pace ** 1.3 * loudness);
-    glide(ctx, whine.frequency, whinePitch(motion.speed) * doppler);
-    glide(ctx, whineLevel.gain, WHINE_LEVEL * Math.min(1, motion.speed / 2) * (motion.pulling ? 1 : CRUISING_WHINE) * loudness);
+    const rollRate = (0.45 + pace * 0.55) * doppler;
+    if (!(Math.abs(rollRate - lastRollRate) <= 0.002)) {
+      lastRollRate = rollRate;
+      glide(ctx, roll.playbackRate, rollRate);
+    }
+    const rollGain = METRO_ROLL_LEVEL * pace ** 1.3 * loudness;
+    if (!(Math.abs(rollGain - lastRollGain) <= 1e-4)) {
+      lastRollGain = rollGain;
+      glide(ctx, rollLevel.gain, rollGain);
+    }
+    const whineFreq = whinePitch(motion.speed) * doppler;
+    if (!(Math.abs(whineFreq - lastWhineFreq) <= 1)) {
+      lastWhineFreq = whineFreq;
+      glide(ctx, whine.frequency, whineFreq);
+    }
+    const whineGain = WHINE_LEVEL * Math.min(1, motion.speed / 2) * (motion.pulling ? 1 : CRUISING_WHINE) * loudness;
+    if (!(Math.abs(whineGain - lastWhineGain) <= 1e-4)) {
+      lastWhineGain = whineGain;
+      glide(ctx, whineLevel.gain, whineGain);
+    }
     const nearby = loudnessAt(distance, STATION_RANGE);
     if (motion.hiss) playShot(ctx, voice.input, sounds.brake, HISS_LEVEL * nearby * between(0.8, 1.1));
     if (motion.chime) playShot(ctx, voice.input, sounds.chime, CHIME_LEVEL * nearby);
@@ -339,6 +369,12 @@ function createRailVoice(ctx, output, sounds, horn) {
   const hornLevel = silentGain(ctx);
   const hornTuning = between(0.985, 1.015);
   let hornTones = [];
+  let lastRollRate = NaN;
+  let lastRollGain = NaN;
+  let lastEngRate = NaN;
+  let lastEngGain = NaN;
+  let lastHornGain = NaN;
+  let lastHornDoppler = NaN;
   chain(roll, rollLevel, coaches.input);
   chain(engine, engineLevel, loco.input);
   chain(hornLevel, loco.input);
@@ -346,17 +382,45 @@ function createRailVoice(ctx, output, sounds, horn) {
   return ({ cars, speed }, listener, dt) => {
     const pace = speed / RAIL_SPEED;
     if (coaches.follow(cars, cars.length, listener, dt)) {
-      glide(ctx, roll.playbackRate, pace * dopplerRate(coaches.track.closing));
-      glide(ctx, rollLevel.gain, RAIL_ROLL_LEVEL * Math.min(1, pace) * loudnessAt(coaches.track.distance, RAIL_RANGE));
+      const rollRate = pace * dopplerRate(coaches.track.closing);
+      if (!(Math.abs(rollRate - lastRollRate) <= 0.002)) {
+        lastRollRate = rollRate;
+        glide(ctx, roll.playbackRate, rollRate);
+      }
+      const rollGain = RAIL_ROLL_LEVEL * Math.min(1, pace) * loudnessAt(coaches.track.distance, RAIL_RANGE);
+      if (!(Math.abs(rollGain - lastRollGain) <= 1e-4)) {
+        lastRollGain = rollGain;
+        glide(ctx, rollLevel.gain, rollGain);
+      }
     }
     if (!loco.follow(cars, 1, listener, dt)) return;
     const { distance, closing } = loco.track;
     const doppler = dopplerRate(closing);
-    glide(ctx, engine.playbackRate, (0.7 + pace * 0.3) * doppler);
-    glide(ctx, engineLevel.gain, LOCO_LEVEL * loudnessAt(distance, LOCO_RANGE));
-    glide(ctx, hornLevel.gain, HORN_LEVEL * loudnessAt(distance, HORN_RANGE));
-    if (hornDue(horn, loco.track, dt)) hornTones = blowHorn(ctx, hornLevel, sounds.hornWave, doppler * hornTuning);
-    hornTones.forEach(({ frequency }, i) => glide(ctx, frequency, HORN_TONES[i].hz * doppler * hornTuning));
+    const engRate = (0.7 + pace * 0.3) * doppler;
+    if (!(Math.abs(engRate - lastEngRate) <= 0.002)) {
+      lastEngRate = engRate;
+      glide(ctx, engine.playbackRate, engRate);
+    }
+    const engGain = LOCO_LEVEL * loudnessAt(distance, LOCO_RANGE);
+    if (!(Math.abs(engGain - lastEngGain) <= 1e-4)) {
+      lastEngGain = engGain;
+      glide(ctx, engineLevel.gain, engGain);
+    }
+    const hornGain = HORN_LEVEL * loudnessAt(distance, HORN_RANGE);
+    if (!(Math.abs(hornGain - lastHornGain) <= 1e-4)) {
+      lastHornGain = hornGain;
+      glide(ctx, hornLevel.gain, hornGain);
+    }
+    if (hornDue(horn, loco.track, dt)) {
+      hornTones = blowHorn(ctx, hornLevel, sounds.hornWave, doppler * hornTuning);
+      lastHornDoppler = NaN;
+    }
+    if (hornTones.length && !(Math.abs(doppler - lastHornDoppler) <= 0.002)) {
+      lastHornDoppler = doppler;
+      for (let i = 0; i < hornTones.length; i++) {
+        glide(ctx, hornTones[i].frequency, HORN_TONES[i].hz * doppler * hornTuning);
+      }
+    }
   };
 }
 
@@ -381,14 +445,14 @@ export function createTrainSound(ctx, output) {
     update({ listener, metroTrains, railTrains }, dt) {
       if (ctx.state !== 'running' || dt <= 0) return;
       horn.rest -= dt;
-      metroTrains.forEach((train, i) => {
-        metroVoices[i] ??= createMetroVoice(ctx, master, sounds);
-        metroVoices[i](train, listener, dt);
-      });
-      railTrains.forEach((train, i) => {
-        railVoices[i] ??= createRailVoice(ctx, master, sounds, horn);
-        railVoices[i](train, listener, dt);
-      });
+      for (let i = 0; i < metroTrains.length; i++) {
+        if (!metroVoices[i]) metroVoices[i] = createMetroVoice(ctx, master, sounds);
+        metroVoices[i](metroTrains[i], listener, dt);
+      }
+      for (let i = 0; i < railTrains.length; i++) {
+        if (!railVoices[i]) railVoices[i] = createRailVoice(ctx, master, sounds, horn);
+        railVoices[i](railTrains[i], listener, dt);
+      }
     },
   };
 }

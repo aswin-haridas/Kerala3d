@@ -242,7 +242,9 @@ function buildPeriyarBoats(scene, { culler }) {
   const tan = new THREE.Vector3();
 
   const update = (t) => {
-    boats.forEach((b) => {
+    for (let i = 0; i < boats.length; i++) {
+      const b = boats[i];
+      if (!b.group.visible) continue;
       const travel = ((b.offsetU + t * b.speed * b.dir) % 1 + 1) % 1;
       curve.getPointAt(travel, pos);
       curve.getTangentAt(travel, tan);
@@ -261,7 +263,7 @@ function buildPeriyarBoats(scene, { culler }) {
       );
       b.oarPivot.rotation.y = Math.sin(t * 2.2 + b.phase) * 0.45;
       b.oarPivot.rotation.z = Math.cos(t * 2.2 + b.phase) * 0.16;
-    });
+    }
   };
   update(0);
   return update;

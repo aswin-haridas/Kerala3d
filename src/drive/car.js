@@ -79,6 +79,12 @@ export function carReach(car, yaw) {
   return { across: cos * halfWidth + sin * halfLength, along: sin * halfWidth + cos * halfLength };
 }
 
+const _contact = { depth: 0, nx: 0, nz: 0 };
+const _arm = { x: 0, z: 0 };
+const _cornerX = new Float64Array(4);
+const _cornerZ = new Float64Array(4);
+const _cornerAlong = new Float64Array(4);
+
 function stepCar(car, input, colliders, dt) {
   measureVelocity(car);
   steerWheels(car, input.steer, dt);
@@ -90,7 +96,7 @@ function stepCar(car, input, colliders, dt) {
 
   car.x += car.vx * dt;
   car.z += car.vz * dt;
-  colliders.forEach((collider) => collide(car, collider));
+  for (let i = 0; i < colliders.length; i++) collide(car, colliders[i]);
   measureVelocity(car);
 }
 
@@ -141,59 +147,92 @@ function turn(car, handbrake, dt) {
   car.heading += car.yawRate * dt;
 }
 
-function findContact(car, box) {
-  const { halfWidth, halfLength } = handlingFor(car);
-  const sin = Math.sin(car.heading);
-  const cos = Math.cos(car.heading);
-  const dx = car.x - box.x;
-  const dz = car.z - box.z;
-  let contact = null;
-
-  const boxSin = Math.sin(box.r ?? 0);
-  const boxCos = Math.cos(box.r ?? 0);
-
-  for (const [ax, az] of [[boxCos, -boxSin], [boxSin, boxCos], [sin, cos], [cos, -sin]]) {
-    const carReach = halfLength * Math.abs(sin * ax + cos * az) + halfWidth * Math.abs(cos * ax - sin * az);
-    const boxReach = box.hw * Math.abs(boxCos * ax - boxSin * az) + box.hd * Math.abs(boxSin * ax + boxCos * az);
-    const distance = dx * ax + dz * az;
-    const depth = carReach + boxReach - Math.abs(distance);
-    if (depth <= 0) return null;
-    if (!contact || depth < contact.depth) {
-      const side = distance < 0 ? -1 : 1;
-      contact = { depth, nx: ax * side, nz: az * side };
-    }
+function testAxis(ax, az, dx, dz, sin, cos, halfWidth, halfLength, boxSin, boxCos, boxHw, boxHd, bestDepth) {
+  const cReach = halfLength * Math.abs(sin * ax + cos * az) + halfWidth * Math.abs(cos * ax - sin * az);
+  const bReach = boxHw * Math.abs(boxCos * ax - boxSin * az) + boxHd * Math.abs(boxSin * ax + boxCos * az);
+  const distance = dx * ax + dz * az;
+  const depth = cReach + bReach - Math.abs(distance);
+  if (depth <= 0) return -1;
+  if (depth < bestDepth) {
+    const side = distance < 0 ? -1 : 1;
+    _contact.depth = depth;
+    _contact.nx = ax * side;
+    _contact.nz = az * side;
+    return depth;
   }
-  return contact;
+  return bestDepth;
 }
 
-function contactArm(car, nx, nz) {
-  const { halfWidth, halfLength } = handlingFor(car);
-  const sin = Math.sin(car.heading);
-  const cos = Math.cos(car.heading);
-  const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([front, left]) => {
-    const x = sin * halfLength * front + cos * halfWidth * left;
-    const z = cos * halfLength * front - sin * halfWidth * left;
-    return { x, z, along: x * nx + z * nz };
-  });
-  const deepest = Math.min(...corners.map((corner) => corner.along));
-  const touching = corners.filter((corner) => corner.along < deepest + CONTACT_TOLERANCE);
-  return {
-    x: touching.reduce((sum, corner) => sum + corner.x, 0) / touching.length,
-    z: touching.reduce((sum, corner) => sum + corner.z, 0) / touching.length,
-  };
+function findContact(car, box, sin, cos, halfWidth, halfLength) {
+  const dx = car.x - box.x;
+  const dz = car.z - box.z;
+  const boxR = box.r ?? 0;
+  const boxSin = boxR === 0 ? 0 : Math.sin(boxR);
+  const boxCos = boxR === 0 ? 1 : Math.cos(boxR);
+
+  let best = Infinity;
+  best = testAxis(boxCos, -boxSin, dx, dz, sin, cos, halfWidth, halfLength, boxSin, boxCos, box.hw, box.hd, best);
+  if (best < 0) return null;
+  best = testAxis(boxSin, boxCos, dx, dz, sin, cos, halfWidth, halfLength, boxSin, boxCos, box.hw, box.hd, best);
+  if (best < 0) return null;
+  best = testAxis(sin, cos, dx, dz, sin, cos, halfWidth, halfLength, boxSin, boxCos, box.hw, box.hd, best);
+  if (best < 0) return null;
+  best = testAxis(cos, -sin, dx, dz, sin, cos, halfWidth, halfLength, boxSin, boxCos, box.hw, box.hd, best);
+  if (best < 0) return null;
+  return _contact;
+}
+
+function contactArm(nx, nz, sin, cos, halfWidth, halfLength) {
+  const sx = sin * halfLength;
+  const sz = cos * halfLength;
+  const lx = cos * halfWidth;
+  const lz = -sin * halfWidth;
+
+  _cornerX[0] = sx + lx; _cornerZ[0] = sz + lz;
+  _cornerX[1] = sx - lx; _cornerZ[1] = sz - lz;
+  _cornerX[2] = -sx + lx; _cornerZ[2] = -sz + lz;
+  _cornerX[3] = -sx - lx; _cornerZ[3] = -sz - lz;
+
+  let deepest = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const along = _cornerX[i] * nx + _cornerZ[i] * nz;
+    _cornerAlong[i] = along;
+    if (along < deepest) deepest = along;
+  }
+
+  const limit = deepest + CONTACT_TOLERANCE;
+  let sumX = 0;
+  let sumZ = 0;
+  let count = 0;
+  for (let i = 0; i < 4; i++) {
+    if (_cornerAlong[i] < limit) {
+      sumX += _cornerX[i];
+      sumZ += _cornerZ[i];
+      count++;
+    }
+  }
+  _arm.x = sumX / count;
+  _arm.z = sumZ / count;
+  return _arm;
 }
 
 export function collide(car, box) {
   const { halfWidth, halfLength } = handlingFor(car);
+  const dx = car.x - box.x;
+  const dz = car.z - box.z;
+  const maxReach = box.hw + box.hd + halfWidth + halfLength;
+  if (dx > maxReach || dx < -maxReach || dz > maxReach || dz < -maxReach) return;
   const reach = Math.hypot(box.hw, box.hd) + Math.hypot(halfWidth, halfLength);
-  if (Math.abs(car.x - box.x) > reach || Math.abs(car.z - box.z) > reach) return;
-  const contact = findContact(car, box);
+  if (Math.abs(dx) > reach || Math.abs(dz) > reach) return;
+  const sin = Math.sin(car.heading);
+  const cos = Math.cos(car.heading);
+  const contact = findContact(car, box, sin, cos, halfWidth, halfLength);
   if (!contact) return;
   const { nx, nz, depth } = contact;
   car.x += nx * depth;
   car.z += nz * depth;
 
-  const arm = contactArm(car, nx, nz);
+  const arm = contactArm(nx, nz, sin, cos, halfWidth, halfLength);
   const lever = arm.z * nx - arm.x * nz;
   const boxVx = box.vx ?? 0;
   const boxVz = box.vz ?? 0;

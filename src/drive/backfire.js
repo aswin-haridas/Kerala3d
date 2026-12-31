@@ -58,6 +58,8 @@ export function createBackfire(car) {
 
   let strength = 0;
   let age = Infinity;
+  let wasVisible = false;
+  const tmpQuat = new THREE.Quaternion();
   return {
     fitTo([x, y, z] = [middle, PIPE_HEIGHT, PIPE_END]) {
       pipes.position.set(x - middle, y - PIPE_HEIGHT, z - PIPE_END);
@@ -70,12 +72,16 @@ export function createBackfire(car) {
     update(dt, camera) {
       const level = flashStrength(strength, age);
       age += dt;
-      parts.forEach((part) => { part.visible = level > 0; });
-      if (!level) return;
+      const visible = level > 0;
+      if (visible !== wasVisible) {
+        wasVisible = visible;
+        for (let i = 0; i < parts.length; i++) parts[i].visible = visible;
+      }
+      if (!visible) return;
       const flicker = 0.8 + Math.random() * 0.4;
       flame.scale.set(1, 0.7 + level * 0.4, level * flicker);
       burst.scale.setScalar(0.35 + level * 0.55 * flicker);
-      burst.quaternion.copy(car.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(camera.quaternion));
+      burst.quaternion.copy(car.getWorldQuaternion(tmpQuat).invert().multiply(camera.quaternion));
       roadGlow.scale.setScalar(0.5 + level * 0.6);
     },
   };

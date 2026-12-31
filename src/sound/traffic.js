@@ -155,15 +155,20 @@ function losesPatience(driver, dt, hushed, random) {
 
 function impatientHonk(mood, traffic, dt, random) {
   let honk = null;
-  traffic.forEach(({ blocked }, index) => {
-    const driver = mood.drivers[index] ??= calmDriver(random);
-    if (!blocked) {
+  const drivers = mood.drivers;
+  for (let index = 0; index < traffic.length; index++) {
+    let driver = drivers[index];
+    if (!driver) {
+      driver = calmDriver(random);
+      drivers[index] = driver;
+    }
+    if (!traffic[index].blocked) {
       driver.calm += dt;
-      if (driver.waited > 0 && driver.calm > CALM_SECONDS) mood.drivers[index] = calmDriver(random);
+      if (driver.waited > 0 && driver.calm > CALM_SECONDS) drivers[index] = calmDriver(random);
     } else if (losesPatience(driver, dt, honk || mood.hush > 0, random)) {
       honk = { index, urgency: Math.min(driver.honks - 1, 2), volume: 1 };
     }
-  });
+  }
   return honk;
 }
 
@@ -266,14 +271,29 @@ function createWash(ctx, output, noise) {
     source.playbackRate.value = rate;
     place.pan.value = pan;
     chain(source, filter(ctx, 'highpass', 45, 0.7), tone, level, place, output);
-    return { tone, level, swell: 1, swellIn: 0 };
+    return { tone, level, swell: 1, swellIn: 0, lastLevel: -1, lastFreq: -1 };
   });
-  return ({ highwayDistance, time }, dt) => sides.forEach((side) => {
-    side.swellIn -= dt;
-    if (side.swellIn <= 0) Object.assign(side, { swellIn: between(2, 6), swell: between(0.6, 1.25) });
-    side.level.gain.setTargetAtTime(washLevel(highwayDistance, time) * side.swell * WASH_LEVEL, ctx.currentTime, 1.4);
-    side.tone.frequency.setTargetAtTime(washCutoff(highwayDistance) * side.swell, ctx.currentTime, 1.4);
-  });
+  return ({ highwayDistance, time }, dt) => {
+    const now = ctx.currentTime;
+    for (let i = 0; i < sides.length; i++) {
+      const side = sides[i];
+      side.swellIn -= dt;
+      if (side.swellIn <= 0) {
+        side.swellIn = between(2, 6);
+        side.swell = between(0.6, 1.25);
+      }
+      const targetLevel = washLevel(highwayDistance, time) * side.swell * WASH_LEVEL;
+      if (Math.abs(targetLevel - side.lastLevel) > 1e-4) {
+        side.lastLevel = targetLevel;
+        side.level.gain.setTargetAtTime(targetLevel, now, 1.4);
+      }
+      const targetFreq = washCutoff(highwayDistance) * side.swell;
+      if (Math.abs(targetFreq - side.lastFreq) > 1) {
+        side.lastFreq = targetFreq;
+        side.tone.frequency.setTargetAtTime(targetFreq, now, 1.4);
+      }
+    }
+  };
 }
 
 function createVoice(ctx, output, noise, engineLoops) {
@@ -291,6 +311,13 @@ function createVoice(ctx, output, noise, engineLoops) {
   let speed = 0;
   let age = 0;
   const last = { x: 0, z: 0 };
+  let lastEngRate = NaN;
+  let lastEngGain = NaN;
+  let lastTyreRate = NaN;
+  let lastTyreFreq = NaN;
+  let lastTyreGain = NaN;
+  let lastAirFreq = NaN;
+  let lastLevel = NaN;
   chain(engineLevel, level, air, spot.input);
   chain(tyres, tyreTone, tyreLevel, level);
 
@@ -299,7 +326,10 @@ function createVoice(ctx, output, noise, engineLoops) {
   const letGo = () => {
     owner = NOBODY;
     fading = FADE_SECONDS;
-    glide(level.gain, 0);
+    if (lastLevel !== 0) {
+      lastLevel = 0;
+      glide(level.gain, 0);
+    }
   };
 
   const adopt = (index, vehicle) => {
@@ -310,8 +340,16 @@ function createVoice(ctx, output, noise, engineLoops) {
     engineSource?.disconnect();
     engineSource = playLoop(ctx, engineLoops[engineFor(vehicle.kind, index)]);
     engineSource.connect(engineLevel);
+    lastEngRate = NaN;
+    lastEngGain = NaN;
+    lastTyreRate = NaN;
+    lastTyreFreq = NaN;
+    lastTyreGain = NaN;
+    lastAirFreq = NaN;
+    lastLevel = NaN;
     spot.jumpTo(vehicle.x, vehicle.y, vehicle.z);
-    Object.assign(last, { x: vehicle.x, z: vehicle.z });
+    last.x = vehicle.x;
+    last.z = vehicle.z;
   };
 
   const follow = (vehicle, listener, listenerVelocity, dt) => {
@@ -324,15 +362,44 @@ function createVoice(ctx, output, noise, engineLoops) {
     const doppler = dopplerRate(listener, listenerVelocity, vehicle);
     const wander = 1 + Math.sin(age * 1.1 + owner) * 0.012 + Math.sin(age * 2.9) * 0.008;
     const distance = distanceTo(listener, vehicle);
-    glide(engineSource.playbackRate, (engine.idle + (engine.cruise - engine.idle) * effort) * pitchFor(owner) * wander * doppler);
-    glide(engineLevel.gain, engine.level * (0.5 + effort * 0.4 + pull * 0.4));
-    glide(tyres.playbackRate, pitchFor(owner) * doppler);
-    glide(tyreTone.frequency, 450 + speed * 40);
-    glide(tyreLevel.gain, engine.tyres * (speed / 15) ** 1.5);
-    glide(air.frequency, airCutoff(distance));
-    glide(level.gain, fadeBy(distance, VOICE_RANGE));
+    const engRate = (engine.idle + (engine.cruise - engine.idle) * effort) * pitchFor(owner) * wander * doppler;
+    if (!(Math.abs(engRate - lastEngRate) <= 0.002)) {
+      lastEngRate = engRate;
+      glide(engineSource.playbackRate, engRate);
+    }
+    const engGain = engine.level * (0.5 + effort * 0.4 + pull * 0.4);
+    if (!(Math.abs(engGain - lastEngGain) <= 1e-4)) {
+      lastEngGain = engGain;
+      glide(engineLevel.gain, engGain);
+    }
+    const tyreRate = pitchFor(owner) * doppler;
+    if (!(Math.abs(tyreRate - lastTyreRate) <= 0.002)) {
+      lastTyreRate = tyreRate;
+      glide(tyres.playbackRate, tyreRate);
+    }
+    const tyreFreq = 450 + speed * 40;
+    if (!(Math.abs(tyreFreq - lastTyreFreq) <= 2)) {
+      lastTyreFreq = tyreFreq;
+      glide(tyreTone.frequency, tyreFreq);
+    }
+    const tyreGain = engine.tyres * (speed / 15) ** 1.5;
+    if (!(Math.abs(tyreGain - lastTyreGain) <= 1e-4)) {
+      lastTyreGain = tyreGain;
+      glide(tyreLevel.gain, tyreGain);
+    }
+    const airFreq = airCutoff(distance);
+    if (!(Math.abs(airFreq - lastAirFreq) <= 5)) {
+      lastAirFreq = airFreq;
+      glide(air.frequency, airFreq);
+    }
+    const vol = fadeBy(distance, VOICE_RANGE);
+    if (!(Math.abs(vol - lastLevel) <= 1e-3)) {
+      lastLevel = vol;
+      glide(level.gain, vol);
+    }
     spot.moveTo(vehicle.x, vehicle.y, vehicle.z);
-    Object.assign(last, { x: vehicle.x, z: vehicle.z });
+    last.x = vehicle.x;
+    last.z = vehicle.z;
   };
 
   return (index, { traffic, listener }, listenerVelocity, dt) => {
@@ -349,6 +416,8 @@ function createHorn(ctx, output, hornLoops) {
   const air = filter(ctx, 'lowpass', 8000, 0.5);
   const level = gainNode(ctx);
   let owner = NOBODY;
+  let lastLevel = NaN;
+  let lastAirFreq = NaN;
   chain(level, air, spot.input);
 
   return {
@@ -366,8 +435,10 @@ function createHorn(ctx, output, hornLoops) {
       const peak = loudness * volume * between(0.85, 1) * HORN_LEVEL;
       owner = index;
       spot.jumpTo(vehicle.x, vehicle.y, vehicle.z);
-      level.gain.setValueAtTime(fadeBy(distance, HORN_RANGE), ctx.currentTime);
-      air.frequency.setValueAtTime(airCutoff(distance), ctx.currentTime);
+      lastLevel = fadeBy(distance, HORN_RANGE);
+      lastAirFreq = airCutoff(distance);
+      level.gain.setValueAtTime(lastLevel, ctx.currentTime);
+      air.frequency.setValueAtTime(lastAirFreq, ctx.currentTime);
       chain(source, envelope, level);
       notes.forEach(([start, length, step = 1]) => {
         const at = begin + start * pace;
@@ -389,8 +460,16 @@ function createHorn(ctx, output, hornLoops) {
       if (!vehicle) return;
       const distance = distanceTo(listener, vehicle);
       spot.moveTo(vehicle.x, vehicle.y, vehicle.z);
-      level.gain.setTargetAtTime(fadeBy(distance, HORN_RANGE), ctx.currentTime, GLIDE);
-      air.frequency.setTargetAtTime(airCutoff(distance), ctx.currentTime, GLIDE);
+      const vol = fadeBy(distance, HORN_RANGE);
+      if (!(Math.abs(vol - lastLevel) <= 1e-3)) {
+        lastLevel = vol;
+        level.gain.setTargetAtTime(vol, ctx.currentTime, GLIDE);
+      }
+      const freq = airCutoff(distance);
+      if (!(Math.abs(freq - lastAirFreq) <= 5)) {
+        lastAirFreq = freq;
+        air.frequency.setTargetAtTime(freq, ctx.currentTime, GLIDE);
+      }
     },
   };
 }
@@ -399,9 +478,17 @@ function createListenerMotion() {
   const velocity = { x: 0, z: 0 };
   let last = null;
   return ({ x, z }, dt) => {
-    const [vx, vz] = last && dt > 0 ? [(x - last.x) / dt, (z - last.z) / dt] : [0, 0];
-    last ??= { x, z };
-    Object.assign(last, { x, z });
+    let vx = 0;
+    let vz = 0;
+    if (last && dt > 0) {
+      vx = (x - last.x) / dt;
+      vz = (z - last.z) / dt;
+    }
+    if (!last) last = { x, z };
+    else {
+      last.x = x;
+      last.z = z;
+    }
     if (Math.hypot(vx, vz) > FASTEST_LISTENER) return velocity;
     const ease = 1 - Math.exp(-6 * dt);
     velocity.x += (vx - velocity.x) * ease;
@@ -435,10 +522,17 @@ export function createTrafficSound(ctx, output) {
         reassignIn = REASSIGN_SECONDS;
       }
       updateWash(world, dt);
-      voices.forEach((updateVoice, i) => updateVoice(owners[i], world, listenerVelocity, dt));
-      horns.forEach((horn) => horn.follow(world));
+      for (let i = 0; i < voices.length; i++) voices[i](owners[i], world, listenerVelocity, dt);
+      for (let i = 0; i < horns.length; i++) horns[i].follow(world);
       const honk = nextHonk(mood, world, dt);
-      if (honk) horns.find((horn) => horn.isFree())?.sound(honk, traffic[honk.index], listener, listenerVelocity);
+      if (honk) {
+        for (let i = 0; i < horns.length; i++) {
+          if (horns[i].isFree()) {
+            horns[i].sound(honk, traffic[honk.index], listener, listenerVelocity);
+            break;
+          }
+        }
+      }
     },
   };
 }

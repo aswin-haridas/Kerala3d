@@ -46,17 +46,30 @@ export function createLanes(vehicles) {
 /** Sends a vehicle that ran off the end of its road back along the other side. Returns whether it turned. */
 export function turnAtEnd(v) {
   if (v.t >= 0 && v.t <= 1) return false;
-  Object.assign(v, { t: Math.min(1, Math.max(0, v.t)), dir: -v.dir, laneOffset: -v.laneOffset });
+  v.t = Math.min(1, Math.max(0, v.t));
+  v.dir = -v.dir;
+  v.laneOffset = -v.laneOffset;
   return true;
 }
 
 /** Notes how far ahead the next vehicle in the lane is. `periodOf` is the share of the curve after which the lane repeats. */
 export function lookAhead(lanes, periodOf) {
-  for (const lane of lanes) {
-    lane.sort((a, b) => (a.t - b.t) * a.dir);
-    for (let i = 0; i < lane.length; i++) {
+  for (let l = 0; l < lanes.length; l++) {
+    const lane = lanes[l];
+    const len = lane.length;
+    for (let i = 1; i < len; i++) {
+      const cur = lane[i];
+      const key = cur.t * cur.dir;
+      let j = i - 1;
+      while (j >= 0 && lane[j].t * lane[j].dir > key) {
+        lane[j + 1] = lane[j];
+        j--;
+      }
+      lane[j + 1] = cur;
+    }
+    for (let i = 0; i < len; i++) {
       const v = lane[i];
-      const leader = lane[(i + 1) % lane.length];
+      const leader = lane[(i + 1) % len];
       v.gap = leader === v ? Infinity : wrap((leader.t - v.t) * v.dir, periodOf(v)) * v.curveLen - v.box.hd - leader.box.hd;
       v.leaderSpeed = leader.rolling;
     }

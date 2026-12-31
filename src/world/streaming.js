@@ -155,8 +155,12 @@ export function createTileStream(scene, world, keys) {
     const now = performance.now();
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[i];
-      tile.distance = Math.hypot(tile.x - x, tile.z - z);
-      const ahead = Math.hypot(tile.x - aheadX, tile.z - aheadZ);
+      const dx = tile.x - x;
+      const dz = tile.z - z;
+      tile.distance = Math.sqrt(dx * dx + dz * dz);
+      const adx = tile.x - aheadX;
+      const adz = tile.z - aheadZ;
+      const ahead = Math.sqrt(adx * adx + adz * adz);
       const inView = !camera || frustum.intersectsBox(tile.bounds);
       tile.visible = inView || tile.distance < TILE;
       const onMap = showAll && camera && inView;
@@ -193,19 +197,32 @@ export function createTileStream(scene, world, keys) {
   }
 
   // Water is rippled, so it reflects only the simple version of each square.
+  const savedVisible = new Array(tiles.length * 5);
   const forReflection = (draw) => {
-    const before = tiles.map(({ roads, outline, treeline, forest, group }) => [roads, outline, treeline, forest, group].map((part) => part?.visible));
-    tiles.forEach(({ roads, outline, treeline, forest, group, distance }) => {
+    for (let i = 0; i < tiles.length; i++) {
+      const { roads, outline, treeline, forest, group, distance } = tiles[i];
+      const base = i * 5;
+      savedVisible[base] = roads?.visible;
+      savedVisible[base + 1] = outline?.visible;
+      savedVisible[base + 2] = treeline?.visible;
+      savedVisible[base + 3] = forest?.visible;
+      savedVisible[base + 4] = group?.visible;
       if (roads) roads.visible = false;
       if (outline) outline.visible = distance < REFLECT_RANGE;
       if (treeline) treeline.visible = distance < REFLECT_RANGE;
       if (forest) forest.visible = false;
       if (group) group.visible = false;
-    });
+    }
     draw();
-    tiles.forEach(({ roads, outline, treeline, forest, group }, i) => [roads, outline, treeline, forest, group].forEach((part, j) => {
-      if (part) part.visible = before[i][j];
-    }));
+    for (let i = 0; i < tiles.length; i++) {
+      const { roads, outline, treeline, forest, group } = tiles[i];
+      const base = i * 5;
+      if (roads) roads.visible = savedVisible[base];
+      if (outline) outline.visible = savedVisible[base + 1];
+      if (treeline) treeline.visible = savedVisible[base + 2];
+      if (forest) forest.visible = savedVisible[base + 3];
+      if (group) group.visible = savedVisible[base + 4];
+    }
   };
 
   const near = (x, z) => {

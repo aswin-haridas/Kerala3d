@@ -49,21 +49,74 @@ export const shapesNear = (x, z, reach) => shapes.filter((shape) => (
   && shape.z1 + shape.width > z - reach && shape.z0 - shape.width < z + reach
 ));
 
+const visibleBuffer = [];
+const SCAN_MARGIN = 25;
+let lastScanX = NaN;
+let lastScanZ = NaN;
+let lastScanReach = NaN;
+
+function fillShapesNear(x, z, reach, out) {
+  if (
+    reach === lastScanReach
+    && Math.abs(x - lastScanX) <= SCAN_MARGIN
+    && Math.abs(z - lastScanZ) <= SCAN_MARGIN
+  ) {
+    return out;
+  }
+  lastScanX = x;
+  lastScanZ = z;
+  lastScanReach = reach;
+  const query = reach + SCAN_MARGIN;
+  out.length = 0;
+  for (let i = 0; i < shapes.length; i++) {
+    const shape = shapes[i];
+    if (
+      shape.x1 + shape.width > x - query && shape.x0 - shape.width < x + query
+      && shape.z1 + shape.width > z - query && shape.z0 - shape.width < z + query
+    ) {
+      out.push(shape);
+    }
+  }
+  return out;
+}
+
 export function drawShapes(ctx, visible, toMapX, toMapY, scale) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const { points, color, width, filled } of visible) {
+  let lastFill = null;
+  let lastStroke = null;
+  let lastWidth = -1;
+  for (let i = 0; i < visible.length; i++) {
+    const { points, color, width, filled } = visible[i];
+    const len = points.length;
+    if (filled ? len < 3 : len < 2) continue;
     ctx.beginPath();
-    for (const [px, pz] of points) ctx.lineTo(toMapX(px), toMapY(pz));
-    ctx.fillStyle = color;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(2, width * scale);
-    if (filled) ctx.fill();
-    else ctx.stroke();
+    for (let j = 0; j < len; j++) {
+      const p = points[j];
+      ctx.lineTo(toMapX(p[0]), toMapY(p[1]));
+    }
+    if (filled) {
+      if (lastFill !== color) {
+        ctx.fillStyle = color;
+        lastFill = color;
+      }
+      ctx.fill();
+    } else {
+      if (lastStroke !== color) {
+        ctx.strokeStyle = color;
+        lastStroke = color;
+      }
+      const lineWidth = Math.max(2, width * scale);
+      if (lastWidth !== lineWidth) {
+        ctx.lineWidth = lineWidth;
+        lastWidth = lineWidth;
+      }
+      ctx.stroke();
+    }
   }
 }
 
 export function drawMapBase(ctx, x, z, reach, toMapX, toMapY, scale) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  drawShapes(ctx, shapesNear(x, z, reach), toMapX, toMapY, scale);
+  drawShapes(ctx, fillShapesNear(x, z, reach, visibleBuffer), toMapX, toMapY, scale);
 }

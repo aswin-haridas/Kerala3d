@@ -11,7 +11,7 @@ const SPACING = 13;
 const NEAR = 190; // leafy trees inside, simple shapes beyond
 const BOULDER_VIEW = 700;
 const GRASSLAND = 2000; // above this height the hills are mostly open grass
-const BUILD_MS = 3;
+const BUILD_MS = 2;
 const KINDS = ['tree', 'tree', 'jackfruit', 'mango'];
 
 function boulderGeometry() {
@@ -109,30 +109,66 @@ export function createMountainPlants(group, species, { isReady, isBlocked }) {
   }
 
   function clear() {
-    for (const { far, near, boulders: stones } of patches.values()) drop([...far, ...(near ?? []), ...stones]);
+    for (const patch of patches.values()) {
+      drop(patch.far);
+      if (patch.near) drop(patch.near);
+      drop(patch.boulders);
+    }
     patches.clear();
   }
 
-  function update(x, z) {
+  const PATCH_BEHIND_MARGIN = 190;
+  const missing = [];
+  function update(x, z, camera = null) {
     const reach = Math.ceil(view.trees / PATCH);
-    const [px, pz] = [Math.floor(x / PATCH), Math.floor(z / PATCH)];
-    const missing = [];
+    const px = Math.floor(x / PATCH);
+    const pz = Math.floor(z / PATCH);
+    const maxDist = view.trees;
+    missing.length = 0;
     for (let cx = px - reach; cx <= px + reach; cx++) {
       for (let cz = pz - reach; cz <= pz + reach; cz++) {
-        const distance = Math.hypot((cx + 0.5) * PATCH - x, (cz + 0.5) * PATCH - z);
-        if (distance < view.trees && !patches.has(`${cx},${cz}`)) missing.push({ cx, cz, distance });
+        const dx = (cx + 0.5) * PATCH - x;
+        const dz = (cz + 0.5) * PATCH - z;
+        const distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance < maxDist && !patches.has(`${cx},${cz}`)) missing.push({ cx, cz, distance });
       }
     }
-    missing.sort((a, b) => a.distance - b.distance);
+    if (missing.length > 1) missing.sort((a, b) => a.distance - b.distance);
     const deadline = performance.now() + BUILD_MS;
-    for (const { cx, cz } of missing) {
+    for (let i = 0; i < missing.length; i++) {
       if (performance.now() > deadline) break;
+      const { cx, cz } = missing[i];
       if (isReady(cx * PATCH, cz * PATCH, PATCH)) patches.set(`${cx},${cz}`, build(cx, cz));
     }
+    let cullBehind = false;
+    let camX = 0;
+    let camZ = 0;
+    let fx = 0;
+    let fz = 0;
+    if (camera) {
+      const e = camera.matrixWorld.elements;
+      const rx = -e[8];
+      const rz = -e[10];
+      const len = Math.sqrt(rx * rx + rz * rz);
+      if (len >= 0.25) {
+        cullBehind = true;
+        camX = camera.position.x;
+        camZ = camera.position.z;
+        fx = rx / len;
+        fz = rz / len;
+      }
+    }
+    const dropDist = view.trees + PATCH;
     for (const [key, patch] of patches) {
-      const distance = Math.hypot(patch.x + PATCH / 2 - x, patch.z + PATCH / 2 - z);
-      if (distance > view.trees + PATCH) {
-        drop([...patch.far, ...(patch.near ?? []), ...patch.boulders]);
+      const midX = patch.x + PATCH / 2;
+      const midZ = patch.z + PATCH / 2;
+      const dx = midX - x;
+      const dz = midZ - z;
+      const distance = Math.sqrt(dx * dx + dz * dz);
+      if (distance > dropDist) {
+        drop(patch.far);
+        if (patch.near) drop(patch.near);
+        drop(patch.boulders);
         patches.delete(key);
         continue;
       }
@@ -142,8 +178,14 @@ export function createMountainPlants(group, species, { isReady, isBlocked }) {
         drop(patch.near);
         patch.near = null;
       }
-      for (const mesh of patch.far) mesh.visible = !close;
-      for (const mesh of patch.boulders) mesh.visible = distance < BOULDER_VIEW;
+      const inView = !cullBehind || (midX - camX) * fx + (midZ - camZ) * fz > -PATCH_BEHIND_MARGIN;
+      const showFar = inView && !close;
+      for (let i = 0; i < patch.far.length; i++) patch.far[i].visible = showFar;
+      if (patch.near) {
+        for (let i = 0; i < patch.near.length; i++) patch.near[i].visible = inView;
+      }
+      const showBoulders = inView && distance < BOULDER_VIEW;
+      for (let i = 0; i < patch.boulders.length; i++) patch.boulders[i].visible = showBoulders;
     }
   }
 

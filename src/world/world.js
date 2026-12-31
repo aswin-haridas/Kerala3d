@@ -98,11 +98,24 @@ export function buildAmbattukavuWorld(scene) {
     paths.setRoads(roads);
   };
   const stream = expandWorld(scene, createTileStream(scene, context, geo.tiles), onRoadsChanged, { species: context.species, uTime });
+  const hiddenForReflection = [];
   animatables.forReflection = (draw) => {
-    const moving = [animatables.grass.mesh, ...animatables.traffic.map(({ mesh }) => mesh)].filter((mesh) => mesh.visible);
-    moving.forEach((mesh) => { mesh.visible = false; });
+    hiddenForReflection.length = 0;
+    if (animatables.grass.mesh.visible) {
+      animatables.grass.mesh.visible = false;
+      hiddenForReflection.push(animatables.grass.mesh);
+    }
+    const traffic = animatables.traffic;
+    for (let i = 0; i < traffic.length; i++) {
+      const mesh = traffic[i].mesh;
+      if (mesh.visible) {
+        mesh.visible = false;
+        hiddenForReflection.push(mesh);
+      }
+    }
     context.culler.withoutDetails(() => stream.forReflection(draw));
-    moving.forEach((mesh) => { mesh.visible = true; });
+    for (let i = 0; i < hiddenForReflection.length; i++) hiddenForReflection[i].visible = true;
+    hiddenForReflection.length = 0;
   };
   const nearResults = [];
   const near = (x, z) => {

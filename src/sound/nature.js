@@ -234,17 +234,43 @@ function createSide(ctx, output, { hiss, insects }, { bearing, rate }) {
   chain(noise, filter(ctx, 'highpass', 450, 0.5), filter(ctx, 'lowpass', 6500, 0.5), rain, spot.input);
   chain(singers, chorus, spot.input);
 
+  let lastRain = -1;
+  let lastLeaves = -1;
+  let lastAir = -1;
+  let lastAirFreq = -1;
+  let lastChorus = -1;
+
   return ({ listener, time, speed, inside, weather }, elapsed, greenness, calm) => {
     const now = ctx.currentTime;
     const gust = gustAt(elapsed + bearing * 1.3);
     const wind = (weather?.wind ?? 0) * (0.4 + 0.6 * gust);
-    rain.gain.setTargetAtTime(RAIN_LEVEL * (weather?.rain ?? 0) * (0.9 + 0.2 * gust), now, GUST_GLIDE);
+    const rainTarget = RAIN_LEVEL * (weather?.rain ?? 0) * (0.9 + 0.2 * gust);
+    if (Math.abs(rainTarget - lastRain) > 1e-4) {
+      lastRain = rainTarget;
+      rain.gain.setTargetAtTime(rainTarget, now, GUST_GLIDE);
+    }
     const rush = clamp01(speed / TOP_WIND_SPEED) ** 1.5 * (inside ? 0.35 : 1);
     spot.moveTo(listener.x + offsetX, listener.y, listener.z + offsetZ);
-    leaves.gain.setTargetAtTime(LEAVES_LEVEL * greenness * (0.2 + 0.8 * gust + wind), now, GUST_GLIDE);
-    air.gain.setTargetAtTime(AIR_LEVEL * (0.5 + 0.5 * gust) + WIND_LEVEL * (rush + wind), now, GUST_GLIDE);
-    airTone.frequency.setTargetAtTime(280 + 500 * rush + 300 * wind, now, GUST_GLIDE);
-    chorus.gain.setTargetAtTime(INSECTS_LEVEL * INSECTS[time] * (0.3 + 0.7 * greenness) * calm, now, DUSK_GLIDE);
+    const leavesTarget = LEAVES_LEVEL * greenness * (0.2 + 0.8 * gust + wind);
+    if (Math.abs(leavesTarget - lastLeaves) > 1e-4) {
+      lastLeaves = leavesTarget;
+      leaves.gain.setTargetAtTime(leavesTarget, now, GUST_GLIDE);
+    }
+    const airTarget = AIR_LEVEL * (0.5 + 0.5 * gust) + WIND_LEVEL * (rush + wind);
+    if (Math.abs(airTarget - lastAir) > 1e-4) {
+      lastAir = airTarget;
+      air.gain.setTargetAtTime(airTarget, now, GUST_GLIDE);
+    }
+    const airFreqTarget = 280 + 500 * rush + 300 * wind;
+    if (Math.abs(airFreqTarget - lastAirFreq) > 1) {
+      lastAirFreq = airFreqTarget;
+      airTone.frequency.setTargetAtTime(airFreqTarget, now, GUST_GLIDE);
+    }
+    const chorusTarget = INSECTS_LEVEL * INSECTS[time] * (0.3 + 0.7 * greenness) * calm;
+    if (Math.abs(chorusTarget - lastChorus) > 1e-4) {
+      lastChorus = chorusTarget;
+      chorus.gain.setTargetAtTime(chorusTarget, now, DUSK_GLIDE);
+    }
   };
 }
 
@@ -289,6 +315,7 @@ function createVoice(ctx, output) {
   const place = { x: 0, y: 0, z: 0 };
   let singer = null;
   let freeAt = 0;
+  let lastReach = 0;
   reach.gain.value = 0;
   reach.connect(spot.input);
 
@@ -313,15 +340,20 @@ function createVoice(ctx, output) {
     isFree: () => ctx.currentTime >= freeAt,
     start(name, buffers, { x, y, z }, listener) {
       singer = name;
-      Object.assign(place, { x, y, z });
+      place.x = x; place.y = y; place.z = z;
       spot.jumpTo(x, y, z);
-      reach.gain.value = carry(listener);
+      lastReach = carry(listener);
+      reach.gain.value = lastReach;
       phraseOf(name).forEach((call) => sing(pick(buffers), call));
     },
     update({ listener, time }) {
       if (ctx.currentTime >= freeAt) return;
       const heard = isHeard(singer, time);
-      reach.gain.setTargetAtTime(heard ? carry(listener) : 0, ctx.currentTime, heard ? CALL_GLIDE : HUSH_GLIDE);
+      const target = heard ? carry(listener) : 0;
+      if (Math.abs(target - lastReach) > 1e-3) {
+        lastReach = target;
+        reach.gain.setTargetAtTime(target, ctx.currentTime, heard ? CALL_GLIDE : HUSH_GLIDE);
+      }
     },
   };
 }
@@ -346,6 +378,9 @@ export function createNatureSound(ctx, output) {
   let surveyedTrees = null;
   let greenness = 0;
   let currentTime = null;
+  let lastHighwayDist = NaN;
+  let calm = 1;
+  let sideUpdateIn = 0;
 
   function resetWaits(time) {
     currentTime = time;
@@ -376,10 +411,17 @@ export function createNatureSound(ctx, output) {
         surveyedTrees = world.trees;
         greenness = greennessAt(world.listener, world.trees);
       }
-      const calm = calmAt(world.highwayDistance);
-      sides.forEach((updateSide) => updateSide(world, elapsed, greenness, calm));
-      voices.forEach((voice) => voice.update(world));
-      SPECIES_NAMES.forEach((name) => countDown(name, world, dt));
+      if (world.highwayDistance !== lastHighwayDist) {
+        lastHighwayDist = world.highwayDistance;
+        calm = calmAt(lastHighwayDist);
+      }
+      sideUpdateIn -= dt;
+      if (sideUpdateIn <= 0) {
+        sideUpdateIn = 0.05;
+        for (let i = 0; i < sides.length; i++) sides[i](world, elapsed, greenness, calm);
+      }
+      for (let i = 0; i < voices.length; i++) voices[i].update(world);
+      for (let i = 0; i < SPECIES_NAMES.length; i++) countDown(SPECIES_NAMES[i], world, dt);
     },
   };
 }
