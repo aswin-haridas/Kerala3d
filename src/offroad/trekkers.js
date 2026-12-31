@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { carReach } from '../drive/car.js';
+import { createAvoidance, playerObstacle, stepAvoidance } from '../drive/avoidance.js';
 import { followSpeed } from '../drive/trafficFlow.js';
 import { follow } from '../world/roadPaths.js';
 import { vehicleCopy } from '../zones/trafficModels.js';
@@ -23,7 +23,7 @@ export function createTrekkers(scene, paths) {
     const mesh = new THREE.Group();
     mesh.visible = false;
     scene.add(mesh);
-    return { color, mesh, wheels: [], route: null, speed: 0, aside: 0, yaw: 0, box: { x: AWAY, z: AWAY, hw: 0.95, hd: 1.95, r: 0, vx: 0, vz: 0 } };
+    return { color, mesh, wheels: [], route: null, speed: 0, aside: 0, yaw: 0, avoid: createAvoidance(), box: { x: AWAY, z: AWAY, hw: 0.95, hd: 1.95, r: 0, vx: 0, vz: 0 } };
   });
   let asked = false;
 
@@ -37,24 +37,27 @@ export function createTrekkers(scene, paths) {
 
   function park(jeep) {
     jeep.route = null;
+    jeep.avoid = createAvoidance();
     jeep.mesh.visible = false;
     Object.assign(jeep.box, { x: AWAY, z: AWAY, vx: 0, vz: 0 });
   }
 
-  /** The gap to the player's car when it is in the way, and how fast it is moving off. */
-  const lookOut = ({ box, yaw }, car) => {
-    const [dx, dz, sin, cos] = [car.x - box.x, car.z - box.z, Math.sin(yaw), Math.cos(yaw)];
-    const { across, along } = carReach(car, yaw);
-    const forward = dx * sin + dz * cos;
-    if (forward <= 0 || Math.abs(dx * cos - dz * sin) > box.hw + across + SIDE_ROOM) return [Infinity, 0];
-    return [forward - box.hd - along, car.vx * sin + car.vz * cos];
-  };
-
   function drive(jeep, car, dt) {
-    const meeting = jeeps.some((other) => other !== jeep && other.route && Math.hypot(other.box.x - jeep.box.x, other.box.z - jeep.box.z) < 20);
-    jeep.speed = followSpeed(jeep.speed, PACE, ...lookOut(jeep, car), dt);
-    jeep.aside += ((meeting ? 1.3 : 0) - jeep.aside) * Math.min(1, dt * 1.5);
-    const at = follow(jeep.route, jeep.speed * dt, paths, isTrack);
+    const obstacles = [playerObstacle(car)];
+    for (const other of jeeps) {
+      if (other !== jeep && other.route) obstacles.push({ ...other.box, isStatic: false });
+    }
+    const [fwdX, fwdZ] = [Math.sin(jeep.yaw), Math.cos(jeep.yaw)];
+    const trackHalf = 2.6;
+    const bounds = { minOffset: -trackHalf + jeep.box.hw + 0.1, maxOffset: trackHalf - jeep.box.hw - 0.1 };
+    const ego = { x: jeep.box.x, z: jeep.box.z, hw: jeep.box.hw, hd: jeep.box.hd, speed: jeep.speed, cruise: PACE };
+    const avoid = stepAvoidance(jeep.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, { sight: 28, passSpeed: 4, sideRoom: SIDE_ROOM });
+    const stepDist = avoid.reverseSpeed < 0
+      ? Math.max(-jeep.route.along, avoid.reverseSpeed * dt)
+      : (jeep.speed = followSpeed(jeep.speed, Math.min(PACE, avoid.maxSpeed), avoid.gap, avoid.leaderSpeed, dt)) * dt;
+    if (avoid.reverseSpeed < 0) jeep.speed = 0;
+    jeep.aside = avoid.offset;
+    const at = follow(jeep.route, stepDist, paths, isTrack);
     if (!at) return park(jeep);
     const heading = Math.atan2(at.dx, at.dz);
     const turn = Math.atan2(Math.sin(heading - jeep.yaw), Math.cos(heading - jeep.yaw));
@@ -89,7 +92,7 @@ export function createTrekkers(scene, paths) {
           if (!found) continue;
           const [x, z] = found.path.points[found.i];
           if (Math.hypot(x - car.x, z - car.z) < NEAREST || inCamp(x, z)) continue;
-          Object.assign(jeep, { route: { ...found, dir: Math.random() < 0.5 ? 1 : -1 }, placed: false, speed: PACE, aside: 0 });
+          Object.assign(jeep, { route: { ...found, dir: Math.random() < 0.5 ? 1 : -1 }, placed: false, speed: PACE, aside: 0, avoid: createAvoidance() });
         }
         drive(jeep, car, dt);
       }

@@ -43,6 +43,7 @@ import { closestOnLine } from './geometry/polyline.js';
 import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
 import { createStreetTraffic, rollWheels } from './drive/streetTraffic.js';
 import { driveTrain } from './drive/trains.js';
+import { createAvoidance, playerObstacle, stepAvoidance } from './drive/avoidance.js';
 import { calmOf, createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
@@ -2044,19 +2045,6 @@ function followCar(dt) {
 
 const TRAFFIC_SIGHT = 45;
 const SIDE_ROOM = 0.4;
-/** Makes the player's car the thing to follow when it is the nearest one in the way. */
-function noticePlayer(v, tanX, tanZ) {
-  const dx = car.x - v.mesh.position.x;
-  const dz = car.z - v.mesh.position.z;
-  if (Math.abs(dx) > TRAFFIC_SIGHT || Math.abs(dz) > TRAFFIC_SIGHT) return;
-  const ahead = (dx * tanX + dz * tanZ) * v.dir;
-  const aside = Math.abs(-dx * tanZ + dz * tanX);
-  const reach = carReach(car, Math.atan2(tanX, tanZ));
-  const gap = ahead - v.box.hd - reach.along;
-  if (ahead <= 0 || gap >= v.gap || aside > v.box.hw + reach.across + SIDE_ROOM) return;
-  v.gap = gap;
-  v.leaderSpeed = (car.vx * tanX + car.vz * tanZ) * v.dir;
-}
 
 async function streamSharpImages() {
   await sharpenPhotos();
@@ -2300,6 +2288,7 @@ function stepTraffic(dt) {
   const playerAlong = cachedPlayerAlong;
 
   const trafficList = animatables.traffic;
+  const playerObs = playerObstacle(car);
   streetTraffic.update(car, !state.mapView && !inOriginal(car.x, car.z) && !inMountains(car.x, car.z), dt);
   lookAhead(trafficLanes, lanePeriod);
   for (let i = 0; i < trafficList.length; i++) {
@@ -2313,20 +2302,81 @@ function stepTraffic(dt) {
     else tmpTan.set(0, 0, 1);
 
     if (v.hornYield > 0) v.hornYield = Math.max(0, v.hornYield - dt);
-    if (v.placed && !v.street) noticePlayer(v, tmpTan.x, tmpTan.z);
-    const curSpeed = followSpeed(v.rolling, v.hornYield > 0 ? v.speed * 0.35 : v.speed, v.gap, v.leaderSpeed, dt, calmOf(v));
-    v.rolling = curSpeed;
-    if (!v.street) v.blocked = curSpeed < 0.5;
-    if (curSpeed === 0 && v.placed && !v.street) {
+    const cruise = v.hornYield > 0 ? v.speed * 0.35 : v.speed;
+    let curSpeed = 0;
+    let reversing = false;
+    if (v.placed && !v.street && v.box) {
+      if (!v.avoid) v.avoid = createAvoidance();
+      const vx = v.mesh.position.x;
+      const vz = v.mesh.position.z;
+      const obstacles = [];
+      if (Math.abs(car.x - vx) <= TRAFFIC_SIGHT && Math.abs(car.z - vz) <= TRAFFIC_SIGHT) {
+        obstacles.push(playerObs);
+      }
+      for (let j = 0; j < trafficList.length; j++) {
+        const other = trafficList[j];
+        if (other === v || !other.placed || !other.box) continue;
+        if (Math.abs(other.box.x - vx) <= TRAFFIC_SIGHT && Math.abs(other.box.z - vz) <= TRAFFIC_SIGHT) {
+          obstacles.push({ ...other.box, isStatic: false });
+        }
+      }
+      const nearCols = colliders.near(vx, vz);
+      for (let j = 0; j < nearCols.length; j++) {
+        const col = nearCols[j];
+        obstacles.push({ x: col.x, z: col.z, hw: col.hw, hd: col.hd, r: col.r ?? 0, vx: 0, vz: 0, isStatic: true });
+      }
+      const fwdX = tmpTan.x * v.dir;
+      const fwdZ = tmpTan.z * v.dir;
+      const laneOff = v.laneOffset || 0;
+      const bounds = v.roams
+        ? (() => {
+            const cwCentre = HIGHWAY.carriagewayOffset + laneOff * v.dir;
+            return {
+              minOffset: cwCentre - HIGHWAY.carriagewayWidth / 2 + v.box.hw + 0.2,
+              maxOffset: cwCentre + HIGHWAY.carriagewayWidth / 2 - v.box.hw - 0.2,
+            };
+          })()
+        : (() => {
+            const roadHalf = Math.max(3.6, Math.abs(laneOff) + v.box.hw + 1.2);
+            const roadCentre = laneOff * v.dir;
+            return {
+              minOffset: roadCentre - roadHalf + v.box.hw + 0.2,
+              maxOffset: roadCentre + roadHalf - v.box.hw - 0.2,
+            };
+          })();
+      const ego = { x: vx, z: vz, hw: v.box.hw, hd: v.box.hd, speed: v.rolling, cruise };
+      const avoid = stepAvoidance(v.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, { sight: TRAFFIC_SIGHT, sideRoom: SIDE_ROOM });
+      if (avoid.reverseSpeed < 0) {
+        reversing = true;
+        v.rolling = 0;
+        v.t = THREE.MathUtils.clamp(v.t + (v.dir * avoid.reverseSpeed * dt) / len, 0, 1);
+      } else {
+        const useAvoidGap = avoid.bypassing || avoid.yielding || avoid.gap <= v.gap;
+        const effectiveGap = useAvoidGap ? avoid.gap : v.gap;
+        const effectiveLeader = useAvoidGap ? avoid.leaderSpeed : v.leaderSpeed;
+        curSpeed = followSpeed(v.rolling, Math.min(cruise, avoid.maxSpeed), effectiveGap, effectiveLeader, dt, calmOf(v));
+        v.rolling = curSpeed;
+      }
+    } else {
+      curSpeed = followSpeed(v.rolling, cruise, v.gap, v.leaderSpeed, dt, calmOf(v));
+      v.rolling = curSpeed;
+    }
+    if (!v.street) v.blocked = curSpeed < 0.5 && !reversing;
+    if (!reversing && curSpeed === 0 && v.placed && !v.street && !v.avoid?.active) {
       if (v.box) {
         v.box.vx = 0;
         v.box.vz = 0;
       }
       continue;
     }
-    v.t += (v.dir * curSpeed * dt) / len;
-    if (v.roams) v.t = keepAround(v.t, playerAlong, TRAFFIC_REACH / len);
-    else if (turnAtEnd(v)) trafficLanes = createLanes(trafficList);
+    if (!reversing) {
+      v.t += (v.dir * curSpeed * dt) / len;
+      if (v.roams) v.t = keepAround(v.t, playerAlong, TRAFFIC_REACH / len);
+      else if (turnAtEnd(v)) {
+        v.avoid = createAvoidance();
+        trafficLanes = createLanes(trafficList);
+      }
+    }
     if (v.street) continue;
 
     v.curve.getPointAt(v.t, tmpPt);
@@ -2339,8 +2389,11 @@ function stepTraffic(dt) {
     const rightX = -tmpTan.z;
     const rightZ = tmpTan.x;
     const off = v.laneOffset || 0;
-    const wx = tmpPt.x + rightX * off;
-    const wz = tmpPt.z + rightZ * off;
+    const avoidOff = v.avoid?.offset ?? 0;
+    const leftX = tmpTan.z * v.dir;
+    const leftZ = -tmpTan.x * v.dir;
+    const wx = tmpPt.x + rightX * off + leftX * avoidOff;
+    const wz = tmpPt.z + rightZ * off + leftZ * avoidOff;
 
     const aheadX = tmpTan.x * v.dir * AXLE_REACH;
     const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
