@@ -7,7 +7,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './wheels.js';
 import { assembleBmw } from '../models/bmwE30.js';
-import { groupHunterWheels } from '../models/hunter350.js';
+import { groupHunterWheels, mountHunterSteering, turnHunterSteering } from '../models/hunter350.js';
+import { mountHunterRider } from '../models/hunterRider.js';
 import { createMountainDrive } from '../offroad/drive.js';
 import { createVehicle, MASS_CENTRE } from '../offroad/vehicle.js';
 
@@ -191,19 +192,32 @@ test('the Hunter has two wheel pivots with independent tyre and rim geometry', a
   }
 });
 
-test('the Hunter front wheel turns and tilts around its axle as it rolls', async () => {
+test('the Hunter bars, fork and hands steer together while the front wheel rolls', async () => {
   const bike = await loadShape('hunter-350');
   groupHunterWheels(bike);
   const [front, rear] = pivotWheels(new THREE.Group().add(bike));
-  const axle = (wheel) => new THREE.Vector3(1, 0, 0).applyQuaternion(wheel.quaternion);
-  for (const wheel of [front, rear]) poseRoadWheel(wheel, 0, 0.5, 0.3, 0.45);
+  const steering = mountHunterSteering(bike, front);
+  const rider = mountHunterRider(bike, steering, new THREE.Texture());
+  const bars = steering.getObjectByName('Handal_Default');
+  const fork = steering.getObjectByName('common2_Side39Shape-0');
+  const [glove] = steering.children.filter(({ name }) => name === 'Glove');
+  const sleeve = bike.getObjectByName('Forearm');
+  const before = [bars, fork, front, rear].map(centre);
+  const axle = (wheel) => new THREE.Vector3(1, 0, 0).applyQuaternion(wheel.getWorldQuaternion(new THREE.Quaternion()));
+  turnHunterSteering(steering, 0.5);
+  rider.pose();
+  bike.updateWorldMatrix(true, true);
+  [bars, fork, front].forEach((part, i) => assert.ok(centre(part).distanceTo(before[i]) > 0.02));
+  assert.ok(centre(rear).distanceTo(before[3]) < 1e-8);
+  const cuff = sleeve.localToWorld(new THREE.Vector3(0, 1, 0));
+  assert.ok(cuff.distanceTo(glove.getWorldPosition(new THREE.Vector3())) < 1e-8);
   const steered = axle(front);
   assert.ok(steered.y < -0.1 && steered.z < -0.3);
   assert.deepEqual(axle(rear).toArray(), [1, 0, 0]);
-  poseRoadWheel(front, 1, 0.5, 0.3, 0.45);
+  front.rotation.x += Math.PI;
   assert.ok(axle(front).distanceTo(steered) < 1e-8);
-  poseRoadWheel(front, 1, -0.5, 0.3, 0.45);
+  turnHunterSteering(steering, -0.5);
   assert.ok(axle(front).y > 0.1 && axle(front).z > 0.3);
-  poseRoadWheel(front, 1, 0, 0.3, 0.45);
+  turnHunterSteering(steering, 0);
   assert.ok(axle(front).distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-8);
 });

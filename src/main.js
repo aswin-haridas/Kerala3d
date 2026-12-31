@@ -17,7 +17,8 @@ import * as THREE from 'three';
 import { Sky as ShaderSky } from 'three/addons/objects/Sky.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { groupHunterWheels, loadHunter350 } from './models/hunter350.js';
+import { groupHunterWheels, loadHunter350, mountHunterSteering, turnHunterSteering } from './models/hunter350.js';
+import { HUNTER_SUITS, loadHunterRiderTextures, mountHunterRider } from './models/hunterRider.js';
 import { buildAmbattukavuWorld } from './world/world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
@@ -60,6 +61,7 @@ import { castOnlySeenShadows } from './render/shadowSight.js';
 import { createSurroundings } from './render/surroundings.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture } from './render/textures.js';
+import { createGameProfiler } from './dev/gameProfiler.js';
 
 const canvas = document.getElementById('scene');
 const minimapBtn = document.getElementById('btn-minimap');
@@ -82,6 +84,8 @@ const resumeLabelEl = document.querySelector('#btn-resume span');
 const nfsExitHintEl = document.getElementById('nfs-exit-hint');
 const pauseLocationEl = document.getElementById('pause-location');
 const pauseVehiclesEl = document.getElementById('pause-vehicles');
+const hunterSuitsEl = document.getElementById('hunter-suits');
+const hunterSuitOptionsEl = document.getElementById('hunter-suit-options');
 const pauseSoundBtn = document.getElementById('pause-sound');
 const pauseSoundLabel = pauseSoundBtn.querySelector('span');
 const nfsCarNameEl = document.getElementById('nfs-car-name');
@@ -154,6 +158,7 @@ scene.add(sunLight.target);
 castOnlySeenShadows(sunLight, camera);
 
 const pipeline = createPipeline(renderer, scene, camera);
+const profiler = import.meta.env.DEV ? createGameProfiler(renderer.info, pipeline, pauseMenu) : null;
 
 const sky = new Sky();
 sky.scale.setScalar(3800);
@@ -762,6 +767,8 @@ const VEHICLE_SPECS = [
 ];
 let activeWheels = [];
 let activeAltSteering = null;
+let activeHunter = null;
+let hunterSuit = 'ferrari';
 
 gltfLoader.load(
   'models/bmw-e30/m3-e30.glb',
@@ -913,8 +920,14 @@ function showActiveVehicle(spec) {
   const entry = altVehicleCache.get(spec.id);
   activeWheels = isBmw ? bmwWheels : entry?.wheels ?? [];
   activeAltSteering = entry?.steering ?? null;
+  activeHunter = entry?.hunter ?? null;
   wheelRig.clear();
-  activeWheels.forEach((wheel) => wheelRig.add(wheel));
+  if (activeHunter) {
+    activeHunter.rider.setTexture(activeHunter.textures[hunterSuit]);
+    activeHunter.rider.setDriverView(state.driverView && !state.paused);
+  } else {
+    activeWheels.forEach((wheel) => wheelRig.add(wheel));
+  }
   tyreMarks.breakAll();
   if (vehicleBtn) vehicleBtn.textContent = spec.label;
 }
@@ -930,12 +943,33 @@ const pauseVehicleBtns = VEHICLE_SPECS.map((spec, idx) => {
   return btn;
 });
 
+const hunterSuitBtns = Object.entries(HUNTER_SUITS).map(([id, label]) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = label;
+  btn.dataset.suit = id;
+  btn.addEventListener('click', () => {
+    hunterSuit = id;
+    syncVehicleUI();
+    if (activeHunter) {
+      activeHunter.rider.setTexture(activeHunter.textures[id]);
+      if (state.paused) pipeline.render();
+    }
+  });
+  hunterSuitOptionsEl.appendChild(btn);
+  return btn;
+});
+
 function syncVehicleUI() {
-  const label = VEHICLE_SPECS[activeVehicleIdx].label;
+  const { id, label } = VEHICLE_SPECS[activeVehicleIdx];
   if (nfsCarNameEl) nfsCarNameEl.textContent = label;
   if (nfsStatCarEl) nfsStatCarEl.textContent = label;
   pauseVehicleBtns.forEach((btn, i) => {
     btn.setAttribute('aria-pressed', String(i === activeVehicleIdx));
+  });
+  hunterSuitsEl.hidden = id !== 'hunter350';
+  hunterSuitBtns.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.suit === hunterSuit));
   });
 }
 
@@ -1120,9 +1154,17 @@ async function selectVehicle(idx) {
     const wheels = pivotWheels(wrap);
     const steering = spec.steering ? mountSteering(wrap, spec.steering) : null;
     wheels.forEach((wheel) => { wheel.position.y = wheel.userData.radius; });
+    let hunter = null;
+    if (spec.bike) {
+      const [rear, front] = wheels.sort((a, b) => a.position.z - b.position.z);
+      const bars = mountHunterSteering(root, front);
+      const textures = await loadHunterRiderTextures();
+      const rider = mountHunterRider(root, bars, textures[hunterSuit]);
+      hunter = { bars, rider, textures, front, rear };
+    }
     chassis.add(wrap);
     await pipeline.prepare(wrap).catch(console.error); // building its shaders while driving would freeze the picture
-    altVehicleCache.set(spec.id, { group: wrap, wheels, steering });
+    altVehicleCache.set(spec.id, { group: wrap, wheels, steering, hunter });
     if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
       syncVehicleUI();
       showActiveVehicle(spec);
@@ -1183,10 +1225,49 @@ const LOUDEST_IMPACT = 14;
 const CRASH_GAP_SECONDS = 0.3;
 let muted = false;
 
+const MUSIC_TRACKS = ['AmbientLight', 'Horizon', 'TheCalling'];
+let backgroundMusic;
+let musicRequested = false;
+let musicWorldReady = false;
+
+function createBackgroundMusic() {
+  const audio = new Audio();
+  audio.preload = 'none';
+  audio.volume = 0.1;
+  let track = 0;
+  audio.src = `sounds/music/${MUSIC_TRACKS[track]}.mp3`;
+  audio.addEventListener('ended', () => {
+    track = (track + 1) % MUSIC_TRACKS.length;
+    audio.src = `sounds/music/${MUSIC_TRACKS[track]}.mp3`;
+    syncBackgroundMusic();
+  });
+  return audio;
+}
+
+function syncBackgroundMusic() {
+  if (muted || state.paused || document.hidden) {
+    backgroundMusic?.pause();
+    return;
+  }
+  if (!musicRequested || !musicWorldReady) return;
+  backgroundMusic ??= createBackgroundMusic();
+  if (backgroundMusic.paused) {
+    backgroundMusic.play().catch((error) => {
+      if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') {
+        console.warn('Background music could not play:', error);
+      }
+    });
+  }
+}
+
 function startEngineSound() {
   const ctx = getAudioCtx();
   if (ctx.state === 'suspended') ctx.resume();
   engineSound ??= createEngineSound(ctx, starterRecording);
+  if (!loading.isActive()) {
+    musicRequested = true;
+    syncBackgroundMusic();
+  }
 }
 
 const CROWN_HEIGHT = 7;
@@ -1249,6 +1330,7 @@ function hearSurroundings(dt) {
 }
 
 function pauseSoundWhenHidden() {
+  syncBackgroundMusic();
   if (document.hidden || state.paused) state.audioCtx.suspend();
   else state.audioCtx.resume();
 }
@@ -1403,6 +1485,7 @@ function openPause() {
   clearKeys();
   dragging = false;
   state.paused = true;
+  syncBackgroundMusic();
   pipeline.look.uMotionBlur.value = 0;
   pauseBtn.setAttribute('aria-expanded', 'true');
   labelGarage('GARAGE', 'Exit Garage');
@@ -1415,6 +1498,7 @@ function openPause() {
   garageEntry = { orbit: orbitAround(car, camera.position), facing: camera.quaternion.clone() };
   glide = null;
   bmwWindows.forEach((pane) => { pane.visible = true; });
+  activeHunter?.rider.setDriverView(false);
   syncPauseUI();
   frameGarageCamera(0);
   pipeline.render();
@@ -1428,6 +1512,8 @@ function closePause() {
 
 function onPauseClosed() {
   state.paused = false;
+  musicRequested = true;
+  syncBackgroundMusic();
   pauseBtn.setAttribute('aria-expanded', 'false');
   clearKeys();
   applyDriverView();
@@ -1506,6 +1592,7 @@ function runEngine(throttle, dt) {
 
 function toggleSound() {
   muted = !muted;
+  syncBackgroundMusic();
   showToast(muted ? 'Sound off' : 'Sound on');
 }
 
@@ -1673,6 +1760,7 @@ async function fastTravel(place) {
 
 function applyDriverView() {
   bmwWindows.forEach((pane) => { pane.visible = !state.driverView; });
+  activeHunter?.rider.setDriverView(state.driverView && !state.paused);
   viewBtn.textContent = state.driverView ? 'Driver View' : 'Chase View';
   viewBtn.setAttribute('aria-pressed', String(state.driverView));
   viewBtn.classList.toggle('active', state.driverView);
@@ -1714,7 +1802,8 @@ window.addEventListener('keydown', (e) => {
     const nav = pauseMenu.querySelector('.nfs-nav');
     const panel = pauseMenu.querySelector('.nfs-card:not([hidden])');
     const navItems = [...nav.querySelectorAll('button')];
-    const panelItems = [...(panel?.querySelectorAll('button:not(:disabled), a[href], select') ?? [])];
+    const panelItems = [...(panel?.querySelectorAll('button:not(:disabled), a[href], select') ?? [])]
+      .filter((item) => !item.closest('[hidden]'));
     if (e.code === 'ArrowRight' && nav.contains(active) && panelItems.length) {
       e.preventDefault();
       panelItems[0].focus();
@@ -1983,11 +2072,18 @@ function poseCar(handbrake, dt) {
 
   turnSteeringWheels();
   const travel = car.speed * dt;
-  const rake = ridingBike ? 0.45 : 0;
-  for (let i = 0; i < activeWheels.length; i++) {
-    const wheel = activeWheels[i];
-    const locked = handbrake && wheel.position.z < 0;
-    poseRoadWheel(wheel, locked ? 0 : travel, car.steer, wheel.userData.radius, rake);
+  if (activeHunter) {
+    const { bars, rider, front, rear } = activeHunter;
+    turnHunterSteering(bars, car.steer);
+    front.rotation.x += travel / front.userData.radius;
+    if (!handbrake) rear.rotation.x += travel / rear.userData.radius;
+    rider.pose();
+  } else {
+    for (let i = 0; i < activeWheels.length; i++) {
+      const wheel = activeWheels[i];
+      const locked = handbrake && wheel.position.z < 0;
+      poseRoadWheel(wheel, locked ? 0 : travel, car.steer, wheel.userData.radius);
+    }
   }
 
   const turnAcceleration = car.speed * car.yawRate;
@@ -1997,7 +2093,6 @@ function poseCar(handbrake, dt) {
   const pitch = THREE.MathUtils.clamp(-car.accel * 0.002, -0.025, 0.03);
   chassis.rotation.z = damp(chassis.rotation.z, roll, 7, dt);
   chassis.rotation.x = damp(chassis.rotation.x, pitch, 7, dt);
-  wheelRig.rotation.z = ridingBike ? chassis.rotation.z : 0;
 
   if (bmwTailMat) {
     const tailGlow = car.braking ? 2.1 : 0.65;
@@ -2015,7 +2110,6 @@ function poseInMountains() {
   mountainDrive.pose(playerAuto, activeWheels);
   turnSteeringWheels();
   chassis.rotation.set(0, 0, 0);
-  wheelRig.rotation.z = 0;
   playerMatrixFresh = false;
 }
 
@@ -2606,6 +2700,10 @@ const landmarkLight = { night: 0, sunElevation: 0, monsoon: 0, lampGlow: 0, sign
 function presentWorld(dt, t) {
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
   if (arrivalReady && !nightPrepared) prepareNight();
+  if (!musicWorldReady && arrivalReady) {
+    musicWorldReady = true;
+    syncBackgroundMusic();
+  }
   if (!state.mapView) {
     const engineText = carStatus();
     if (engineText !== lastEngineText) {
@@ -2798,8 +2896,8 @@ const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel);
 if (!loading.isActive()) showToast(welcome());
 startDriveRuntime({
   paused: () => state.paused,
-  drive: stepDrive,
-  traffic: stepTraffic,
-  present: presentWorld,
-  garage: renderGarage,
-});
+  drive: profiler?.wrapPhase('Drive', stepDrive) ?? stepDrive,
+  traffic: profiler?.wrapPhase('Traffic', stepTraffic) ?? stepTraffic,
+  present: profiler?.wrapPhase('Scene / UI', presentWorld) ?? presentWorld,
+  garage: profiler?.wrapPhase('Scene / UI', renderGarage) ?? renderGarage,
+}, profiler?.wrapFrame);

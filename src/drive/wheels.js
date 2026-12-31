@@ -100,14 +100,13 @@ export function mountSteering(car, { at, tilt }) {
   return turning;
 }
 
-// Apply steering before the wheel's local axle rotation so steering keeps its
-// direction throughout a full revolution. A motorcycle's raked fork also tilts
-// the front wheel sideways as the bars turn. `spinning` is the part that rolls when
+// Apply steering before the wheel's local axle rotation so its heading stays
+// fixed throughout a full revolution. `spinning` is the part that rolls when
 // something beside it, such as a brake caliper, only steers.
-export function poseRoadWheel(wheel, travel, steer, radius, rake = 0) {
+export function poseRoadWheel(wheel, travel, steer, radius) {
   const turn = wheel.position.z > 0 ? steer : 0;
   const spinning = wheel.userData.spinning ?? wheel;
   const angle = spinning.rotation.x + travel / radius;
-  wheel.rotation.set(0, turn, -turn * rake, 'YZX');
+  wheel.rotation.set(0, turn, 0, 'YZX');
   spinning.rotation.x = angle;
 }

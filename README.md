@@ -17,6 +17,8 @@ pnpm install
 pnpm dev
 ```
 
+On the dev server, press **Shift+O** or open `/?profiler` to show the in-game profiler. It reports frame intervals against a 60 Hz budget, CPU time for driving, traffic, scene updates and 3D rendering, plus Three.js draw calls and resource counts. Render timings measure CPU work. The profiler is excluded from production builds.
+
 | Key | Action |
 |---|---|
 | W / S, A / D | Drive, steer |
