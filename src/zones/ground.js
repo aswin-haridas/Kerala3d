@@ -9,7 +9,8 @@ import { heightsReady, sample } from '../offroad/mountains.js';
 import { CAMP, inMountains } from '../offroad/region.js';
 import { createSatelliteMap } from '../world/satellite.js';
 import { WILD_COVER } from './wildGround.js';
-import { GROUND_RELIEF, LAND_LOOKUP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
+import { nodes } from '../render/nodes.js';
+import { GROUND_RELIEF, LAND_LOOKUP, LAND_MAP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
 import { roadSegmentsNear } from './roads.js';
 
 const GRASS_TILE = 72;
@@ -116,7 +117,7 @@ function buildSurface(scene, cover) {
   const material = shadeByWorld(
     new THREE.MeshStandardMaterial({ roughness: 1 }),
     GROUND_COLOR,
-    { uniforms: { uCover: { value: cover } }, declarations: SOIL + COVER_LOOKUP, relief: GROUND_RELIEF, photo: 'laterite', bump: 0.8 },
+    { look: ['ground'], cover: { map: cover, bounds: BOUNDS }, uniforms: { uCover: { value: cover } }, declarations: SOIL + COVER_LOOKUP, relief: GROUND_RELIEF, photo: 'laterite', bump: 0.8 },
   );
   for (let row = 0; row < terrain.rows - 1; row += PATCH) {
     for (let column = 0; column < terrain.columns - 1; column += PATCH) {
@@ -258,6 +259,15 @@ function createSightTest() {
   };
 }
 
+function placeMirror(mirror, waterY) {
+  mirror.name = 'periyar-reflector';
+  mirror.rotation.x = -Math.PI / 2;
+  mirror.position.y = waterY;
+  mirror.castShadow = false;
+  mirror.receiveShadow = false;
+  return mirror;
+}
+
 function buildRiverReflector(scene, animatables, uTime) {
   if (!geo.water?.length) return;
   let mainRiver = null;
@@ -289,38 +299,8 @@ function buildRiverReflector(scene, animatables, uTime) {
 
   const shape = new THREE.Shape(mainRiver.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geometry = new THREE.ShapeGeometry(shape);
-  const reflector = new Reflector(geometry, {
-    textureWidth: 512,
-    textureHeight: 256,
-    clipBias: 0.003,
-    color: 0x7ea6a8,
-    multisample: 0,
-    shader: PERIYAR_REFLECTOR_SHADER,
-  });
-  reflector.name = 'periyar-reflector';
-  reflector.rotation.x = -Math.PI / 2;
-  reflector.position.y = waterY;
-  reflector.castShadow = false;
-  reflector.receiveShadow = false;
-  reflector.material.transparent = true;
-  reflector.material.depthWrite = false;
-  reflector.material.polygonOffset = true;
-  reflector.material.polygonOffsetFactor = -1;
-  reflector.material.polygonOffsetUnits = -2;
-  reflector.material.fog = false;
-  reflector.material.uniforms.uTime = uTime;
-
-  const origOnBeforeRender = reflector.onBeforeRender;
   const cameraWorldPos = new THREE.Vector3();
   const rangeSq = REFLECT_RANGE * REFLECT_RANGE;
-  const sight = createSightTest();
-  const mirrorCameraFor = reflector.getReflectionCamera;
-  reflector.getReflectionCamera = function (camera) {
-    const mirrorCamera = mirrorCameraFor.call(this, camera);
-    mirrorCamera.layers.disable(UNREFLECTED_LAYER);
-    return mirrorCamera;
-  };
-  let renderingReflection = false;
   const banks = mainRiver.flatMap(([x, z], i) => {
     const [nx, nz] = mainRiver[(i + 1) % mainRiver.length];
     const steps = Math.ceil(Math.hypot(nx - x, nz - z) / 60);
@@ -338,17 +318,49 @@ function buildRiverReflector(scene, animatables, uTime) {
     });
   };
 
-  reflector.onBeforeRender = function (renderer, sceneArg, camera, geom, material, group) {
-    if (renderingReflection || camera?.isPerspectiveCamera !== true) return;
+  const isInReach = (camera) => {
     cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
-    if (cameraWorldPos.y > REFLECT_MAP_VIEW_Y || cameraWorldPos.y < waterY + 0.05) return;
-    const cx = cameraWorldPos.x;
-    const cz = cameraWorldPos.z;
-    if (
-      cx < minX - REFLECT_RANGE || cx > maxX + REFLECT_RANGE ||
-      cz < minZ - REFLECT_RANGE || cz > maxZ + REFLECT_RANGE
-    ) return;
-    if (distanceSqToPolygonEdge(cx, cz, mainRiver) > rangeSq || !inSight(camera)) return;
+    const { x, y, z } = cameraWorldPos;
+    if (y > REFLECT_MAP_VIEW_Y || y < waterY + 0.05) return false;
+    if (x < minX - REFLECT_RANGE || x > maxX + REFLECT_RANGE || z < minZ - REFLECT_RANGE || z > maxZ + REFLECT_RANGE) return false;
+    return distanceSqToPolygonEdge(x, z, mainRiver) <= rangeSq && inSight(camera);
+  };
+
+  if (nodes) {
+    scene.add(placeMirror(nodes.riverMirror(geometry, {
+      time: uTime, range: REFLECT_RANGE, highest: REFLECT_MAP_VIEW_Y, isInReach, hiddenLayer: UNREFLECTED_LAYER, whileReflecting: (draw) => animatables.forReflection(draw),
+    }), waterY));
+    return;
+  }
+
+  const reflector = new Reflector(geometry, {
+    textureWidth: 512,
+    textureHeight: 256,
+    clipBias: 0.003,
+    color: 0x7ea6a8,
+    multisample: 0,
+    shader: PERIYAR_REFLECTOR_SHADER,
+  });
+  placeMirror(reflector, waterY);
+  reflector.material.transparent = true;
+  reflector.material.depthWrite = false;
+  reflector.material.polygonOffset = true;
+  reflector.material.polygonOffsetFactor = -1;
+  reflector.material.polygonOffsetUnits = -2;
+  reflector.material.fog = false;
+  reflector.material.uniforms.uTime = uTime;
+
+  const origOnBeforeRender = reflector.onBeforeRender;
+  const sight = createSightTest();
+  const mirrorCameraFor = reflector.getReflectionCamera;
+  reflector.getReflectionCamera = function (camera) {
+    const mirrorCamera = mirrorCameraFor.call(this, camera);
+    mirrorCamera.layers.disable(UNREFLECTED_LAYER);
+    return mirrorCamera;
+  };
+  let renderingReflection = false;
+  reflector.onBeforeRender = function (renderer, sceneArg, camera, geom, material, group) {
+    if (renderingReflection || camera?.isPerspectiveCamera !== true || !isInReach(camera)) return;
     if (!sight.wasSeen(renderer)) {
       sight.begin(renderer);
       return;
@@ -372,8 +384,7 @@ function buildRiverReflector(scene, animatables, uTime) {
   scene.add(reflector);
 }
 
-function buildWater(scene, animatables) {
-  const uTime = animatables.shaderUniforms?.[0]?.uTime ?? { value: 0 };
+function createWaterMaterial(uTime) {
   const material = new THREE.MeshStandardMaterial({
     color: 0x265458,
     roughness: 0.14,
@@ -381,6 +392,7 @@ function buildWater(scene, animatables) {
     envMapIntensity: 1.5,
     side: THREE.DoubleSide,
   });
+  if (nodes) return nodes.waterMaterial(material, { time: uTime });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.vertexShader = shader.vertexShader
@@ -395,6 +407,12 @@ function buildWater(scene, animatables) {
         diffuseColor.rgb = mix(diffuseColor.rgb * 0.88, vec3(0.22, 0.44, 0.46), ripple * 0.5 + 0.5);`);
   };
   material.customProgramCacheKey = () => 'periyar-water';
+  return material;
+}
+
+function buildWater(scene, animatables) {
+  const uTime = animatables.shaderUniforms?.[0]?.uTime ?? { value: 0 };
+  const material = createWaterMaterial(uTime);
   const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.08, 28));
   const streams = geo.streams.map((points) => sweep(resample(points, 5), strip(6, 0.06), { planar: 20 }));
   addMerged(scene, [...bodies, ...streams].map(drape), material);
@@ -424,7 +442,7 @@ function buildSandbanks(scene) {
       float damp = smoothstep(0.35, 0.85, worldNoise(vWorld.xz * 0.18 + 11.0));
       diffuseColor.rgb = mix(vec3(0.84, 0.72, 0.48), vec3(0.68, 0.56, 0.36), damp * 0.45) * (0.9 + grain);
     `,
-    { relief: 'float relief = worldNoise(vWorld.xz * 6.0) * 0.02;' },
+    { look: ['sand'], relief: 'float relief = worldNoise(vWorld.xz * 6.0) * 0.02;' },
   );
   const banks = geo.sandbanks.filter((poly) => poly.length >= 3).map((polygon) => drapeArea(polygonGeometry(polygon, 0.09, 14)));
   addMerged(scene, banks, material);
@@ -911,8 +929,16 @@ function createWildCover() {
 
 const inKochi = (x, z) => x > BOUNDS.x0 && x < BOUNDS.x1 && z > BOUNDS.z0 && z < BOUNDS.z1;
 
+const FIELD_SETTINGS = {
+  tile: GRASS_TILE, maskSpan: ROAD_MASK_SPAN, camp: { x: CAMP.x, z: CAMP.z, radius: CAMP.radius }, wildSizes: { landSize: WILD_LAND, coverMetres: WILD_COVER_METRES },
+};
+
 function makeFieldMaterial(uniforms, placement, cacheKey) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
+  if (nodes) {
+    const kind = placement === GRASS_PLACEMENT ? 'grass' : 'flowers';
+    return nodes.fieldMaterial(material, kind, { uniforms, land: LAND_MAP, cover: { map: uniforms.uCover.value, bounds: BOUNDS }, ...FIELD_SETTINGS });
+  }
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -934,8 +960,11 @@ function scatterWrapped(geometry, material, count, seed) {
   const mesh = new THREE.InstancedMesh(geometry, material, count);
   const random = createRandom(seed);
   const dummy = new THREE.Object3D();
+  const roots = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2);
+  geometry.setAttribute('root', roots);
   for (let i = 0; i < count; i++) {
     dummy.position.set(random() * GRASS_TILE, 0, random() * GRASS_TILE);
+    roots.setXY(i, dummy.position.x, dummy.position.z);
     dummy.rotation.y = random() * Math.PI * 2;
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);

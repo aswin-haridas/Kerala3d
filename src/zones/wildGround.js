@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE, photoColor, PHOTO_MEANS, RELIEF_NORMAL } from './materials.js';
+import { nodes } from '../render/nodes.js';
 
 const vec3 = (values) => `vec3(${values.map((value) => value.toFixed(3)).join(', ')})`;
 
@@ -78,7 +79,11 @@ const GROUND_RELIEF = `
  * Turns a material into grass, bare earth and rock. photo is GLSL for the satellite colour at this point.
  * With zones, the geometry says where there is asphalt, track and mud.
  */
-export function wildSurface(material, { photo, uniforms = {}, declarations = '', vertex = '', zones = false }) {
+export function wildSurface(material, { photo, uniforms = {}, declarations = '', vertex = '', zones = false, maps = {} }) {
+  if (nodes) {
+    const [earth, tar] = ['laterite', 'asphalt'].map((name) => ({ map: photoColor(name), mean: PHOTO_MEANS[name] }));
+    return nodes.wildMaterial(material, { earth, tar, zones, ...maps });
+  }
   const all = { uEarth: { value: photoColor('laterite') }, uTar: { value: photoColor('asphalt') }, ...uniforms };
   material.defines = { ...material.defines, ...(zones && { WILD_ZONES: '' }) };
   const shared = `varying vec3 vWildSpot;\nvarying vec2 vWildXZ;\nvarying float vWildUp;\n${zones ? 'varying vec3 vZone;' : ''}`;
@@ -107,6 +112,7 @@ export function wildSurface(material, { photo, uniforms = {}, declarations = '',
 /** Boulders, using the same rock as the hillsides. */
 export function boulderMaterial() {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+  if (nodes) return nodes.boulderMaterial(material);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRockSpot;')

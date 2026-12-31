@@ -9,7 +9,7 @@ import { createWaypoint } from './navigation/waypoint.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
 import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { Sky as ShaderSky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildAmbattukavuWorld } from './world/world.js';
@@ -30,6 +30,7 @@ import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine 
 import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './ui/loading.js';
 import { UNREFLECTED_LAYER } from './render/batch.js';
+import { nodes } from './render/nodes.js';
 import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
@@ -90,17 +91,18 @@ const fullSharpness = () => {
   const fit1080p = Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
   return Math.min(window.devicePixelRatio, Math.max(1, fit1080p));
 };
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const { Sky, PMREMGenerator } = nodes ?? { Sky: ShaderSky, PMREMGenerator: THREE.PMREMGenerator };
+const renderer = nodes ? await nodes.createRenderer(canvas) : new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(fullSharpness());
 renderer.setSize(window.innerWidth, window.innerHeight);
 // Software rasterizers can return invalid environment samples and take seconds per shadow pass.
-const gl = renderer.getContext();
+const gl = nodes ? document.createElement('canvas').getContext('webgl2') : renderer.getContext();
 const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
 const deviceName = gl.getParameter(debugInfo?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
 const softwareRendering = /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(deviceName);
 matchViewDistance({ gpu: deviceName, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory });
 renderer.shadowMap.enabled = !softwareRendering;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = nodes ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
@@ -144,7 +146,7 @@ sky.renderOrder = -2;
 softenSkyGlare(sky.material);
 scene.add(sky);
 const atmosphere = createAtmosphere(scene);
-const pmrem = softwareRendering ? null : new THREE.PMREMGenerator(renderer);
+const pmrem = softwareRendering ? null : new PMREMGenerator(renderer);
 let envRT = null;
 
 const {
@@ -281,6 +283,7 @@ const weatherEffects = createWeatherEffects(scene);
 const seasonBtn = document.getElementById('btn-season');
 let timeIdx = 0;
 let curTime = TIMES[0];
+let groundMist = 0;
 let environmentHour = -1;
 let lightingElapsed = 0;
 
@@ -406,8 +409,8 @@ function applyTime(refresh = false) {
       envSky.material.uniforms[k].value = u[k].value;
     });
     envScene.add(envSky);
-    if (envRT) envRT.dispose();
-    envRT = pmrem.fromScene(envScene, 0.02);
+    if (envRT && !nodes) envRT.dispose();
+    envRT = pmrem.fromScene(envScene, 0.02, 0.1, 100, { renderTarget: nodes ? envRT : null });
     scene.environment = envRT.texture;
     envSky.geometry.dispose();
     envSky.material.dispose();
@@ -415,6 +418,7 @@ function applyTime(refresh = false) {
 
   roadWetness.value = weather.wetness;
   pipeline.look.uWetness.value = roadWetness.value;
+  groundMist = THREE.MathUtils.smoothstep(weather.mist, 0.6, 1);
 
   scene.fog ??= new THREE.FogExp2();
   scene.fog.color.setHex(t.fog);
@@ -1413,7 +1417,7 @@ function showToast(msg) {
 
 function toggleMapView(forceState) {
   state.mapView = typeof forceState === 'boolean' ? forceState : !state.mapView;
-  renderer.shadowMap.autoUpdate = !state.mapView;
+  sunLight.shadow.autoUpdate = !state.mapView;
   minimapBtn.setAttribute('aria-pressed', String(state.mapView));
   camera.near = state.mapView ? 40 : NEAREST_VIEW;
   camera.far = state.mapView ? MAP_FAR : view.far;
@@ -2098,6 +2102,10 @@ let lastPlayerAlongZ = Infinity;
 let cachedPlayerAlong = 0;
 
 function matchLookToTime() {
+  if (nodes) {
+    pipeline.look.uMist.value = state.mapView ? 0 : groundMist;
+    pipeline.look.uMistFloor.value = car.ground;
+  }
   if (scene.fog) scene.fog.density = state.mapView ? 0 : visibleFogDensity();
   pipeline.bloom.strength = state.mapView ? 0 : curTime.bloom;
   const { look } = pipeline;
