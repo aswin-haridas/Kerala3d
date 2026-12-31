@@ -4,6 +4,8 @@ import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createTileStream } from './streaming.js';
 import sites from '../attractions/sites.json' with { type: 'json' };
+import { DAM_STARTS } from '../dams/dams.js';
+import { SIGHT_STARTS } from '../sights/sights.js';
 import { buildCell, nearestRoad, packKey, starts, inOriginal } from './kerala.js';
 import { clearRuns, roadsNear } from './keralaDetail.js';
 
@@ -11,8 +13,8 @@ test('negative cell coordinates use floor division', () => {
   assert.equal(packKey(-1, -5), '-1_-2');
 });
 
-test('each district, mountain, airport, stadium, and Fort Kochi start has drivable road geometry and finite meshes', () => {
-  assert.equal(Object.keys(starts).length, 30 + sites.length);
+test('each district, mountain, dam, sight, airport, stadium, and Fort Kochi start has drivable road geometry and finite meshes', () => {
+  assert.equal(Object.keys(starts).length, 30 + sites.length + Object.keys({ ...DAM_STARTS, ...SIGHT_STARTS }).length);
   for (const [name, [x, z]] of Object.entries(starts)) {
     const i = Math.floor(x / 1040),
       j = Math.floor(z / 1040);

@@ -1,7 +1,7 @@
 import { Color, DirectionalLight, PhysicalLightingModel } from 'three/webgpu';
 import {
-  abs, attribute, clamp, cross, dFdx, dFdy, diffuseColor, dot, float, floor, Fn, fract, frontFacing, fwidth, lightTargetDirection, mat3, materialOpacity, max, min, mix,
-  modelWorldMatrix, normalGeometry, normalViewGeometry, output, positionGeometry, positionLocal, positionView, positionViewDirection, referenceAttribute, renderGroup, select,
+  abs, attribute, clamp, cross, dFdx, dFdy, diffuseColor, dot, float, floor, Fn, fract, frontFacing, fwidth, If, lightTargetDirection, mat3, materialOpacity, max, min, mix,
+  modelWorldMatrix, normalGeometry, normalViewGeometry, output, positionGeometry, positionLocal, positionView, positionViewDirection, property, referenceAttribute, renderGroup, select,
   sin, smoothstep, step, uniform, varying, varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
 import { away, dress, live, worldNoise } from './surface.js';
@@ -126,13 +126,15 @@ function townWall(height, plaster, blotch) {
   return stained.mul(smoothstep(0.05, fwidth(height).add(0.1), ledge).oneMinus().mul(step(1.6, height)).mul(0.22).oneMinus());
 }
 
-export const townMaterial = (material, { centre, radius }) => dress(material, {
+const townGloss = property('float', 'townGloss');
+export const townMaterial = (material, { centre, radius }, wetness) => dress(material, {
   key: 'town',
   slots: {
     positionNode: Fn(() => {
       const near = positionGeometry.xz.add(modelWorldMatrix.element(3).xz).distance(live(centre)).lessThan(radius);
       return positionLocal.sub(vec3(0, select(attribute('part', 'vec2').x.lessThan(-0.5).and(near.not()), 60, 0), 0));
     })(),
+    outputNode: vec4(output.rgb, townGloss.oneMinus()),
   },
   paint() {
     const part = attribute('part', 'vec2');
@@ -141,7 +143,12 @@ export const townMaterial = (material, { centre, radius }) => dress(material, {
     const blotch = worldNoise(spot.xz.mul(0.35).add(spot.y.mul(0.5))).toVar();
     const closeness = smoothstep(25, 90, away).oneMinus();
     const grain = worldNoise(spot.xz.mul(9)).mul(0.6).add(worldNoise(spot.xz.mul(23)).mul(0.4)).sub(0.5);
-    const road = rgb.mul(blotch.mul(0.35).add(1.1).add(grain.mul(0.5).mul(closeness)));
+    townGloss.assign(0);
+    If(part.x.lessThan(0.5).and(live(wetness).greaterThan(0)), () => {
+      const puddle = smoothstep(0.5, 0.66, worldNoise(spot.xz.mul(0.24).add(31)).mul(0.72).add(worldNoise(spot.xz.mul(1.4)).mul(0.28)));
+      townGloss.assign(mix(0.5, 0.97, puddle).mul(live(wetness)));
+    });
+    const road = rgb.mul(blotch.mul(0.35).add(1.1).add(grain.mul(0.5).mul(closeness))).mul(townGloss.mul(0.62).oneMinus());
     const roof = rgb.mul(blotch.mul(0.4).add(0.72));
     const streak = worldNoise(vec2(along.mul(1.7), spot.y.mul(0.16)));
     const plaster = rgb.mul(blotch.mul(0.2).add(0.84)).mul(smoothstep(0.55, 0.9, streak).mul(0.24).oneMinus()).toVar();

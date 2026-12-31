@@ -32,9 +32,11 @@ export function createWaterMaterial(uTime, { shore = false } = {}) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform float uTime;\nvarying vec3 vWaterWorld;\n${shore ? `varying float vDepth;\n${NOISE}` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float waveA = sin(vWaterWorld.x * 0.085 + vWaterWorld.z * 0.04 + uTime * 1.25);
-        float waveB = sin(vWaterWorld.z * 0.11 - vWaterWorld.x * 0.055 + uTime * 0.9);
-        float ripple = (waveA + waveB) * 0.5;
+        // Waves of many lengths and ways, bent by each other, so that no stripes show from above.
+        vec2 at = vWaterWorld.xz;
+        float swell = sin(at.x * 0.085 + at.y * 0.04 + uTime * 0.6 + 2.0 * sin(at.y * 0.021)) + sin(at.y * 0.11 - at.x * 0.055 + uTime * 0.5 + 2.0 * sin(at.x * 0.017));
+        float chop = sin(at.x * 0.37 + at.y * 0.21 + uTime * 1.3 + 1.7 * sin(at.y * 0.13)) + sin(at.y * 0.53 - at.x * 0.29 + uTime * 1.6 + 1.7 * sin(at.x * 0.11));
+        float ripple = swell * 0.16 + chop * 0.2;
         diffuseColor.rgb = mix(diffuseColor.rgb * 0.88, vec3(0.22, 0.44, 0.46), ripple * 0.5 + 0.5);
         ${shore ? SURF : ''}`);
   };

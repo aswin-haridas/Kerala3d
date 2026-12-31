@@ -1,4 +1,4 @@
-"""Packs real heights, beaches and sea for the whole map into public/heights.
+"""Packs real heights, beaches, lakes and sea for the whole map into public/heights.
 
 Usage: python scripts/build-heights.py <folder>
 The folder holds the NASA/USGS SRTM squares N08E076 to N12E075 (*.hgt.gz) from
@@ -60,6 +60,13 @@ def surveyed(x, z):
 info = json.loads((ROOT / 'src/world/kerala.json').read_text())
 flats = json.loads((ROOT / 'src/offroad/flats.json').read_text())
 sites = json.loads((ROOT / 'src/attractions/sites.json').read_text(encoding='utf8'))
+dams = json.loads((ROOT / 'src/dams/dams.json').read_text(encoding='utf8'))
+lakes = json.loads((ROOT / 'src/dams/lakes.json').read_text())
+for fall in json.loads((ROOT / 'src/sights/sights.json').read_text(encoding='utf8')):
+    if fall['kind'] == 'waterfall':  # a cliff reaches this far past the water on either side
+        ends = np.array(fall['lip'])
+        past = (ends[1] - ends[0]) / np.hypot(*(ends[1] - ends[0])) * 60
+        dams.append({'kind': 'waterfall', 'crest': [(ends[0] - past).tolist(), (ends[1] + past).tolist()], 'height': fall['height'], 'top': fall['top']})
 pack = info['cellSize'] * 4
 wanted = set()
 for name in info['groups']:
@@ -132,6 +139,79 @@ def flatShare(x, z):
     return share
 
 
+def onLake(rings, x, z):
+    """Which points of a grid lie on a lake: in its shores, but not on an island."""
+    hit = np.zeros((len(z), len(x)), bool)
+    for flat in rings:
+        ring = np.array(flat, 'f8').reshape(-1, 2)
+        for (ax, az), (bx, bz) in zip(ring, np.roll(ring, -1, axis=0)):
+            rows = np.flatnonzero((az > z) != (bz > z))
+            for row in rows:
+                hit[row] ^= x < (bx - ax) * (z[row] - az) / (bz - az) + ax
+    return hit
+
+
+def digLakes(h, sand, x, z):
+    """Lake beds a little below the water, with a bare shore just above it, as reservoirs have."""
+    for lake in lakes:
+        flat = np.concatenate([np.array(ring, 'f8').reshape(-1, 2) for ring in lake['rings']])
+        if flat[:, 0].max() < x[0] or flat[:, 0].min() > x[-1] or flat[:, 1].max() < z[0] or flat[:, 1].min() > z[-1]:
+            continue
+        fine = np.arange(len(x) * 2 - 1) * FINE
+        wet = onLake(lake['rings'], x[0] + fine, z[0] + fine)
+        offshore = (nd.distance_transform_edt(wet) - nd.distance_transform_edt(~wet))[::2, ::2].astype('f4') * FINE
+        level = lake['level']
+        h = np.where(offshore > 0, np.minimum(h, level - np.clip(offshore * 0.12, 1.5, 14)), h)
+        near = (offshore <= 0) & (offshore > -90)
+        h = np.where(near, np.maximum(h, level + 0.5 - offshore * 0.02), h)
+        sand = np.maximum(sand, np.where(np.abs(offshore + 5) < 45, 0.75, 0))
+    return h, sand
+
+
+def cutValleys(h, x, z):
+    """The survey smears a dam into its valley, so cut the valley back to its real depth at the dam."""
+    for dam in dams:
+        line = np.array(dam['crest'])
+        height = dam['height'] * 0.93  # the rest is foundation
+        reach = 170 + height
+        if line[:, 0].max() < x[0] - reach or line[:, 0].min() > x[-1] + reach or line[:, 1].max() < z[0] - reach or line[:, 1].min() > z[-1] + reach:
+            continue
+        gx, gz = np.meshgrid(x, z)
+        best = np.full(gx.shape, np.inf)
+        place, side = np.zeros(gx.shape), np.zeros(gx.shape)
+        lengths = np.hypot(*np.diff(line, axis=0).T)
+        total, start = lengths.sum(), 0
+        for (ax, az), (bx, bz), length in zip(line, line[1:], lengths):
+            dx, dz = (bx - ax) / length, (bz - az) / length
+            t = (gx - ax) * dx + (gz - az) * dz
+            held = np.clip(t, 0, length)
+            away = np.hypot(gx - ax - dx * held, gz - az - dz * held)
+            closer = away < best
+            best = np.where(closer, away, best)
+            place = np.where(closer, start + held, place)
+            side = np.where(closer, (gx - ax) * dz - (gz - az) * dx, side)
+            start += length
+        share = place / total
+        floor = dam['top'] - height * valley(dam['kind'], share)
+        beyond = (share <= 0.001) | (share >= 0.999)  # past the ends, where the dam is keyed into the hill
+        body = height * SPREAD[dam['kind']] + 25
+        mixed = floor + (h - floor) * ease((best - body) / 130)
+        down = (side <= 0) & ~beyond & (best < body + 130)
+        up = (side > 0) & ~beyond & (best < 70)
+        h = np.where(down | up, np.minimum(h, mixed), h)
+        h = np.where(beyond & (best < 90), np.maximum(h, dam['top'] + 0.3 - np.maximum(0, best - 45) * 0.5), h)
+    return h
+
+
+def valley(kind, share):
+    """How deep the valley is along a dam, from 0 at its ends to 1. Matches src/dams/build.js."""
+    return np.clip(np.minimum(share, 1 - share) / FLANK[kind], 0, 1) ** 0.8
+
+
+FLANK = {'arch': 0.46, 'gravity': 0.36, 'masonry': 0.3, 'earth': 0.25, 'barrage': 0.08, 'waterfall': 0.2}
+SPREAD = {'arch': 0.15, 'gravity': 0.8, 'masonry': 0.8, 'earth': 2.2, 'barrage': 0.8, 'waterfall': 0.4}
+
+
 def build(tile):
     a, b = tile
     margin = 24
@@ -169,6 +249,8 @@ def build(tile):
             land = np.where(sea > 0, target + (land - target) * ease((distance - site['radius'] - 60) / 200), land)
     h = np.where(sea > 0, land * flatShare(x, z), np.maximum(slope, DEEPEST))
     sand = np.clip((130 - sea) / 40, 0, 1) * (h < 6)
+    h, sand = digLakes(h, sand, x, z)
+    h = cutValleys(h, x, z)
 
     cut = slice(margin, count - margin)
     heights = np.round(h[cut, cut] * 10).astype('<i2')

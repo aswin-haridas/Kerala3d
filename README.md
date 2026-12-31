@@ -25,6 +25,7 @@ On the dev server, press **Shift+O** or open `/?profiler` to show the in-game pr
 | Space | Handbrake |
 | E | Start or stop the engine |
 | R, or the button that appears | Set an overturned vehicle back on its wheels (off-road) |
+| Hold the left mouse button and move | Look around, including up |
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
 | Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
@@ -74,7 +75,7 @@ node scripts/build-elevation.mjs
 
 Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
 
-Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap. The land follows satellite elevation with a height every 50 m, and eases to level around the hand-built places. On the coastal plain, palms hide the ground from the satellite, so heights there are lowered by an estimate. The shoreline comes from the same survey, kept clear of mapped roads and buildings; every open shore is drawn as a sandy beach. Small bumps, ruts, mud and which lanes are unpaved are invented. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
+Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap. The land follows satellite elevation with a height every 50 m, and eases to level around the hand-built places. On the coastal plain, palms hide the ground from the satellite, so heights there are lowered by an estimate. The shoreline comes from the same survey, kept clear of mapped roads and buildings; every open shore is drawn as a sandy beach. Forty dams stand where they do in life, with their real length, height, type and full lake; the shape of each one is built from its type, and which gates and towers it has is partly invented. The survey smears a dam into its valley, so the valley is cut back to the dam's published height. `scripts/build-dams.py`, then `scripts/build-heights.py`, rebuilds them. Beaches, viewpoints, waterfalls, lighthouses and four landmarks also stand at their mapped places. Their sizes follow published figures where there are any, but their shapes are simple models built in code. Other temples, forts and museums in the destination list are only places to jump to. `scripts/build-sights.py`, then `scripts/build-heights.py`, rebuilds them. `scripts/build-road-overview.py` and `scripts/build-map-names.py` make the full map's main roads, district borders and names, so run the first again after rebuilding the Kerala packs. Small bumps, ruts, mud and which lanes are unpaved are invented. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
 
 In the detailed area, hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/world/elevation.json`.
 
@@ -82,7 +83,7 @@ In the detailed area, hills and valleys follow satellite elevation, sampled abou
 
 The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
-- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/world/geo.json`, `public/tiles/`, `src/world/kerala.json` and `public/kerala/`.
+- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/world/geo.json`, `public/tiles/`, `src/world/kerala.json`, `src/dams/*.json`, `src/sights/sights.json` and `public/kerala/`.
 - The full map uses satellite imagery from the [Google Maps JavaScript API](https://developers.google.com/maps/documentation/javascript). The key is in `src/navigation/googleMap.js`. If Google can't be reached or refuses the key, the map uses the less detailed Sentinel-2 imagery below.
 - Driving terrain, and the full map when Google is unavailable, use satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
 - Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/world/elevation.json` and `public/heights`.

@@ -34,8 +34,11 @@ export const waterMaterial = (material, { time, shore }) => dress(material, {
   key: `water:${shore}`,
   slots: shore ? {} : { outputNode: vec4(output.rgb, 1 - WATER_GLOSS) },
   paint() {
-    const { first, second } = swell(live(time));
-    const ripple = first.add(second).mul(0.5);
+    const [{ x, y }, now] = [positionWorld.xz, live(time)];
+    const bent = (along, slow) => sin(along.mul(slow));
+    const swells = sin(x.mul(0.085).add(y.mul(0.04)).add(now.mul(0.6)).add(bent(y, 0.021).mul(2))).add(sin(y.mul(0.11).sub(x.mul(0.055)).add(now.mul(0.5)).add(bent(x, 0.017).mul(2))));
+    const chop = sin(x.mul(0.37).add(y.mul(0.21)).add(now.mul(1.3)).add(bent(y, 0.13).mul(1.7))).add(sin(y.mul(0.53).sub(x.mul(0.29)).add(now.mul(1.6)).add(bent(x, 0.11).mul(1.7))));
+    const ripple = swells.mul(0.16).add(chop.mul(0.2)).toVar();
     if (shore) {
       paintSurf(live(time), ripple);
       return;

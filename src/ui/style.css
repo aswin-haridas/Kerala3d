@@ -407,6 +407,16 @@ body {
   text-decoration: underline;
 }
 
+#underwater {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 50% -10%, #7fb8a899, transparent 70%),
+    linear-gradient(#2f6a62ec, #174648fb 38%, #071f22fd);
+}
+
 #map-status {
   position: fixed;
   z-index: 6;

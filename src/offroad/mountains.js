@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
+import { crestAt, lakeAt } from '../dams/dams.js';
 import { hasHeights, inMountains, onHills, onTracks, SQUARE } from './region.js';
 
 export const SURFACES = {
@@ -134,6 +135,27 @@ export const sandAt = (x, z) => survey(x, z).sand;
 export const SEA_LEVEL = -0.22;
 const WADING = 0.9; // metres of sea a car can stand in
 export const inSea = (x, z) => onHills(x, z) && landHeight(x, z) < SEA_LEVEL - WADING;
+/** Deep water a car sinks in: the sea, or a lake behind a dam. */
+export function inDeepWater(x, z) {
+  const lake = lakeAt(x, z);
+  return lake ? crestAt(x, z) === null && landHeight(x, z) < lake.level - WADING : inSea(x, z);
+}
+
+/** The height of the lake or sea over a spot, or null on dry land. */
+export function waterOver(x, z) {
+  const lake = lakeAt(x, z);
+  if (lake) return landHeight(x, z) < lake.level ? lake.level : null;
+  return onHills(x, z) && landHeight(x, z) < SEA_LEVEL ? SEA_LEVEL : null;
+}
+
+const ABOVE_LAKE = 1.4; // metres a road keeps above a lake it crosses
+/** The height of a road: on the land, along the top of a dam, or on a bank across a lake. */
+function roadbed(x, z) {
+  const crest = crestAt(x, z);
+  if (crest !== null) return crest;
+  const [land, lake] = [landHeight(x, z), lakeAt(x, z)];
+  return lake ? Math.max(land, lake.level + ABOVE_LAKE) : land;
+}
 
 const roadGrid = new Map();
 const gridKey = (column, row) => column * 65536 + row;
@@ -152,12 +174,12 @@ export function cutRoad([x, z, u, v, width]) {
   const count = Math.ceil(length / PIECE);
   const unpaved = isUnpaved((x + u) / 2, (z + v) / 2, width);
   const pieces = [];
-  let from = landHeight(x, z);
+  let from = roadbed(x, z);
   for (let i = 0; i < count; i++) {
     const [ax, az] = [x + ((u - x) * i) / count, z + ((v - z) * i) / count];
     const [dx, dz] = [(u - x) / count, (v - z) / count];
-    const to = landHeight(ax + dx, az + dz);
-    pieces.push({ unpaved, ax, az, dx, dz, half: width / 2, from, to, grade: (Math.abs(to - from) * count) / length });
+    const to = roadbed(ax + dx, az + dz);
+    pieces.push({ unpaved, onDam: crestAt(ax + dx / 2, az + dz / 2) !== null, ax, az, dx, dz, half: width / 2, from, to, grade: (Math.abs(to - from) * count) / length });
     from = to;
   }
   return pieces;
@@ -215,6 +237,7 @@ export function sample(x, z, out = {}) {
   let trailEdge = Infinity;
   let grade = 0;
   for (const piece of roadGrid.get(gridKey(Math.floor(x / ROAD_CELL), Math.floor(z / ROAD_CELL))) ?? []) {
+    if (piece.onDam) continue; // the dam itself carries it
     const { ax, az, dx, dz, half, from, to } = piece;
     const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
     const distance = Math.hypot(x - ax - dx * t, z - az - dz * t);
@@ -267,6 +290,8 @@ export const ROAD_SURFACE = 0.045; // how far the tarmac is drawn above the grou
 export const tyreGround = {
   sample(x, z, out) {
     sample(x, z, out);
+    const crest = crestAt(x, z);
+    if (crest !== null) return Object.assign(out, { height: crest + ROAD_SURFACE, asphalt: 1, dirt: 0, mud: 0, trail: 0, sand: 0 });
     out.height += ROAD_SURFACE * out.asphalt;
     return out;
   },

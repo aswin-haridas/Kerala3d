@@ -12,6 +12,8 @@ import { createGamepad } from './drive/gamepad.js';
 import { savePhoto } from './ui/photo.js';
 import { createWaypoint } from './navigation/waypoint.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
+import { DAM_STARTS } from './dams/dams.js';
+import { SIGHTS } from './sights/sights.js';
 import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
 import { Sky as ShaderSky } from 'three/addons/objects/Sky.js';
@@ -1652,6 +1654,7 @@ function toggleMapView(forceState) {
   camera.near = state.mapView ? 40 : NEAREST_VIEW;
   camera.far = state.mapView ? MAP_FAR : view.far;
   camera.updateProjectionMatrix();
+  underwater.hidden = true;
   if (!state.mapView) {
     fullMap.hide();
     camera.up.set(0, 1, 0);
@@ -1902,10 +1905,10 @@ window.addEventListener('pointermove', (e) => {
 
   if (state.driverView) {
     state.chaseYawOffset = THREE.MathUtils.clamp(state.chaseYawOffset - dx * 0.0045, -2.2, 2.2);
-    state.driverPitch = THREE.MathUtils.clamp(state.driverPitch - dy * 0.0038, -0.6, 0.5);
+    state.driverPitch = THREE.MathUtils.clamp(state.driverPitch - dy * 0.0038, -0.9, 1.3);
   } else {
     state.chaseYawOffset -= dx * 0.0055;
-    state.chasePitch = Math.max(0.08, Math.min(0.68, state.chasePitch + dy * 0.004));
+    state.chasePitch = THREE.MathUtils.clamp(state.chasePitch + dy * 0.004, HIGHEST_LOOK, 1.2);
   }
 });
 
@@ -1919,10 +1922,18 @@ window.addEventListener('pointerup', (e) => {
   if (state.mapView && mapPress && e.target === canvas) waypoint.pick(e.clientX, e.clientY);
   cancelDrag();
 });
-const statewide = document.createElement('optgroup');
-statewide.label = 'Kerala · OpenStreetMap';
-for (const name of Object.keys(starts)) statewide.append(new Option(name, name));
-jumpSelect?.append(statewide);
+const JUMP_GROUPS = { beach: 'Beaches', waterfall: 'Waterfalls', view: 'Hills, temples and sights', lighthouse: 'Lighthouses', dam: 'Dams' };
+const kindOfPlace = Object.fromEntries([...SIGHTS.map(({ name, kind }) => [name, kind]), ...Object.keys(DAM_STARTS).map((name) => [name, 'dam'])]);
+const jumpGroups = Object.fromEntries([...Object.entries(JUMP_GROUPS), ['town', 'Kerala · towns and more']].map(([kind, label]) => {
+  const group = document.createElement('optgroup');
+  group.label = label;
+  jumpSelect?.append(group);
+  return [kind, group];
+}));
+for (const name of Object.keys(starts)) {
+  const kind = kindOfPlace[name];
+  jumpGroups[!kind ? 'town' : jumpGroups[kind] ? kind : 'view'].append(new Option(name, name));
+}
 jumpSelect?.addEventListener('change', () => {
   const id = jumpSelect.value;
   jumpToLocation(id);
@@ -2024,11 +2035,14 @@ window.addEventListener('resize', () => {
 
 const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, bank: 0, surface: 0 });
 
+const AFLOAT = 0.7; // metres of a car under water before it starts to sink
 function vehicleGround(x, z, from) {
   if (onAirportClearance(x, z)) return AIRPORT_HEIGHT + 0.08;
   if (onStadiumClearance(x, z)) return STADIUM_HEIGHT + 0.08;
   if (onFortKochiClearance(x, z) && !inFortKochiWater(x, z)) return FORTKOCHI_HEIGHT + 0.05;
-  return onHills(x, z) ? mountains.tyreGround.height(x, z) : groundHeight(x, z, from);
+  if (!onHills(x, z)) return groundHeight(x, z, from);
+  const ground = mountains.tyreGround.height(x, z);
+  return mountains.inDeepWater(x, z) ? Math.max(ground, mountains.waterOver(x, z) - AFLOAT) : ground;
 }
 
 const onLandmark = (x, z) => onAirportClearance(x, z) || onStadiumClearance(x, z) || onFortKochiClearance(x, z);
@@ -2154,10 +2168,19 @@ function glideIntoSeat(share) {
   camera.quaternion.slerp(glide.facing, 1 - share);
 }
 
+const LOWEST_CHASE = 0.08; // the chase camera sinks no lower than this, and turns upward instead
+const HIGHEST_LOOK = -1.3;
 function placeCarCamera(dt) {
   camera.up.set(0, 1, 0);
-  if (!dragging && Math.abs(car.speed) > 1) state.chaseYawOffset *= Math.pow(0.18, dt);
-  if (state.driverView) sitInCar();
+  if (!dragging && Math.abs(car.speed) > 1) {
+    const settle = Math.pow(0.18, dt);
+    state.chaseYawOffset *= settle;
+    if (state.chasePitch < LOWEST_CHASE) state.chasePitch = LOWEST_CHASE + (state.chasePitch - LOWEST_CHASE) * settle;
+  }
+  if (state.driverView) {
+    sitInCar();
+    meetWater();
+  }
   else followCar(glide ? CAMERA_SETTLE_SECONDS : dt);
   hideCloserThan(state.driverView || glide ? NEAREST_VIEW : closestWorthSeeing());
   if (!glide) return;
@@ -2198,10 +2221,11 @@ const openChase = new THREE.Vector3(); // where the camera would be with nothing
 function followCar(dt) {
   const distance = ridingBike ? 4.6 : 7.2;
   const angle = car.heading + state.chaseYawOffset;
-  const horizontal = distance * Math.cos(state.chasePitch);
+  const pitch = Math.max(LOWEST_CHASE, state.chasePitch);
+  const horizontal = distance * Math.cos(pitch);
   chaseTarget.set(
     car.x - Math.sin(angle) * horizontal,
-    car.y + (ridingBike ? 1.5 : 2.3) + distance * Math.sin(state.chasePitch),
+    car.y + (ridingBike ? 1.5 : 2.3) + distance * Math.sin(pitch),
     car.z - Math.cos(angle) * horizontal
   );
   openChase.lerp(chaseTarget, 1 - Math.exp(-9 * dt));
@@ -2216,7 +2240,19 @@ function followCar(dt) {
     camera.position.y += Math.max(0, SQUEEZED - reach) * 0.7;
   }
   keepAboveHills(1);
+  meetWater();
   camera.lookAt(car.x, car.y + CHASE_LOOK_HEIGHT, car.z);
+  camera.rotateX(pitch - state.chasePitch);
+}
+
+const ABOVE_WATER = 0.6;
+const underwater = document.getElementById('underwater');
+/** The chase camera stays above the water; from the driver's seat, going under fills the view with murk, not the bare bed. */
+function meetWater() {
+  const { x, z } = camera.position;
+  const level = inWater(x, z) ? heightAt(x, z) + 0.12 : mountains.waterOver(x, z);
+  if (level !== null && !state.driverView) camera.position.y = Math.max(camera.position.y, level + ABOVE_WATER);
+  underwater.hidden = state.mapView || level === null || camera.position.y > level + 0.05;
 }
 
 const TRAFFIC_SIGHT = 45;
@@ -2369,13 +2405,12 @@ const onLandmarkPavement = (x, z) => onAirportPavement(x, z) || onStadiumPavemen
 const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER && !onLandmarkPavement(x, z);
 
 const SINK_SECONDS = 2.5;
-const SINK_DEPTH = 1.1;
+const SINK_DEPTH = 1.6;
 let sinking = 0;
 let lastOnRoad = null;
-/** Off the road and in the river: the engine dies, the car settles, then it is put back where it left the road. */
+/** Off the road and in deep water: the engine dies, the car floats and settles, then it is put back where it left the road. */
 function sinkInWater(dt) {
-  if (!carInput.offRoad) lastOnRoad = { x: car.x, z: car.z, heading: car.heading };
-  if (!carInput.offRoad || !(inWater(car.x, car.z) || mountains.inSea(car.x, car.z))) {
+  if (!carInput.offRoad || !(inWater(car.x, car.z) || mountains.inDeepWater(car.x, car.z))) {
     sinking = 0;
     return;
   }
@@ -2664,7 +2699,9 @@ function stepDrive(dt) {
     for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
     for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
     const canDrive = stream.canDrive(car.x, car.z);
-    const offroad = canDrive && !ridingBike && inMountains(car.x, car.z, mountainDrive.isActive() ? LEAVING_MOUNTAINS : 0);
+    if (!carInput.offRoad) lastOnRoad = { x: car.x, z: car.z, heading: car.heading };
+    const splashed = carInput.offRoad && mountains.inDeepWater(car.x, car.z) && car.y < mountains.waterOver(car.x, car.z);
+    const offroad = canDrive && !ridingBike && !splashed && inMountains(car.x, car.z, mountainDrive.isActive() ? LEAVING_MOUNTAINS : 0);
     if (offroad) mountainDrive.step(car, carInput, combinedObstacles, dt);
     else {
       mountainDrive.leave();
