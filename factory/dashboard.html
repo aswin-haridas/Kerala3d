@@ -46,7 +46,7 @@ svg text{fill:var(--soft);font-size:13px}
   <section class="panel"><h2>Open bugs from the tester</h2><ul id="bugs"></ul></section>
 </div>
 <script>
-const LIMIT = 87;
+const LIMIT = 80;
 const STEPS = {agents: 'Getting ready', validate: 'Testing and building', play: 'Test driving', code: 'Writing code', review: 'Reviewing', vision: 'Checking screenshots', publish: 'Pushing to main', plan: 'Choosing a task', pi: 'Making a design', commit: 'Saving', audit: 'Checking roads'};
 const LABELS = {working: 'Working', waiting: 'Waiting for its next turn', stopped: 'Stopped'};
 const byId = id => document.getElementById(id);
@@ -135,7 +135,7 @@ function chart(title, points, field, top, unit, limit) {
   points.forEach((point, index) => {
     if (point.time.endsWith(':00')) svg.append(shape('text', {x: x(index), y: height - 2, 'text-anchor': 'middle'}, point.time));
   });
-  if (limit) svg.append(shape('line', {x1: 40, x2: width, y1: y(limit), y2: y(limit), stroke: '#aaa79c', 'stroke-dasharray': '6 4'}), shape('text', {x: width, y: y(limit) - 5, 'text-anchor': 'end'}, `Stops at ${limit}${unit}`));
+  if (limit) svg.append(shape('line', {x1: 40, x2: width, y1: y(limit), y2: y(limit), stroke: '#aaa79c', 'stroke-dasharray': '6 4'}), shape('text', {x: width, y: y(limit) - 5, 'text-anchor': 'end'}, `Cools down at ${limit}${unit}`));
   svg.append(shape('path', {d: linePath(points, field, x, y), fill: 'none', stroke: '#6fa8e8', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
   box.append(element('h2', `${title}, last 6 hours. Highest ${peak}`), svg);
   return box;

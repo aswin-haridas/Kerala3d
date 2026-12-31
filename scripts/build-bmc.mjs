@@ -125,7 +125,6 @@ function originalPixels(name) {
 }
 const inOriginal = ([x, z]) => originalTiles.has(tileKey(x, z));
 const originalLandAt = originalPixels('landcover');
-const originalMapAt = originalPixels('minimap');
 let seed = 11357;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const corridor = createCorridor({
@@ -137,8 +136,7 @@ const corridor = createCorridor({
 });
 corridor.buildings.forEach((b) => contents.get(tileKey(b.x, b.z)).buildings.push(b));
 corridor.trees.forEach((tree) => contents.get(tileKey(tree[0], tree[1]))?.trees.push(tree));
-corridor.writeImages(run, at, geo.roads, (p) => inOriginal(p) ? originalMapAt(p) : undefined);
-run('magick', [at('public/textures/minimap.webp'), '-resize', '1000x1000', '-quality', '86', at('public/textures/minimap-small.webp')]);
+corridor.writeLandcover(run, at);
 geo.bounds = corridor.bounds;
 write('src/world/geo.json', geo);
 contents.forEach((content, key) => write(`public/tiles/${key}.json`, content));

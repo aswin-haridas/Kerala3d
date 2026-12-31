@@ -5,6 +5,9 @@ import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
 import { createWeatherEffects } from './zones/weatherEffects.js';
 import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
+import { AIRPORT_HEIGHT, onAirportClearance } from './airport/layout.js';
+import { STADIUM_HEIGHT, onStadiumClearance } from './stadium/layout.js';
+import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance } from './fortkochi/layout.js';
 import { createGamepad } from './drive/gamepad.js';
 import { savePhoto } from './ui/photo.js';
 import { createTrips } from './ui/trips.js';
@@ -12,9 +15,10 @@ import { createWaypoint, DESTINATIONS } from './navigation/waypoint.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
 import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { Sky as ShaderSky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { groupHunterWheels, loadHunter350 } from './models/hunter350.js';
 import { buildAmbattukavuWorld } from './world/world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
@@ -28,11 +32,12 @@ import {
   neighbourhoodAt,
   inWater,
 } from './world/mapData.js';
-import { carReach, createCar, placeCar, rideOver, updateCar } from './drive/car.js';
-import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './drive/engine.js';
+import { BIKE_HANDLING, carReach, createCar, placeCar, rideOver, updateCar } from './drive/car.js';
+import { createEngine, createEngineSound, fireUp, fitEngine, STARTER_SECONDS, updateEngine } from './drive/engine.js';
 import { createSoundscape } from './sound/soundscape.js';
 import { createLoadingScreen } from './ui/loading.js';
 import { UNREFLECTED_LAYER } from './render/batch.js';
+import { nodes } from './render/nodes.js';
 import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
@@ -41,7 +46,7 @@ import { createStreetTraffic } from './drive/streetTraffic.js';
 import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
-import { pivotWheels } from './drive/wheels.js';
+import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './drive/wheels.js';
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
@@ -93,17 +98,18 @@ const fullSharpness = () => {
   const fit1080p = Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
   return Math.min(window.devicePixelRatio, Math.max(1, fit1080p));
 };
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const { Sky, PMREMGenerator } = nodes ?? { Sky: ShaderSky, PMREMGenerator: THREE.PMREMGenerator };
+const renderer = nodes ? await nodes.createRenderer(canvas) : new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(fullSharpness());
 renderer.setSize(window.innerWidth, window.innerHeight);
 // Software rasterizers can return invalid environment samples and take seconds per shadow pass.
-const gl = renderer.getContext();
+const gl = nodes ? document.createElement('canvas').getContext('webgl2') : renderer.getContext();
 const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
 const deviceName = gl.getParameter(debugInfo?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
 const softwareRendering = /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(deviceName);
 matchViewDistance({ gpu: deviceName, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory });
 renderer.shadowMap.enabled = !softwareRendering;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = nodes ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
@@ -147,7 +153,7 @@ sky.renderOrder = -2;
 softenSkyGlare(sky.material);
 scene.add(sky);
 const atmosphere = createAtmosphere(scene);
-const pmrem = softwareRendering ? null : new THREE.PMREMGenerator(renderer);
+const pmrem = softwareRendering ? null : new PMREMGenerator(renderer);
 let envRT = null;
 
 const {
@@ -284,6 +290,8 @@ const weatherEffects = createWeatherEffects(scene);
 const seasonBtn = document.getElementById('btn-season');
 let timeIdx = 0;
 let curTime = TIMES[0];
+let groundMist = 0;
+let curDaylight = null;
 let environmentHour = -1;
 let lightingElapsed = 0;
 
@@ -371,6 +379,7 @@ const bmwHeadlights = [];
 
 function applyTime(refresh = false) {
   const light = daylight(weather);
+  curDaylight = light;
   const t = blendPresets(TIMES, light.weights, ['sunColor', 'fog', 'hemiSky']);
   curTime = t;
   timeIdx = weather.rain >= 0.5 ? 3 : light.night >= 0.5 ? 2 : light.weights[1] > light.weights[0] ? 1 : 0;
@@ -409,8 +418,8 @@ function applyTime(refresh = false) {
       envSky.material.uniforms[k].value = u[k].value;
     });
     envScene.add(envSky);
-    if (envRT) envRT.dispose();
-    envRT = pmrem.fromScene(envScene, 0.02);
+    if (envRT && !nodes) envRT.dispose();
+    envRT = pmrem.fromScene(envScene, 0.02, 0.1, 100, { renderTarget: nodes ? envRT : null });
     scene.environment = envRT.texture;
     envSky.geometry.dispose();
     envSky.material.dispose();
@@ -418,6 +427,7 @@ function applyTime(refresh = false) {
 
   roadWetness.value = weather.wetness;
   pipeline.look.uWetness.value = roadWetness.value;
+  groundMist = THREE.MathUtils.smoothstep(weather.mist, 0.6, 1);
 
   scene.fog ??= new THREE.FogExp2();
   scene.fog.color.setHex(t.fog);
@@ -436,9 +446,9 @@ function applyTime(refresh = false) {
     }
   });
   updateAreaLights(state.x, state.z, t.areaLightScale);
-  bmwHeadlights.forEach((hl) => {
+  bmwHeadlights.forEach((hl, index) => {
     hl.intensity = t.headlightIntensity;
-    hl.visible = hl.intensity > 0;
+    hl.visible = hl.intensity > 0 && (!ridingBike || index === 0);
   });
   if (bmwHeadMat) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
@@ -649,6 +659,8 @@ function showCarProgress({ lengthComputable, loaded, total }) {
 let bmwModel = null;
 let bmwWheelRig = null;
 let activeVehicleIdx = 0;
+let ridingBike = false;
+const loadingVehicles = new Set();
 const altVehicleCache = new Map();
 const gltfLoader = new GLTFLoader();
 const VEHICLE_SPECS = [
@@ -656,10 +668,15 @@ const VEHICLE_SPECS = [
   { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
   { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
   { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
+  { id: 'hunter350', label: 'Hunter 350', load: loadHunter350, targetLen: 2.06, eye: [0, 1.48, -0.26], bike: true },
   { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], wheelRadius: 0.3 },
+  { id: 'mercedes-560sel', label: 'Mercedes 560 SEL', url: 'models/mercedes-560sel/mercedes-560sel.glb', targetLen: 5.16, eye: [0.36, 1.12, -0.12], wheelRadius: 0.326, steering: { at: [0.364, 0.87, 0.476], tilt: 0.243 } },
+  { id: 'mclaren-p1', label: 'McLaren P1 GTR', url: 'models/mclaren-p1/mclaren-p1.glb', targetLen: 4.59, eye: [0.34, 0.92, -0.02], wheelRadius: 0.321, steering: { at: [0.34, 0.655, 0.44], tilt: 0.384 }, exhaust: [0, 0.5, -2.22] },
+  { id: 'volkswagen-kombi', label: 'VW Kombi', url: 'models/volkswagen-kombi/volkswagen-kombi.glb', targetLen: 4.41, eye: [0.36, 1.5, 1.08], wheelRadius: 0.337, steering: { at: [0.36, 1.13, 1.48], tilt: 0.951 } },
 ];
 let activeAltWheels = [];
 let activeAltWheelRadius = 0.3;
+let activeAltSteering = null;
 
 const objLoader = new PackedOBJLoader();
 objLoader.load(
@@ -777,7 +794,7 @@ objLoader.load(
     playerAuto.attach(wheelRig);
     bmwReady = true;
     if (activeVehicleIdx === 0) carContactShadow.visible = true;
-    else showActiveVehicle(VEHICLE_SPECS[activeVehicleIdx]);
+    else if (altVehicleCache.has(VEHICLE_SPECS[activeVehicleIdx].id)) showActiveVehicle(VEHICLE_SPECS[activeVehicleIdx]);
     loadedShares.car = 1;
     streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
     applyDriverView();
@@ -787,7 +804,17 @@ objLoader.load(
     console.warn('BMW E30 load fallback:', err);
     loadedShares.car = 1;
     streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
-    chassis.add(createAutoMesh());
+    bmwModel = createAutoMesh();
+    bmwModel.visible = !VEHICLE_SPECS.some(({ id }) => altVehicleCache.get(id)?.group.visible);
+    chassis.add(bmwModel);
+    bmwWheelRadius = 0.26;
+    bmwModel.children.filter((child) => child.name === 'wheel_auto').forEach((wheel) => {
+      if (wheel.position.z > 0) {
+        wheel.rotation.order = 'YXZ';
+        bmwFrontWheels.push(wheel);
+        bmwSteerPivots.push(wheel);
+      } else bmwRearWheels.push(wheel);
+    });
   }
 );
 
@@ -796,16 +823,26 @@ function showActiveVehicle(spec) {
   if (bmwModel) bmwModel.visible = isBmw;
   if (bmwWheelRig) bmwWheelRig.visible = isBmw;
   carContactShadow.visible = !isBmw || bmwReady;
+  ridingBike = Boolean(spec.bike);
+  fitEngine(engine, spec.id);
+  backfire.fitTo(spec.exhaust);
+  car.handling = ridingBike ? BIKE_HANDLING : undefined;
+  carContactShadow.scale.set(ridingBike ? 0.35 : 1, ridingBike ? 0.53 : 1, 1);
+  bmwHeadlights[0].position.set(ridingBike ? 0 : -0.62, ridingBike ? 0.87 : 0.62, ridingBike ? 0.68 : 2.2);
+  bmwHeadlights[0].target.position.x = ridingBike ? 0 : -0.62 * 0.6;
+  bmwHeadlights[1].visible = !ridingBike && bmwHeadlights[1].intensity > 0;
   altVehicleCache.forEach(({ group }, id) => {
     group.visible = id === spec.id;
   });
   DRIVER_EYE.set(spec.eye[0], spec.eye[1], spec.eye[2]);
   if (isBmw) {
     activeAltWheels = [];
+    activeAltSteering = null;
     activeAltWheelRadius = bmwWheelRadius;
   } else {
     const entry = altVehicleCache.get(spec.id);
     activeAltWheels = entry ? entry.wheels : [];
+    activeAltSteering = entry?.steering ?? null;
     activeAltWheelRadius = spec.wheelRadius || 0.3;
   }
   if (vehicleBtn) vehicleBtn.textContent = spec.label;
@@ -823,7 +860,7 @@ const pauseVehicleBtns = VEHICLE_SPECS.map((spec, idx) => {
 });
 
 function syncVehicleUI() {
-  const label = VEHICLE_SPECS[activeVehicleIdx]?.label ?? 'BMW E30';
+  const label = VEHICLE_SPECS[activeVehicleIdx].label;
   if (nfsCarNameEl) nfsCarNameEl.textContent = label;
   if (nfsStatCarEl) nfsStatCarEl.textContent = label;
   pauseVehicleBtns.forEach((btn, i) => {
@@ -960,7 +997,7 @@ function showCarLoading(spec, share) {
   if (nfsCarNameEl) nfsCarNameEl.textContent = text;
 }
 
-function selectVehicle(idx) {
+async function selectVehicle(idx) {
   const spec = VEHICLE_SPECS[idx];
   if (!spec) return;
   activeVehicleIdx = idx;
@@ -972,57 +1009,66 @@ function selectVehicle(idx) {
     return;
   }
   showCarLoading(spec, 0);
-  gltfLoader.load(
-    spec.url,
-    async ({ scene: root }) => {
-      const toRemove = [];
-      root.traverse((child) => {
-        if (child.isMesh) {
-          if (/^(bg|plane|platform|curve\.\d+)$|ground|shadow|studio|dome/i.test(child.name || '')) {
-            toRemove.push(child);
-            return;
-          }
-          child.castShadow = true;
-          child.receiveShadow = true;
-        }
-      });
-      toRemove.forEach((child) => child.removeFromParent());
-      if (spec.id === 'eeco') dressNamedMaterials(root, EECO_MAT_SPECS);
-      else if (spec.id === 'zen') dressNamedMaterials(root, ZEN_MAT_SPECS);
-      const box = new THREE.Box3().setFromObject(root);
-      const size = box.getSize(new THREE.Vector3());
-      const maxHoriz = Math.max(size.x, size.z) || 1;
-      const scale = spec.targetLen / maxHoriz;
-      root.scale.setScalar(scale);
-      if (size.x > size.z) root.rotation.y = Math.PI / 2;
-      const scaledBox = new THREE.Box3().setFromObject(root);
-      const center = scaledBox.getCenter(new THREE.Vector3());
-      root.position.set(-center.x, -scaledBox.min.y, -center.z);
-      const wrap = new THREE.Group();
-      wrap.add(root);
-      wrap.visible = false;
-      const wheels = pivotWheels(wrap);
-      chassis.add(wrap);
-      await renderer.compileAsync(wrap, camera, scene).catch(console.error); // building its shaders while driving would freeze the picture
-      altVehicleCache.set(spec.id, { group: wrap, wheels });
-      if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
-        syncVehicleUI();
-        showActiveVehicle(spec);
-        showToast(`Vehicle: ${spec.label}`);
-        if (state.paused) pipeline.render();
+  if (loadingVehicles.has(spec.id)) return;
+  loadingVehicles.add(spec.id);
+  try {
+    const { scene: root } = await (spec.load ? spec.load() : gltfLoader.loadAsync(
+      spec.url,
+      ({ loaded, total, lengthComputable }) => {
+        if (lengthComputable) showCarLoading(spec, (loaded / total) * 0.95);
       }
-    },
-    ({ loaded, total, lengthComputable }) => { if (lengthComputable) showCarLoading(spec, (loaded / total) * 0.95); },
-    (err) => {
-      console.warn('Vehicle load error:', err);
-      showToast(`Could not load ${spec.label}`);
-      if (VEHICLE_SPECS[activeVehicleIdx] !== spec) return;
-      activeVehicleIdx = 0;
-      showActiveVehicle(VEHICLE_SPECS[0]);
+    ));
+    const toRemove = [];
+    root.traverse((child) => {
+      if (child.isMesh) {
+        if (/^(bg|plane|platform|curve\.\d+)$|ground|shadow|studio|dome/i.test(child.name || '')) {
+          toRemove.push(child);
+          return;
+        }
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+    toRemove.forEach((child) => child.removeFromParent());
+    if (spec.id === 'eeco') dressNamedMaterials(root, EECO_MAT_SPECS);
+    else if (spec.id === 'zen') dressNamedMaterials(root, ZEN_MAT_SPECS);
+    if (spec.bike) groupHunterWheels(root);
+    else if (spec.id === 'zen' || spec.id === 'eeco') separateCarWheels(root);
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const maxHoriz = Math.max(size.x, size.z) || 1;
+    const scale = spec.targetLen / maxHoriz;
+    root.scale.setScalar(scale);
+    if (size.x > size.z) root.rotation.y = Math.PI / 2;
+    const scaledBox = new THREE.Box3().setFromObject(root);
+    const center = scaledBox.getCenter(new THREE.Vector3());
+    root.position.set(-center.x, -scaledBox.min.y, -center.z);
+    const wrap = new THREE.Group();
+    wrap.add(root);
+    wrap.visible = false;
+    const wheels = pivotWheels(wrap);
+    const steering = spec.steering ? mountSteering(wrap, spec.steering) : null;
+    if (spec.bike) wheels.forEach((wheel) => { wheel.userData.radius = wheel.position.y; });
+    chassis.add(wrap);
+    await renderer.compileAsync(wrap, camera, scene).catch(console.error); // building its shaders while driving would freeze the picture
+    altVehicleCache.set(spec.id, { group: wrap, wheels, steering });
+    if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
       syncVehicleUI();
+      showActiveVehicle(spec);
+      showToast(`Vehicle: ${spec.label}`);
       if (state.paused) pipeline.render();
     }
-  );
+  } catch (err) {
+    console.warn('Vehicle load error:', err);
+    if (VEHICLE_SPECS[activeVehicleIdx] !== spec) return;
+    showToast(`Could not load ${spec.label}`);
+    activeVehicleIdx = 0;
+    showActiveVehicle(VEHICLE_SPECS[0]);
+    syncVehicleUI();
+    if (state.paused) pipeline.render();
+  } finally {
+    loadingVehicles.delete(spec.id);
+  }
 }
 
 function cycleVehicle() {
@@ -1145,7 +1191,9 @@ const GARAGE_SHOTS = {
 };
 const GARAGE_NEAREST = 3;
 const GARAGE_CLEARANCE = 0.4;
-const garageShot = { ...GARAGE_SHOTS.overview };
+let garageShot;
+let garageDestination;
+let garageEntry;
 let garageTarget = GARAGE_SHOTS.overview;
 let garageTime = 0;
 let garageSide = 1;
@@ -1187,35 +1235,37 @@ function clearerSide(preferred) {
 }
 
 function targetGarageShot() {
-  return { ...garageTarget, angle: garageTarget.angle * garageSide, distance: clearGarageReach(garageSide) };
-}
-
-function moveGarageShot(time) {
-  const blend = 1 - Math.exp(-4 * clamp(time - garageTime, 0, 0.1));
-  garageTime = time;
-  const target = targetGarageShot();
-  for (const key of Object.keys(garageShot)) garageShot[key] += (target[key] - garageShot[key]) * blend;
+  return { turn: garageTarget.angle * garageSide, height: garageTarget.height, distance: clearGarageReach(garageSide) };
 }
 
 function setGarageTab(tab) {
   garageTarget = GARAGE_SHOTS[tab];
   garageSide = clearerSide(garageSide);
+  garageDestination = targetGarageShot();
   nfsTabBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.tab === tab)));
   nfsPips.forEach((pip) => pip.setAttribute('aria-selected', String(pip.dataset.tab === tab)));
   nfsPanels.forEach((panel) => { panel.hidden = panel.dataset.panel !== tab; });
 }
 
-function frameGarageCamera(time = 0) {
-  bmwWindows.forEach((pane) => { pane.visible = true; });
-  moveGarageShot(time);
-  const angle = car.heading + garageShot.angle + Math.sin(time * 0.24) * 0.14;
+function frameGarageCamera(dt) {
+  const still = calmMotion.matches;
+  garageTime += dt;
+  garageShot = still ? garageDestination : blendOrbits(garageShot, garageDestination, 1 - Math.exp(-4 * dt));
+  const share = still ? 1 : easeInOut(Math.min(1, garageTime / GLIDE_SECONDS));
+  const orbit = { ...garageShot, turn: garageShot.turn + (still ? 0 : Math.sin(garageTime * 0.24) * 0.14) };
+  const shot = garageEntry ? blendOrbits(garageEntry.orbit, orbit, share) : orbit;
+  const angle = car.heading + shot.turn;
   camera.up.set(0, 1, 0);
   camera.position.set(
-    car.x + Math.sin(angle) * garageShot.distance,
-    car.y + garageShot.height,
-    car.z + Math.cos(angle) * garageShot.distance
+    car.x + Math.sin(angle) * shot.distance,
+    car.y + shot.height,
+    car.z + Math.cos(angle) * shot.distance
   );
   camera.lookAt(car.x, car.y + GARAGE_LOOK_HEIGHT, car.z);
+  if (garageEntry) {
+    camera.quaternion.slerp(garageEntry.facing, 1 - share);
+    if (share === 1) garageEntry = null;
+  }
 }
 
 function syncPauseUI() {
@@ -1270,9 +1320,14 @@ function openPause() {
   setGarageTab('overview');
   hideTrafficInView();
   garageSide = clearerSide(sunlitSide());
-  Object.assign(garageShot, targetGarageShot());
+  garageDestination = targetGarageShot();
+  garageShot = garageDestination;
+  garageTime = 0;
+  garageEntry = { orbit: orbitAround(car, camera.position), facing: camera.quaternion.clone() };
+  glide = null;
+  bmwWindows.forEach((pane) => { pane.visible = true; });
   syncPauseUI();
-  frameGarageCamera();
+  frameGarageCamera(0);
   pipeline.render();
   state.audioCtx?.suspend();
   pauseMenu.showModal();
@@ -1305,7 +1360,7 @@ function startIgnition() {
   if (state.mapView || car.engineOn || starterTime > 0) return;
   startEngineSound();
   starterTime = STARTER_SECONDS;
-  if (!muted) engineSound.crank();
+  if (!muted) engineSound.crank(engine.profile);
 }
 
 function switchOff() {
@@ -1355,7 +1410,7 @@ function runEngine(throttle, dt) {
   const pop = driving ? updateEngine(engine, { speed: car.speed, throttle, running: car.engineOn }, dt) : 0;
   const audible = driving && !muted && !document.hidden;
   engineSound?.update(engine, audible);
-  if (pop) backfire.fire(pop);
+  if (pop && !ridingBike) backfire.fire(pop);
   backfire.update(dt, camera);
   if (pop && audible) engineSound?.pop(pop);
 }
@@ -1416,7 +1471,7 @@ function showToast(msg) {
 
 function toggleMapView(forceState) {
   state.mapView = typeof forceState === 'boolean' ? forceState : !state.mapView;
-  renderer.shadowMap.autoUpdate = !state.mapView;
+  sunLight.shadow.autoUpdate = !state.mapView;
   minimapBtn.setAttribute('aria-pressed', String(state.mapView));
   camera.near = state.mapView ? 40 : NEAREST_VIEW;
   camera.far = state.mapView ? MAP_FAR : view.far;
@@ -1537,8 +1592,10 @@ function toggleDriverView() {
   state.driverView = !state.driverView;
   state.chaseYawOffset = 0;
   state.driverPitch = DRIVER_PITCH;
-  applyDriverView();
-  placeCarCamera(CAMERA_SETTLE_SECONDS);
+  if (!state.paused) {
+    applyDriverView();
+    placeCarCamera(CAMERA_SETTLE_SECONDS);
+  }
 }
 
 function resetGame() {
@@ -1742,8 +1799,6 @@ pauseCameraBtns.forEach((btn) => {
     const wantDriver = btn.dataset.camera === 'driver';
     if (wantDriver !== state.driverView) toggleDriverView();
     syncPauseUI();
-    frameGarageCamera();
-    pipeline.render();
   });
 });
 seasonBtn.addEventListener('click', () => {
@@ -1795,9 +1850,16 @@ function showAtSharpness(ratio) {
 
 const car = Object.assign(createCar(), { y: 0, ground: 0, stepLeft: 0, bank: 0, surface: 0 });
 
+function vehicleGround(x, z, from) {
+  if (onAirportClearance(x, z)) return AIRPORT_HEIGHT + 0.08;
+  if (onStadiumClearance(x, z)) return STADIUM_HEIGHT + 0.08;
+  if (onFortKochiClearance(x, z) && !inFortKochiWater(x, z)) return FORTKOCHI_HEIGHT + 0.05;
+  return ridingBike && inMountains(x, z) ? mountains.height(x, z) : groundHeight(x, z, from);
+}
+
 function putCar(x, z, heading) {
   placeCar(car, x, z, heading);
-  car.ground = groundHeight(x, z, Infinity);
+  car.ground = vehicleGround(x, z, Infinity);
   Object.assign(car, { y: car.ground, stepLeft: 0, bank: 0 });
   car.surface = surfaceHeight(x, z);
 }
@@ -1813,28 +1875,28 @@ const damp = THREE.MathUtils.damp;
 
 function tiltAlong(heading, reach) {
   const [dx, dz] = [Math.sin(heading) * reach, Math.cos(heading) * reach];
-  const rise = groundHeight(car.x + dx, car.z + dz, car.ground) - groundHeight(car.x - dx, car.z - dz, car.ground);
+  const rise = vehicleGround(car.x + dx, car.z + dz, car.ground) - vehicleGround(car.x - dx, car.z - dz, car.ground);
   return Math.abs(rise) < reach * 2 * STEEPEST_GRADE ? Math.atan2(rise, reach * 2) : 0;
 }
 
 function poseCar(handbrake, dt) {
-  rideOver(car, groundHeight(car.x, car.z, car.ground), dt);
-  car.slope = damp(car.slope, tiltAlong(car.heading, AXLE_REACH), 12, dt);
-  car.bank = damp(car.bank, tiltAlong(car.heading + Math.PI / 2, TRACK_REACH), 12, dt);
+  rideOver(car, vehicleGround(car.x, car.z, car.ground), dt);
+  car.slope = damp(car.slope, tiltAlong(car.heading, ridingBike ? BIKE_HANDLING.wheelbase / 2 : AXLE_REACH), 12, dt);
+  car.bank = damp(car.bank, tiltAlong(car.heading + Math.PI / 2, ridingBike ? BIKE_HANDLING.halfWidth : TRACK_REACH), 12, dt);
   car.surface = damp(car.surface, surfaceHeight(car.x, car.z), 14, dt);
   playerAuto.position.set(car.x, car.y + car.surface - SINK_DEPTH * Math.min(1, sinking / (SINK_SECONDS * 0.7)), car.z);
   playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
-  const spin = (car.speed * dt) / (activeVehicleIdx === 0 ? bmwWheelRadius : activeAltWheelRadius);
-  bmwFrontWheels.forEach((wheel) => { wheel.rotation.x += spin; });
-  if (!handbrake) bmwRearWheels.forEach((wheel) => { wheel.rotation.x += spin; });
-  if (activeAltWheels.length) {
-    activeAltWheels.forEach((wheel) => { wheel.rotation.x += spin; });
-  }
-  bmwSteerPivots.forEach((pivot) => { pivot.rotation.y = car.steer; });
-  if (bmwSteeringWheel) bmwSteeringWheel.rotation.z = -car.steer * STEERING_WHEEL.steerRatio;
+  poseBmwWheels(handbrake, dt);
+  activeAltWheels.forEach((wheel) => {
+    const locked = handbrake && wheel.position.z < 0;
+    poseRoadWheel(wheel, locked ? 0 : car.speed * dt, car.steer, wheel.userData.radius ?? activeAltWheelRadius, ridingBike ? 0.45 : 0);
+  });
 
-  const roll = THREE.MathUtils.clamp(car.speed * car.yawRate * 0.004, -0.05, 0.05);
+  const turnAcceleration = car.speed * car.yawRate;
+  const roll = ridingBike
+    ? THREE.MathUtils.clamp(-Math.atan(turnAcceleration / 9.8), -0.48, 0.48)
+    : THREE.MathUtils.clamp(turnAcceleration * 0.004, -0.05, 0.05);
   const pitch = THREE.MathUtils.clamp(-car.accel * 0.002, -0.025, 0.03);
   chassis.rotation.z = damp(chassis.rotation.z, roll, 7, dt);
   chassis.rotation.x = damp(chassis.rotation.x, pitch, 7, dt);
@@ -1842,8 +1904,18 @@ function poseCar(handbrake, dt) {
   if (bmwTailMat) bmwTailMat.emissiveIntensity = car.braking ? 2.1 : 0.65;
 }
 
-function poseInMountains() {
+function poseBmwWheels(handbrake, dt) {
+  const spin = car.speed * dt / bmwWheelRadius;
+  bmwFrontWheels.forEach((wheel) => { wheel.rotation.x += spin; });
+  if (!handbrake) bmwRearWheels.forEach((wheel) => { wheel.rotation.x += spin; });
+  bmwSteerPivots.forEach((pivot) => { pivot.rotation.y = car.steer; });
+  if (bmwSteeringWheel) bmwSteeringWheel.rotation.z = -car.steer * STEERING_WHEEL.steerRatio;
+  if (activeAltSteering) activeAltSteering.rotation.z = -car.steer * STEERING_WHEEL.steerRatio;
+}
+
+function poseInMountains(handbrake, dt) {
   mountainDrive.pose(playerAuto, activeAltWheels);
+  poseBmwWheels(handbrake, dt);
   chassis.rotation.set(0, 0, 0);
 }
 
@@ -1876,7 +1948,8 @@ function glideBehindCar(dt, share) {
   const angle = car.heading + shot.turn;
   camera.position.set(car.x + Math.sin(angle) * glide.distance, car.y + shot.height, car.z + Math.cos(angle) * glide.distance);
   keepAboveHills(share);
-  camera.lookAt(car.x, car.y + THREE.MathUtils.lerp(GARAGE_LOOK_HEIGHT, CHASE_LOOK_HEIGHT, share), car.z);
+  camera.lookAt(car.x, car.y + CHASE_LOOK_HEIGHT, car.z);
+  camera.quaternion.slerp(glide.facing, 1 - share);
 }
 
 function glideIntoSeat(share) {
@@ -1907,12 +1980,12 @@ function keepAboveHills(clearance) {
 
 const NEAREST_CHASE = 2.6;
 function followCar(dt) {
-  const distance = 7.2;
+  const distance = ridingBike ? 4.6 : 7.2;
   const angle = car.heading + state.chaseYawOffset;
   const horizontal = distance * Math.cos(state.chasePitch);
   chaseTarget.set(
     car.x - Math.sin(angle) * horizontal,
-    car.y + 2.3 + distance * Math.sin(state.chasePitch),
+    car.y + (ridingBike ? 1.5 : 2.3) + distance * Math.sin(state.chasePitch),
     car.z - Math.cos(angle) * horizontal
   );
   camera.position.lerp(chaseTarget, 1 - Math.exp(-9 * dt));
@@ -1924,7 +1997,7 @@ function followCar(dt) {
     camera.position.z = car.z + (backZ / back) * reach;
   }
   keepAboveHills(1);
-  camera.lookAt(car.x, car.y + 1.05, car.z);
+  camera.lookAt(car.x, car.y + CHASE_LOOK_HEIGHT, car.z);
 }
 
 const TRAFFIC_SIGHT = 45;
@@ -2105,6 +2178,10 @@ let lastPlayerAlongZ = Infinity;
 let cachedPlayerAlong = 0;
 
 function matchLookToTime() {
+  if (nodes) {
+    pipeline.look.uMist.value = state.mapView ? 0 : groundMist;
+    pipeline.look.uMistFloor.value = car.ground;
+  }
   if (scene.fog) scene.fog.density = state.mapView ? 0 : visibleFogDensity();
   pipeline.bloom.strength = state.mapView ? 0 : curTime.bloom;
   const { look } = pipeline;
@@ -2130,9 +2207,9 @@ function visibleFogDensity() {
   return curTime.fogDensity * view.haze * (inMountains(state.x, state.z) ? MOUNTAIN_HAZE : 1);
 }
 
-function renderGarage(time) {
+function renderGarage(time, dt) {
   readGamepad();
-  frameGarageCamera(time);
+  frameGarageCamera(dt);
   matchLookToTime();
   pipeline.look.uBalance.value.setScalar(1);
   pipeline.look.uHazeStrength.value = 0;
@@ -2286,7 +2363,7 @@ function stepDrive(dt) {
     for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
     for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
     const canDrive = stream.canDrive(car.x, car.z);
-    const offroad = canDrive && inMountains(car.x, car.z);
+    const offroad = canDrive && !ridingBike && inMountains(car.x, car.z);
     if (offroad) mountainDrive.step(car, carInput, combinedObstacles, dt);
     else {
       mountainDrive.leave();
@@ -2298,7 +2375,7 @@ function stepDrive(dt) {
     state.x = car.x;
     state.z = car.z;
     if (flipBtn.hidden === mountainDrive.tipped()) flipBtn.hidden = !flipBtn.hidden;
-    if (offroad) poseInMountains();
+    if (offroad) poseInMountains(carInput.handbrake, dt);
     else poseCar(carInput.handbrake, dt);
     placeCarCamera(dt);
   }
@@ -2364,6 +2441,16 @@ function presentWorld(dt, t) {
   grass.mesh.visible = !state.mapView;
   culler.update(state.x, state.z, false);
   stream.update(state.x, state.z, false, buildBudget(arrivalReady), camera, car.vx, car.vz);
+  const landmarkLight = {
+    night: curDaylight?.night ?? 0,
+    sunElevation: THREE.MathUtils.degToRad(curDaylight?.elevation ?? 45),
+    monsoon: weather.rain,
+    lampGlow: curTime.lampGlow,
+    signGlow: curTime.signGlow,
+  };
+  stream.tickAirport?.(state.x, state.z, t, dt, landmarkLight);
+  stream.tickStadium?.(state.x, state.z, t, dt, landmarkLight);
+  stream.tickFortKochi?.(state.x, state.z, t, dt, landmarkLight);
   grass.update(camera.position.x, camera.position.z, car);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);

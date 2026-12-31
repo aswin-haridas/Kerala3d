@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { nodes } from './nodes.js';
 
 const EDGE_SAMPLES = 0;
 
@@ -279,6 +280,7 @@ const screenMaterial = (fragmentShader, uniforms) => new THREE.ShaderMaterial({
 const BLOOM_THRESHOLD = 1.15;
 
 export function createPipeline(renderer, scene, camera) {
+  if (nodes) return nodes.createPipeline(renderer, scene, camera);
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const half = new THREE.Vector2(1, 1);
   const quarter = new THREE.Vector2(1, 1);

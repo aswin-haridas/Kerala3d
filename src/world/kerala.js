@@ -10,10 +10,20 @@ import { addFacade, buildTrees, clearRuns, createKeralaTrees, createPalette, DEF
 import { createMountainGround } from '../offroad/ground.js';
 import { addRoads, heightsReady, loadHeights, removeRoads } from '../offroad/mountains.js';
 import { inCamp, inMountains, MOUNTAIN_STARTS } from '../offroad/region.js';
+import { AIRPORT_STARTS, createAirport, inAirport, onAirportBuildingClearance, onAirportClearance } from '../airport/index.js';
+import { STADIUM_STARTS, createStadium, inStadium, onStadiumBuildingClearance, onStadiumClearance } from '../stadium/index.js';
+import { FORTKOCHI_STARTS, createFortKochi, inFortKochi, onFortKochiBuildingClearance, onFortKochiClearance } from '../fortkochi/index.js';
 import { view } from '../render/viewDistance.js';
 import { ATTRACTION_STARTS, createAttractions, isCleared } from '../attractions/attractions.js';
 
-export const starts = { ...index.starts, ...MOUNTAIN_STARTS, ...ATTRACTION_STARTS };
+export const starts = { ...index.starts, ...MOUNTAIN_STARTS, ...ATTRACTION_STARTS, ...AIRPORT_STARTS, ...STADIUM_STARTS, ...FORTKOCHI_STARTS };
+function standsOnLandmark(ring) {
+  for (let i = 0; i + 1 < ring.length; i += 2) {
+    const [x, z] = [ring[i] / 10, ring[i + 1] / 10];
+    if (onAirportBuildingClearance(x, z) || onStadiumBuildingClearance(x, z) || onFortKochiBuildingClearance(x, z)) return true;
+  }
+  return false;
+}
 const size = index.cellSize;
 const packs = new Set(index.groups);
 const original = new Set(geo.tiles);
@@ -115,6 +125,7 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
     for (let i = 1; i + 3 < record.length; i += 2) {
       const [x, z, u, v] = record.slice(i, i + 4).map((n) => n / 10);
       if ((x === u && z === v) || inOriginal((x + u) / 2, (z + v) / 2)) continue;
+      if (onAirportClearance((x + u) / 2, (z + v) / 2) || onStadiumClearance((x + u) / 2, (z + v) / 2)) continue;
       roads.push([x, z, u, v, record[0] / 10, place]);
     }
   }
@@ -151,6 +162,7 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
     if (place % BUILDINGS_AT_ONCE === 0) yield;
     const value = record[0] / 10;
     if (inOriginal(record[1][0] / 10, record[1][1] / 10) || isCleared(record[1][0] / 10, record[1][1] / 10)) continue;
+    if (standsOnLandmark(record[1])) continue;
     let stoodOnRoad = false;
     const rings = record.slice(1).map((flat) => {
       const ring = [];
@@ -209,7 +221,9 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
   mesh.position.set(originX, 0, originZ);
   mesh.receiveShadow = true;
   const palms = inMountains(originX, originZ) ? 0 : style.trees; // coconuts do not grow that high
-  const spots = placeTrees(roads, corners, colliders, palms);
+  const spots = placeTrees(roads, corners, colliders, palms).filter(
+    ([tx, tz]) => !onAirportClearance(tx, tz) && !onStadiumClearance(tx, tz) && !onFortKochiClearance(tx, tz),
+  );
   yield;
   const trees = buildTrees(spots, treeLooks, heightAt, originX, originZ);
   trees.forEach((group) => mesh.add(group));
@@ -355,6 +369,9 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     isReady: (x, z, span) => [0, span].every((dx) => [0, span].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))),
     isBlocked: (x, z) => inCamp(x, z, 8) || !!active.get(Math.floor(x / size) + '_' + Math.floor(z / size))?.colliders.blocks(x, z, 2.5),
   });
+  const airport = createAirport(scene);
+  const stadium = createStadium(scene);
+  const fortKochi = createFortKochi(scene);
   function work(budget) {
     const deadline = performance.now() + budget;
     let step;
@@ -368,6 +385,9 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   }
   function update(x, z, showAll, budget = 0, ...args) {
     stream.update(x, z, showAll, budget, ...args);
+    airport.update(x, z);
+    stadium.update(x, z);
+    fortKochi.update(x, z);
     land.position.set(x, -0.4, z);
     showSatelliteAround(x, z);
     attractions.update(x, z);
@@ -440,8 +460,11 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   return {
     ...stream,
     update,
+    tickAirport: (x, z, t, dt, lightState) => airport.update(x, z, t, dt, lightState),
+    tickStadium: (x, z, t, dt, lightState) => stadium.update(x, z, t, dt, lightState),
+    tickFortKochi: (x, z, t, dt, lightState) => fortKochi.update(x, z, t, dt, lightState),
     canDrive(x, z) {
-      if (inOriginal(x, z)) return true;
+      if (inOriginal(x, z) || inAirport(x, z) || inStadium(x, z) || inFortKochi(x, z)) return true;
       if (inMountains(x, z)) return mountainsReady(x, z);
       const i = Math.floor(x / size),
         j = Math.floor(z / size);
@@ -453,6 +476,9 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
       const results = stream.near(x, z);
       for (const cell of active.values()) results.push(...cell.colliders.near(x, z));
       results.push(...mountains.near(x, z), ...attractions.near(x, z));
+      results.push(...airport.near(x, z));
+      results.push(...stadium.near(x, z));
+      results.push(...fortKochi.near(x, z));
       return results;
     },
     drawRoads(ctx, mapX, mapZ, scale) {
@@ -477,6 +503,9 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
           ctx.lineTo(c, d);
           ctx.stroke();
         }
+      airport.drawMap(ctx, mapX, mapZ, scale);
+      stadium.drawMap(ctx, mapX, mapZ, scale);
+      fortKochi.drawMap(ctx, mapX, mapZ, scale);
     },
   };
 }

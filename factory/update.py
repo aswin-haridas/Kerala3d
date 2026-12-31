@@ -11,7 +11,7 @@ root = publish.root
 game = root.parent / 'Kerala3d'
 units = Path.home() / '.config/systemd/user'
 SKIPPED = ('results/', 'benchmark/', 'architecture.')
-CHECKS = ['publish.py', 'worker.py', 'agents/runner.py', 'update.py', 'dashboard.py', 'attractions.py']
+CHECKS = ['publish.py', 'worker.py', 'agents/runner.py', 'update.py', 'dashboard.py', 'attractions.py', 'monitor_heat.py']
 
 
 def destination(name):
@@ -57,8 +57,8 @@ def reload_units(changed):
     if any(name.endswith(('.service', '.timer')) for name in changed):
         publish.run('systemctl', '--user', 'daemon-reload', cwd=root)
     restart = [name for name in changed if name.endswith('.timer')]
-    for name in ('monitor', 'dashboard'):
-        if f'{name}.py' in changed or f'kerala-{name}.service' in changed:
+    for name, script in (('monitor', 'monitor_heat.py'), ('dashboard', 'dashboard.py')):
+        if script in changed or f'kerala-{name}.service' in changed:
             restart.append(f'kerala-{name}.service')
     if restart:
         publish.run('systemctl', '--user', 'try-restart', *restart, cwd=root)

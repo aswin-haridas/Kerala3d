@@ -11,8 +11,8 @@ test('negative cell coordinates use floor division', () => {
   assert.equal(packKey(-1, -5), '-1_-2');
 });
 
-test('each district and mountain start has drivable road geometry and finite meshes', () => {
-  assert.equal(Object.keys(starts).length, 17 + sites.length);
+test('each district, mountain, airport, stadium, and Fort Kochi start has drivable road geometry and finite meshes', () => {
+  assert.equal(Object.keys(starts).length, 30 + sites.length);
   for (const [name, [x, z]] of Object.entries(starts)) {
     const i = Math.floor(x / 1040),
       j = Math.floor(z / 1040);

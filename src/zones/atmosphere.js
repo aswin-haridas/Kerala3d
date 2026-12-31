@@ -1,5 +1,6 @@
 import { blendPresets } from '../environment/daylight.js';
 import * as THREE from 'three';
+import { nodes } from '../render/nodes.js';
 
 // Per-TOD atmosphere calibration (linear scene radiance tuned against each preset's
 // exposure and UnrealBloomPass threshold 1.15 so highlights never blow out).
@@ -500,9 +501,11 @@ const BIRD_FRAGMENT = `
   }
 `;
 
+const skyMaterial = (kind, look) => (nodes ? nodes.airMaterial(kind, look) : new THREE.ShaderMaterial(look));
+
 function createCloudDome() {
   const geo = new THREE.SphereGeometry(2600, 32, 22, 0, Math.PI * 2, 0, Math.PI * 0.58);
-  const mat = new THREE.ShaderMaterial({
+  const mat = skyMaterial('clouds', {
     vertexShader: CLOUD_VERTEX,
     fragmentShader: CLOUD_FRAGMENT,
     side: THREE.BackSide,
@@ -560,7 +563,7 @@ function createMistWisps() {
   instGeo.setAttribute('aParams', new THREE.InstancedBufferAttribute(params, 2));
   instGeo.instanceCount = MIST_COUNT;
 
-  const mat = new THREE.ShaderMaterial({
+  const mat = skyMaterial('mist', {
     vertexShader: MIST_VERTEX,
     fragmentShader: MIST_FRAGMENT,
     transparent: true,
@@ -577,7 +580,7 @@ function createMistWisps() {
       uMistGain: { value: PRESETS[0].mistGain },
     },
   });
-  const mesh = new THREE.Mesh(instGeo, mat);
+  const mesh = nodes ? nodes.driftingMist(instGeo, mat) : new THREE.Mesh(instGeo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   mesh.name = 'atmosphere-mist';
@@ -601,7 +604,7 @@ function createLifeParticles() {
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
   geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
 
-  const mat = new THREE.ShaderMaterial({
+  const mat = skyMaterial('particles', {
     vertexShader: PARTICLE_VERTEX,
     fragmentShader: PARTICLE_FRAGMENT,
     transparent: true,
@@ -617,7 +620,7 @@ function createLifeParticles() {
       uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.5) },
     },
   });
-  const points = new THREE.Points(geo, mat);
+  const points = nodes ? nodes.spritePoints(geo, mat) : new THREE.Points(geo, mat);
   points.frustumCulled = false;
   points.renderOrder = 3;
   points.name = 'atmosphere-particles';
@@ -652,7 +655,7 @@ function createRainSheets() {
   geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
   geo.setAttribute('aTip', new THREE.BufferAttribute(tips, 1));
 
-  const mat = new THREE.ShaderMaterial({
+  const mat = skyMaterial('rain', {
     vertexShader: RAIN_VERTEX,
     fragmentShader: RAIN_FRAGMENT,
     transparent: true,
@@ -668,7 +671,7 @@ function createRainSheets() {
       uRainColor: { value: new THREE.Color(PRESETS[3].rainColor) },
     },
   });
-  const lines = new THREE.LineSegments(geo, mat);
+  const lines = nodes ? nodes.fallingRain(geo, mat) : new THREE.LineSegments(geo, mat);
   lines.frustumCulled = false;
   lines.visible = false;
   lines.renderOrder = 4;
@@ -699,7 +702,7 @@ function createBirdFlock() {
   instGeo.setAttribute('aOrbit', new THREE.InstancedBufferAttribute(orbits, 4));
   instGeo.instanceCount = COUNT;
 
-  const mat = new THREE.ShaderMaterial({
+  const mat = skyMaterial('birds', {
     vertexShader: BIRD_VERTEX,
     fragmentShader: BIRD_FRAGMENT,
     side: THREE.DoubleSide,
@@ -722,6 +725,10 @@ function createBirdFlock() {
 }
 
 export function softenSkyGlare(material) {
+  if (nodes) {
+    nodes.softenSkyGlare(material);
+    return;
+  }
   material.uniforms.uExposure = { value: 1 };
   material.fragmentShader = material.fragmentShader
     .replace('void main() {', `

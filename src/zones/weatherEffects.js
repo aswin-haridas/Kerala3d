@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createRandom } from '../geometry/shapes.js';
 import { foliageWind } from './plants.js';
 import { groundHeight, surfaceHeight } from './roads.js';
+import { nodes } from '../render/nodes.js';
 
 const CAPACITY = 96;
 const LIFETIME = 0.27;
@@ -13,7 +14,7 @@ export function createWeatherEffects(scene) {
   geometry.translate(0, 0.5, 0);
   const births = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY).fill(-1), 1);
   geometry.setAttribute('birth', births.setUsage(THREE.DynamicDrawUsage));
-  const material = new THREE.ShaderMaterial({
+  const look = {
     uniforms: { time: { value: 0 } },
     transparent: true,
     depthWrite: false,
@@ -36,7 +37,8 @@ export function createWeatherEffects(scene) {
       void main() {
         gl_FragColor = vec4(0.66, 0.79, 0.93, opacity);
       }`,
-  });
+  };
+  const material = nodes ? nodes.airMaterial('splashes', look, { lifetime: LIFETIME }) : new THREE.ShaderMaterial(look);
   const splashes = new THREE.InstancedMesh(geometry, material, CAPACITY);
   splashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   splashes.name = 'rain-impacts';

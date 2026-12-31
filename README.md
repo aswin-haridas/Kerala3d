@@ -30,7 +30,7 @@ pnpm dev
 | F | Save a photo |
 | L | Jump to morning, sunset, evening or a monsoon storm |
 | N, H | Sound, horn (nearby traffic reacts) |
-| Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, Mahindra Thar &amp; Lancer Evo III |
+| Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, Mahindra Thar, Hunter 350, Lancer Evo III, Mercedes 560 SEL, McLaren P1 GTR &amp; VW Kombi |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
 A gamepad works too: the left stick steers, the triggers accelerate and brake, A is the handbrake, B the horn, X a taxi trip, Y the camera, LB flips the vehicle, RB takes a photo, View opens the map and Menu the garage.
@@ -82,8 +82,8 @@ In the detailed area, hills and valleys follow satellite elevation, sampled abou
 The code is under the [MIT licence](LICENSE). The map data, textures, sound and car model keep their own licences:
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/world/geo.json`, `public/tiles/`, `src/world/kerala.json` and `public/kerala/`.
-- The full map uses the [Mapbox Satellite Raster Tiles API](https://docs.mapbox.com/data/tilesets/reference/mapbox-satellite/). For local testing, set `VITE_MAPBOX_ACCESS_TOKEN` to a public Mapbox token in the ignored `.env.local` file and restart Vite. Open the full map with **M**, pan and zoom, then select a road to check the waypoint and route. Choose **Fast travel** and reopen the map to check that the car marker moved. With the token unset, the map shows a setup message and still supports waypoints and fast travel.
-- Driving terrain uses satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
+- The full map uses satellite imagery from the [Google Maps JavaScript API](https://developers.google.com/maps/documentation/javascript). The key is in `src/navigation/googleMap.js`. If Google can't be reached or refuses the key, the map uses the less detailed Sentinel-2 imagery below.
+- Driving terrain, and the full map when Google is unavailable, use satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
 - Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/world/elevation.json` and `public/mountains.bin`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.

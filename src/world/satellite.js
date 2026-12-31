@@ -12,8 +12,8 @@ const METRES_PER_LAT = 110600;
 const METRES_PER_LON = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 const GROUND_LEVEL = -0.06;
 
-const longitudeAt = (x) => ORIGIN.lon + (x - ORIGIN.x) / METRES_PER_LON;
-const latitudeAt = (z) => ORIGIN.lat - (z - ORIGIN.z) / METRES_PER_LAT;
+export const longitudeAt = (x) => ORIGIN.lon + (x - ORIGIN.x) / METRES_PER_LON;
+export const latitudeAt = (z) => ORIGIN.lat - (z - ORIGIN.z) / METRES_PER_LAT;
 
 export function tileAt(x, z, zoom) {
   const count = 2 ** zoom;
@@ -34,11 +34,11 @@ export function tileBounds(column, row, zoom) {
   return { x0: worldX(column), x1: worldX(column + 1), z0: worldZ(row), z1: worldZ(row + 1) };
 }
 
-export function zoomFor(metresPerPixel, maxZoom = SHARPEST) {
-  const { x0, x1 } = tileBounds(...tileAt(ORIGIN.x, ORIGIN.z, 0), 0);
-  const zoom = Math.round(Math.log2((x1 - x0) / 256 / metresPerPixel));
-  return Math.min(maxZoom, Math.max(COARSEST, zoom));
-}
+export const mercatorZoom = (metresPerPixel) => Math.log2((360 * METRES_PER_LON) / 256 / metresPerPixel);
+
+export const zoomFor = (metresPerPixel) => (
+  Math.min(SHARPEST, Math.max(COARSEST, Math.round(mercatorZoom(metresPerPixel))))
+);
 
 const tileUrl = (column, row, zoom) => `${TILES}/${zoom}/${row}/${column}.jpg`;
 
@@ -67,7 +67,7 @@ function createImageStore(onChange) {
   };
 }
 
-export function createSatelliteMap(onChange, { url = tileUrl, maxZoom = SHARPEST, coarse = true } = {}) {
+export function createSatelliteMap(onChange) {
   const imageFor = createImageStore(onChange);
 
   function drawLevel(ctx, view, zoom) {
@@ -77,7 +77,7 @@ export function createSatelliteMap(onChange, { url = tileUrl, maxZoom = SHARPEST
     const [lastColumn, lastRow] = tileAt(view.x1, view.z1, zoom);
     for (let column = firstColumn; column <= lastColumn; column++) {
       for (let row = firstRow; row <= lastRow; row++) {
-        const image = imageFor(url(column, row, zoom));
+        const image = imageFor(tileUrl(column, row, zoom));
         if (!image.naturalWidth) {
           if (!image.retryAt) pending++;
           continue;
@@ -95,8 +95,8 @@ export function createSatelliteMap(onChange, { url = tileUrl, maxZoom = SHARPEST
   }
 
   return (ctx, view) => {
-    const zoom = zoomFor(view.metresPerPixel, maxZoom);
-    if (coarse && zoom - 3 >= COARSEST) drawLevel(ctx, view, zoom - 3);
+    const zoom = zoomFor(view.metresPerPixel);
+    if (zoom - 3 >= COARSEST) drawLevel(ctx, view, zoom - 3);
     return drawLevel(ctx, view, zoom);
   };
 }
