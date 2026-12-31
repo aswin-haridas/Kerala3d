@@ -8,7 +8,10 @@ import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
 import { AIRPORT_HEIGHT, onAirportClearance } from './airport/layout.js';
 import { STADIUM_HEIGHT, onStadiumClearance } from './stadium/layout.js';
 import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance } from './fortkochi/layout.js';
-import { createWaypoint } from './navigation/waypoint.js';
+import { createGamepad } from './drive/gamepad.js';
+import { savePhoto } from './ui/photo.js';
+import { createTrips } from './ui/trips.js';
+import { createWaypoint, DESTINATIONS } from './navigation/waypoint.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
 import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
@@ -1676,6 +1679,8 @@ window.addEventListener('keydown', (e) => {
   if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyR') flipUpright();
+  if (e.code === 'KeyF') takePhoto();
+  if (e.code === 'KeyT') trips.toggle();
   if (e.code === 'KeyN') toggleSound();
   if (e.code === 'KeyH') {
     playAutoHorn();
@@ -1766,6 +1771,8 @@ Object.entries({
   'hud-garage': openPause,
   'hud-map': toggleMapView,
   'hud-camera': toggleDriverView,
+  'hud-photo': takePhoto,
+  'hud-trip': () => trips.toggle(),
 }).forEach(([id, act]) => {
   document.getElementById(id).addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -2226,6 +2233,7 @@ function visibleFogDensity() {
 }
 
 function renderGarage(time, dt) {
+  readGamepad();
   frameGarageCamera(dt);
   matchLookToTime();
   pipeline.look.uBalance.value.setScalar(1);
@@ -2349,12 +2357,29 @@ function stepTraffic(dt) {
   shadeUnderTraffic();
 }
 
+const readGamepad = createGamepad({
+  pads: () => navigator.getGamepads?.() ?? [],
+  press: (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true })),
+  release: (code) => window.dispatchEvent(new KeyboardEvent('keyup', { code, cancelable: true })),
+  click: () => document.activeElement?.click(),
+  menuOpen: () => pauseMenu.open,
+});
+
+async function takePhoto() {
+  if (state.mapView || loading.isActive()) return;
+  pipeline.render();
+  const saved = await savePhoto(canvas, placeName(state.x, state.z));
+  showToast(saved ? 'Photo saved to your downloads' : 'Could not save the photo');
+}
+
 function stepDrive(dt) {
-  const throttle = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const pad = readGamepad();
+  const throttle = ((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)) || pad.throttle;
+  if (pad.throttle) startIgnition();
 
   if (!state.mapView) {
     carInput.throttle = throttle;
-    carInput.steer = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+    carInput.steer = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || pad.steer;
     carInput.handbrake = Boolean(keys.Space);
     carInput.offRoad = isOffRoad(car.x, car.z);
     const wasRunning = car.engineOn;
@@ -2495,6 +2520,7 @@ function presentWorld(dt, t) {
 
   placeMapMarker();
   waypoint.frame();
+  trips.update(dt);
   if (t - lastMinimapTime >= 0.06) {
     drawMinimap();
     showNeighbourhood();
@@ -2575,7 +2601,22 @@ state.z = car.z;
 applyTime(true);
 applyDriverView();
 placeCarCamera(CAMERA_SETTLE_SECONDS);
-const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel);
+const waypoint = createWaypoint(scene, camera, state, showToast, fastTravel, (place) => trips.arrived(place));
+const TAXI_ROAD_REACH = 60;
+const tripStatusEl = document.getElementById('trip-status');
+const tripBtnLabel = document.querySelector('#hud-trip span');
+const trips = createTrips({
+  places: DESTINATIONS.filter(({ x, z }) => !inOriginal(x, z) || nearestDrivePoint(x, z).distance < TAXI_ROAD_REACH),
+  waypoint,
+  state,
+  storage: localStorage,
+  toast: showToast,
+  celebrate: () => { if (!muted) playChime(); },
+  show({ status, active, earned }) {
+    if (tripStatusEl.textContent !== status) tripStatusEl.textContent = status;
+    tripBtnLabel.textContent = active ? 'End trip' : `Taxi trip${earned ? ` · ₹${earned}` : ''}`;
+  },
+});
 if (!loading.isActive()) showToast(welcome());
 startDriveRuntime({
   paused: () => state.paused,

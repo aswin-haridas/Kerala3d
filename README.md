@@ -26,10 +26,18 @@ pnpm dev
 | C | Chase or driver's view |
 | M, or click the small map | Full map |
 | Click the full map or choose a destination | Set a waypoint, then choose **Fast travel** to go straight to the nearest road, anywhere in Kerala. Turn-by-turn directions cover Kochi and Aluva only. Drag to pan, scroll to zoom, or use Clear to stop guidance. |
+| T | Start or end a taxi trip |
+| F | Save a photo |
 | L | Jump to morning, sunset, evening or a monsoon storm |
 | N, H | Sound, horn (nearby traffic reacts) |
 | Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, Mahindra Thar, Hunter 350, Lancer Evo III, Mercedes 560 SEL, McLaren P1 GTR &amp; VW Kombi |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
+
+A gamepad works too: the left stick steers, the triggers accelerate and brake, A is the handbrake, B the horn, X a taxi trip, Y the camera, LB flips the vehicle, RB takes a photo, View opens the map and Menu the garage.
+
+## Taxi trips
+
+Press **T** to pick up a passenger. Follow the blue dots to the destination. The fare grows with the distance, and arriving in time earns a tip. Fast travel or choosing another waypoint ends the trip without pay. Your earnings are saved in the browser and shown beside the Taxi trip button.
 
 ## Weather and time
 
