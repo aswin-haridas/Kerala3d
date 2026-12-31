@@ -295,6 +295,13 @@ export function onStadiumClearance(x, z, margin = 0) {
   return CLEARANCE_ZONES.some((zone) => inRect(lx, lz, zone, margin));
 }
 
+/** True on the roads, plaza and parking around the bowl, but not on the grass of the pitch. */
+export function onStadiumPavement(x, z) {
+  if (!onStadiumClearance(x, z)) return false;
+  const { lx, lz } = toLocal(x, z);
+  return !inRect(lx, lz, { x0: PITCH.turfX0, x1: PITCH.turfX1, z0: PITCH.turfZ0, z1: PITCH.turfZ1 });
+}
+
 /** Fast-travel jump points: [worldX, worldZ, heading]. All on open drivable ground. */
 function makeStart(lx, lz, heading) {
   const w = toWorld(lx, lz);

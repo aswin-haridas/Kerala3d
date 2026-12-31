@@ -1,3 +1,5 @@
+import { closestOnLine, insidePolygon } from '../geometry/polyline.js';
+import osmData from './osmData.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -31,6 +33,7 @@ import {
   inAirport,
   inAirside,
   onAirportClearance,
+  onAirportPavement,
   localBoxToCollider,
   buildAirportBuildingColliders,
 } from './layout.js';
@@ -100,57 +103,30 @@ test('Runway 09/27 has realistic CIAL dimensions and aligns with thresholds', ()
   assert.ok(Math.cos(AIRPORT_HEADINGS.south) > 0.99);
 });
 
-test('AIRPORT_STARTS are inside AIRPORT_BOUNDS, clear of colliders, and on drivable ground', () => {
-  const expectedKeys = ['Nedumbassery Airport', 'COK Terminal 3', 'COK Terminal 1', 'COK Runway 09'];
-  for (const key of expectedKeys) assert.ok(key in AIRPORT_STARTS, `missing start ${key}`);
-
-  const colliders = buildAirportBuildingColliders();
-  for (const [name, [x, z, heading]] of Object.entries(AIRPORT_STARTS)) {
-    assert.ok(inAirport(x, z), `${name} outside AIRPORT_BOUNDS`);
-    assert.ok(onAirportClearance(x, z), `${name} outside clearance zone`);
-    assert.ok(Number.isFinite(heading), `${name} heading not finite`);
-    for (const box of colliders) {
-      assert.equal(overlapsBox(x, z, 3.0, box), false, `${name} overlaps building collider`);
-    }
+test('AIRPORT_STARTS lie on the mapped runway and roads, clear of the mapped buildings', () => {
+  const locals = Object.fromEntries(Object.entries(AIRPORT_STARTS).map(([name, [x, z]]) => [name, toLocal(x, z)]));
+  assert.deepEqual(Object.keys(locals), ['Nedumbassery Airport', 'COK Terminal 3', 'COK Terminal 1', 'COK Runway 09']);
+  for (const [name, { lx, lz }] of Object.entries(locals)) {
+    assert.ok(!osmData.buildings.some(({ ring }) => insidePolygon(lx, lz, ring)), `${name} is inside a building`);
+    const lines = name === 'COK Runway 09' ? osmData.aeroways.runways : osmData.highways;
+    assert.ok(lines.some(({ pts }) => closestOnLine(lx, lz, pts).distance < 0.2), `${name} is off its road`);
   }
-
-  // Runway 09 start lies right on the runway centerline inside airside
-  const [rx, rz] = AIRPORT_STARTS['COK Runway 09'];
-  assert.ok(inAirside(rx, rz));
-  const rLocal = toLocal(rx, rz);
-  assert.ok(rLocal.lx > RUNWAY.x0 && rLocal.lx < RUNWAY.x0 + 100);
-  assert.ok(Math.abs(rLocal.lz) < 1);
-
-  // T3 and T1 starts lie on their respective forecourt drop-off lanes (outside canopies/buildings)
-  const t3 = toLocal(AIRPORT_STARTS['COK Terminal 3'][0], AIRPORT_STARTS['COK Terminal 3'][1]);
-  assert.ok(t3.lz < TERMINAL_3.canopy.z0 && t3.lz > FORECOURT.t3Curb.z0);
-  const t1 = toLocal(AIRPORT_STARTS['COK Terminal 1'][0], AIRPORT_STARTS['COK Terminal 1'][1]);
-  assert.ok(t1.lz < TERMINAL_1.canopy.z0 && t1.lz > FORECOURT.t1Curb.z0);
-
-  // Airport entry start sits along the west approach boulevard corridor
-  const entry = toLocal(AIRPORT_STARTS['Nedumbassery Airport'][0], AIRPORT_STARTS['Nedumbassery Airport'][1]);
-  assert.ok(entry.lx < APPROACH_ROAD.gateArch.lx && entry.lx > APPROACH_ROAD.osmJoinLocal.lx);
-  assert.ok(!inAirside(AIRPORT_STARTS['Nedumbassery Airport'][0], AIRPORT_STARTS['Nedumbassery Airport'][1]));
+  const [x, z, heading] = AIRPORT_STARTS['COK Runway 09'];
+  for (const ahead of [0, 1000, 3000]) assert.ok(onAirportPavement(x + Math.sin(heading) * ahead, z + Math.cos(heading) * ahead));
 });
 
-test('inAirport, inAirside, and onAirportClearance boundaries behave properly', () => {
-  const rwyCenter = toWorld(0, 0);
-  assert.ok(inAirport(rwyCenter.x, rwyCenter.z));
-  assert.ok(inAirside(rwyCenter.x, rwyCenter.z));
-  assert.ok(onAirportClearance(rwyCenter.x, rwyCenter.z));
-
-  const t3Center = toWorld(TERMINAL_3.center.lx, TERMINAL_3.center.lz);
-  assert.ok(inAirport(t3Center.x, t3Center.z));
-  assert.equal(inAirside(t3Center.x, t3Center.z), false);
-  assert.ok(onAirportClearance(t3Center.x, t3Center.z));
-
-  // Surrounding Nedumbassery town west of Airport Road entrance must NOT be cleared
-  const town = toWorld(-1150, -820);
-  assert.ok(inAirport(town.x, town.z));
-  assert.equal(onAirportClearance(town.x, town.z), false);
-
-  // Aluva Metro is well outside the airport
-  assert.equal(inAirport(1000.5, -3433.3), false);
+test('the airfield and terminals are cleared, but the roads around them are not', () => {
+  const at = (lx, lz) => { const { x, z } = toWorld(lx, lz); return [x, z]; };
+  assert.ok(onAirportClearance(...at(1000, 92)) && inAirside(...at(1000, 92))); // runway
+  assert.ok(onAirportClearance(...at(500, -600)) && !inAirside(...at(500, -600))); // Terminal 3
+  for (const name of ['Nedumbassery Airport', 'COK Terminal 3', 'COK Terminal 1']) {
+    const [x, z] = AIRPORT_STARTS[name];
+    assert.ok(inAirport(x, z));
+    assert.equal(onAirportClearance(x, z), false, name);
+    assert.equal(onAirportPavement(x, z), false, name);
+  }
+  assert.equal(onAirportPavement(...at(1000, 0)), false); // grass beside the runway
+  assert.equal(inAirport(1000.5, -3433.3), false); // Aluva Metro
   assert.equal(onAirportClearance(1000.5, -3433.3), false);
 });
 

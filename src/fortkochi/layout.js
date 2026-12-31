@@ -315,16 +315,25 @@ export function onFortKochiClearance(x, z, margin = 0) {
   return CLEARANCE_ZONES.some((zone) => inRect(lx, lz, zone, margin));
 }
 
+const PAVED = [
+  { x0: -113, x1: 5, z0: -285, z1: -230 },   // Vasco da Gama Square
+  { x0: 120, x1: 245, z0: -395, z1: -315 },  // Ferry jetty and its approach
+];
+export function onFortKochiPavement(x, z) {
+  const { lx, lz } = toLocal(x, z);
+  return PAVED.some((area) => inRect(lx, lz, area));
+}
+
 function makeStart(lx, lz, heading) {
   const w = toWorld(lx, lz);
   return [Number(w.x.toFixed(1)), Number(w.z.toFixed(1)), heading];
 }
 
-/** 6 fast-travel jump points: all on dry, unobstructed drivable ground. */
+/** 6 fast-travel jump points: the beach and Princess Street ones lie on their mapped roads. */
 export const FORTKOCHI_STARTS = {
-  'Fort Kochi Beach': makeStart(-255, -145, FORTKOCHI_HEADINGS.east),
+  'Fort Kochi Beach': makeStart(-243.3, -139.1, 2.68 - Math.PI),
   'Chinese Fishing Nets': makeStart(-55, -268, FORTKOCHI_HEADINGS.north),
-  'Princess Street': makeStart(-150, -88, FORTKOCHI_HEADINGS.east),
+  'Princess Street': makeStart(-116, -66.7, -0.56),
   'Santa Cruz Basilica': makeStart(-128, 114, FORTKOCHI_HEADINGS.south),
   'Vypeen Ferry Jetty': makeStart(145, -320, FORTKOCHI_HEADINGS.north),
   'Jew Town Mattancherry': makeStart(1798, 865, FORTKOCHI_HEADINGS.south),

@@ -5,9 +5,9 @@ import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
 import { createWeatherEffects } from './zones/weatherEffects.js';
 import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
-import { AIRPORT_HEIGHT, onAirportClearance } from './airport/layout.js';
-import { STADIUM_HEIGHT, onStadiumClearance } from './stadium/layout.js';
-import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance } from './fortkochi/layout.js';
+import { AIRPORT_HEIGHT, onAirportClearance, onAirportPavement } from './airport/layout.js';
+import { STADIUM_HEIGHT, onStadiumClearance, onStadiumPavement } from './stadium/layout.js';
+import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, onFortKochiPavement } from './fortkochi/layout.js';
 import { createGamepad } from './drive/gamepad.js';
 import { savePhoto } from './ui/photo.js';
 import { createTrips } from './ui/trips.js';
@@ -680,8 +680,8 @@ const altVehicleCache = new Map();
 const gltfLoader = new GLTFLoader();
 const VEHICLE_SPECS = [
   { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
-  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [0.28, 1.18, 0.35], wheelRadius: 0.28 },
-  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [0.32, 1.42, 0.28], wheelRadius: 0.29 },
+  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [-0.3, 1.12, -0.2], wheelRadius: 0.28 },
+  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [-0.32, 1.42, 0.28], wheelRadius: 0.29 },
   { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
   { id: 'hunter350', label: 'Hunter 350', load: loadHunter350, targetLen: 2.06, eye: [0, 1.48, -0.26], bike: true },
   { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], wheelRadius: 0.3 },
@@ -2172,7 +2172,8 @@ function keepAround(t, centre, reach) {
 
 const streetTraffic = createStreetTraffic(animatables.traffic, paths, heightAt);
 const ROAD_SHOULDER = 1.5;
-const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER;
+const onLandmarkPavement = (x, z) => onAirportPavement(x, z) || onStadiumPavement(x, z) || onFortKochiPavement(x, z);
+const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER && !onLandmarkPavement(x, z);
 
 const SINK_SECONDS = 2.5;
 const SINK_DEPTH = 1.1;

@@ -35,6 +35,9 @@
  *     along  = dx*sin(r) + dz*cos(r) === lz (when r = -AIRPORT_ANGLE)
  */
 
+import { closestOnLine, insidePolygon } from '../geometry/polyline.js';
+import osmData from './osmData.json' with { type: 'json' };
+
 // Least-squares fit from 24 real aluvaLandmarks in src/world/geo.json (max err < 0.06 m)
 const GEO_FIT = {
   refLat: 10.112107125,
@@ -132,9 +135,9 @@ export const AIRPORT_PRELOAD_RADIUS = 4500;
 /** Local extents covering the entireNedumbassery Airport footprint. */
 export const AIRPORT_LOCAL_BOUNDS = {
   x0: -1860,
-  x1: 1860,
+  x1: 2800,
   z0: -920,
-  z1: 140,
+  z1: 220,
 };
 
 function computeWorldBounds(local) {
@@ -460,21 +463,28 @@ export const APPROACH_ROAD = {
   ],
 };
 
-/** Local footprint rectangles used by onAirportClearance() to suppress auto-generated OSM buildings/trees. */
-export const CLEARANCE_ZONES = [
-  { x0: -1820, x1: 1820, z0: -380, z1: 110 },  // Airside (runway, strips, taxiways, apron, ARFF)
-  { x0: -680, x1: 1180, z0: -870, z1: -370 },  // Terminals, forecourt, parking, ATC, cargo, hangar, NE solar
-  { x0: -1150, x1: -680, z0: -690, z1: -370 }, // West solar farm
-  { x0: -1030, x1: -660, z0: -875, z1: -740 }, // Entry boulevard corridor (leaves Nedumbassery town intact)
-];
+/** Runway and taxiways as mapped (local frame), with nothing but airfield between them. */
+export const AIRSIDE_LOCAL_BOUNDS = { x0: -1010, x1: 2790, z0: -145, z1: 200 };
 
-/** Airside rectangle (local frame) for inAirside checks. */
-export const AIRSIDE_LOCAL_BOUNDS = {
-  x0: -1820,
-  x1: 1820,
-  z0: -375,
-  z1: 110,
+const boxed = (ring) => {
+  const [xs, zs] = [0, 1].map((axis) => ring.map((p) => p[axis]));
+  return { ring, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
 };
+const { runways, taxiways, aprons } = osmData.aeroways;
+const APRONS = aprons.map(({ ring }) => boxed(ring));
+const GROUNDS = [
+  ...APRONS,
+  ...osmData.solar.map(({ ring }) => boxed(ring)),
+  ...osmData.buildings.filter(({ tags }) => tags?.aeroway).map(({ ring }) => boxed(ring)),
+];
+/** Rectangles around all of it, where no tall grass grows. */
+export const CLEARANCE_ZONES = [AIRSIDE_LOCAL_BOUNDS, ...GROUNDS];
+
+const RUNWAY_SHOULDERS = 15;
+const STRIPS = [
+  ...runways.map(({ pts, width }) => ({ ...boxed(pts), half: (width + RUNWAY_SHOULDERS) / 2 })),
+  ...taxiways.map(({ pts, width }) => ({ ...boxed(pts), half: (width || 23) / 2 })),
+];
 
 const inRect = (lx, lz, r, margin = 0) => (
   lx >= r.x0 - margin && lx <= r.x1 + margin && lz >= r.z0 - margin && lz <= r.z1 + margin
@@ -497,12 +507,22 @@ export function inAirside(x, z, margin = 0) {
 }
 
 /**
- * True if world (x, z) lies inside the tight airport clearance footprint where
- * auto-generated OSM buildings, trees, and duplicate roads should be suppressed.
+ * True if world (x, z) is on the airfield, an apron, a solar field or an airport building,
+ * where mapped roads, houses and trees must give way.
  */
 export function onAirportClearance(x, z, margin = 0) {
   const { lx, lz } = toLocal(x, z);
-  return CLEARANCE_ZONES.some((zone) => inRect(lx, lz, zone, margin));
+  if (!inRect(lx, lz, AIRPORT_LOCAL_BOUNDS, margin)) return false;
+  return inRect(lx, lz, AIRSIDE_LOCAL_BOUNDS, margin)
+    || GROUNDS.some((area) => inRect(lx, lz, area, margin) && (margin > 0 || insidePolygon(lx, lz, area.ring)));
+}
+
+/** True on the runway, a taxiway or an apron. */
+export function onAirportPavement(x, z) {
+  const { lx, lz } = toLocal(x, z);
+  if (!inRect(lx, lz, AIRPORT_LOCAL_BOUNDS)) return false;
+  return APRONS.some((area) => inRect(lx, lz, area) && insidePolygon(lx, lz, area.ring))
+    || STRIPS.some((strip) => inRect(lx, lz, strip, strip.half) && closestOnLine(lx, lz, strip.ring).distance < strip.half);
 }
 
 /** Convenience list of main structural building bounding boxes (local frame) for colliders & tests. */
@@ -515,17 +535,23 @@ export const BUILDING_FOOTPRINTS = [
   { id: FIRE_STATION.id, x0: FIRE_STATION.x0, x1: FIRE_STATION.x1, z0: FIRE_STATION.z0, z1: FIRE_STATION.z1 },
 ];
 
-/** Fast-travel jump points: [worldX, worldZ, heading]. All on open drivable asphalt with zero colliders. */
-function makeStart(lx, lz, heading) {
-  const w = toWorld(lx, lz);
-  return [Number(w.x.toFixed(1)), Number(w.z.toFixed(1)), heading];
+const DRIVABLE = /^(primary|secondary|tertiary|unclassified|residential|service)$/;
+/** The nearest point of a mapped line to local (lx, lz), facing `towards` (a world heading) as closely as the line allows. */
+function startOn(lines, lx, lz, towards) {
+  const hit = lines.map((points) => closestOnLine(lx, lz, points)).reduce((a, b) => (b.distance < a.distance ? b : a));
+  const { x, z } = toWorld(hit.x, hit.z);
+  const yaw = hit.yaw - AIRPORT_ANGLE;
+  const heading = Math.cos(yaw - towards) >= 0 ? yaw : yaw + Math.PI;
+  return [Number(x.toFixed(1)), Number(z.toFixed(1)), heading];
 }
+const roadLines = osmData.highways.filter(({ kind }) => DRIVABLE.test(kind)).map(({ pts }) => pts);
 
+/** Fast-travel jump points: [worldX, worldZ, heading], on the mapped runway and roads. */
 export const AIRPORT_STARTS = {
-  'Nedumbassery Airport': makeStart(-780, -808, AIRPORT_HEADINGS.east),
-  'COK Terminal 3': makeStart(-10, -512, AIRPORT_HEADINGS.east),
-  'COK Terminal 1': makeStart(-460, -502, AIRPORT_HEADINGS.east),
-  'COK Runway 09': makeStart(-1650, 0, AIRPORT_HEADINGS.east),
+  'Nedumbassery Airport': startOn(roadLines, -400, -855, AIRPORT_HEADINGS.east),
+  'COK Terminal 3': startOn(roadLines, 183, -697, AIRPORT_HEADINGS.south),
+  'COK Terminal 1': startOn(roadLines, -240, -560, AIRPORT_HEADINGS.south),
+  'COK Runway 09': startOn(runways.map(({ pts }) => pts), -640, 141, AIRPORT_HEADINGS.east),
 };
 
 /** Helper: return world-space colliders for all major airport buildings. */

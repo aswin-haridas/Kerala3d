@@ -19,6 +19,6 @@ export const inCamp = (x, z, margin = 0) => Math.hypot(x - CAMP.x, z - CAMP.z) <
 /** Jump points: x, z, heading. */
 export const MOUNTAIN_STARTS = {
   Kolukkumalai: [96626, 1035.9, -0.78996],
-  'Munnar Basecamp': [96595.1, 1052.6, -1.07556],
+  'Munnar Basecamp': [96595.1, 1052.6, -0.17],
   Munnar: [78820.5, -1079.4, 2.83923],
 };
