@@ -1,17 +1,18 @@
-import { startDriveRuntime } from './driveRuntime.js';
-import { createDrivingHud } from './drivingHud.js';
-import { createWeather } from './weather.js';
-import { daylight, blendPresets } from './daylight.js';
+import { createContactShadows } from './render/contactShadows.js';
+import { startDriveRuntime } from './drive/driveRuntime.js';
+import { createDrivingHud } from './ui/drivingHud.js';
+import { createWeather } from './environment/weather.js';
+import { daylight, blendPresets } from './environment/daylight.js';
 import { createWeatherEffects } from './zones/weatherEffects.js';
-import { starts, findRoad, inOriginal, locationLabel } from './kerala.js';
-import { createWaypoint } from './waypoint.js';
-import { drawMapBase, keepInRing } from './minimap.js';
-import { clampToKerala, createFullMap } from './fullMap.js';
+import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
+import { createWaypoint } from './navigation/waypoint.js';
+import { drawMapBase, keepInRing } from './navigation/minimap.js';
+import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildAmbattukavuWorld } from './world.js';
+import { buildAmbattukavuWorld } from './world/world.js';
 import { createAutoMesh, reactToHorn, setTrafficLightGlow } from './zones/vehicles.js';
 import { placeTrain } from './zones/trains.js';
 import {
@@ -23,28 +24,29 @@ import {
   landmark,
   neighbourhoodAt,
   inWater,
-} from './mapData.js';
-import { carReach, createCar, placeCar, rideOver, updateCar } from './car.js';
-import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './engine.js';
+} from './world/mapData.js';
+import { carReach, createCar, placeCar, rideOver, updateCar } from './drive/car.js';
+import { createEngine, createEngineSound, fireUp, STARTER_SECONDS, updateEngine } from './drive/engine.js';
 import { createSoundscape } from './sound/soundscape.js';
-import { createLoadingScreen } from './loading.js';
-import { UNREFLECTED_LAYER } from './batch.js';
-import { createPipeline } from './render.js';
+import { createLoadingScreen } from './ui/loading.js';
+import { UNREFLECTED_LAYER } from './render/batch.js';
+import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
-import { closestOnLine } from './polyline.js';
+import { closestOnLine } from './geometry/polyline.js';
 import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
-import { createStreetTraffic } from './streetTraffic.js';
-import { createBackfire } from './backfire.js';
-import { pivotWheels } from './wheels.js';
+import { createStreetTraffic } from './drive/streetTraffic.js';
+import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
+import { clearView } from './geometry/grid.js';
+import { createBackfire } from './drive/backfire.js';
+import { pivotWheels } from './drive/wheels.js';
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
-import { clearView } from './grid.js';
-import { createLanes, followSpeed, lookAhead, turnAtEnd } from './trafficFlow.js';
-import { gunzipText } from './gunzip.js';
+import { gunzipText } from './assets/gunzip.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
-import { setViewDistance, view } from './viewDistance.js';
-import { createCarShadowTexture, createTyrePBR } from './textures.js';
+import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
+import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
+import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
 
 const canvas = document.getElementById('scene');
 const minimapBtn = document.getElementById('btn-minimap');
@@ -96,6 +98,7 @@ const gl = renderer.getContext();
 const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
 const deviceName = gl.getParameter(debugInfo?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
 const softwareRendering = /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(deviceName);
+matchViewDistance({ gpu: deviceName, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory });
 renderer.shadowMap.enabled = !softwareRendering;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -181,11 +184,11 @@ const TIMES = [
     azimuth: 38,
     turbidity: 4.5,
     rayleigh: 1.4,
-    fog: 0xb7d4e2,
-    fogDensity: 0.0008,
+    fog: 0xc2d0d6,
+    fogDensity: 0.0012,
     exposure: 0.36,
-    balance: [1.07, 1, 0.9],
-    hazeStrength: 0.05,
+    balance: [1.03, 1, 0.94],
+    hazeStrength: 0.09,
     contrast: 1.13,
     sunColor: 0xffe9c4,
     sunIntensity: 5.0,
@@ -248,16 +251,16 @@ const TIMES = [
     azimuth: 112,
     turbidity: 14,
     rayleigh: 0.45,
-    fog: 0x5c6f7e,
-    fogDensity: 0.0036,
-    exposure: 0.56,
-    balance: [0.88, 0.96, 1.08],
-    hazeStrength: 0.16,
-    contrast: 1.04,
-    sunColor: 0xaec4d8,
-    sunIntensity: 1.9,
-    hemiIntensity: 1.15,
-    hemiSky: 0x8ea4b8,
+    fog: 0xb9c1c5,
+    fogDensity: 0.0024,
+    exposure: 0.55,
+    balance: [0.97, 1, 1.03],
+    hazeStrength: 0.08,
+    contrast: 1.1,
+    sunColor: 0xc3ccd2,
+    sunIntensity: 0.6,
+    hemiIntensity: 0.8,
+    hemiSky: 0xb3bcc2,
     lampGlow: 1.15,
     signGlow: 1.3,
     areaLightScale: 0.75,
@@ -268,7 +271,7 @@ const TIMES = [
 ];
 TIMES.forEach((p, i) => {
   p.hemiSky ??= 0xfff1dc;
-  p.environment = [0.20, 0.4, 0.22, 0.32][i];
+  p.environment = [0.32, 0.44, 0.24, 0.26][i];
   p.bloom = [0, 0.09, 0.16, 0.1][i];
   p.halo = [0.04, 0.16, 0.04, 0.03][i];
   p.shafts = [0.16, 0.52, 0, 0.34][i];
@@ -464,9 +467,10 @@ function createBmwMaterials() {
 
   return {
     paint: new THREE.MeshPhysicalMaterial({
-      color: 0xc21e1e,
-      metalness: 0.35,
-      roughness: 0.18,
+      color: 0xa51717,
+      metalness: 0.4,
+      roughness: 0.2,
+      envMapIntensity: 1.7,
       clearcoat: 1.0,
       clearcoatRoughness: 0.06,
     }),
@@ -604,7 +608,7 @@ const bmwRearWheels = [];
   playerAuto.add(hl.target);
   bmwHeadlights.push(hl);
 });
-const bmwContactShadow = new THREE.Mesh(
+const carContactShadow = new THREE.Mesh(
   new THREE.PlaneGeometry(3.2, 5.8),
   new THREE.MeshBasicMaterial({
     map: createCarShadowTexture(),
@@ -612,10 +616,10 @@ const bmwContactShadow = new THREE.Mesh(
     depthWrite: false,
   })
 );
-bmwContactShadow.rotation.x = -Math.PI / 2;
-bmwContactShadow.position.y = 0.022;
-bmwContactShadow.visible = false;
-playerAuto.add(bmwContactShadow);
+carContactShadow.rotation.x = -Math.PI / 2;
+carContactShadow.position.y = 0.022;
+carContactShadow.visible = false;
+playerAuto.add(carContactShadow);
 const backfire = createBackfire(playerAuto);
 
 class PackedOBJLoader extends OBJLoader {
@@ -769,7 +773,7 @@ objLoader.load(
     playerAuto.updateWorldMatrix(true, true);
     playerAuto.attach(wheelRig);
     bmwReady = true;
-    if (activeVehicleIdx === 0) bmwContactShadow.visible = true;
+    if (activeVehicleIdx === 0) carContactShadow.visible = true;
     else showActiveVehicle(VEHICLE_SPECS[activeVehicleIdx]);
     loadedShares.car = 1;
     streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
@@ -788,7 +792,7 @@ function showActiveVehicle(spec) {
   const isBmw = spec.id === 'bmw';
   if (bmwModel) bmwModel.visible = isBmw;
   if (bmwWheelRig) bmwWheelRig.visible = isBmw;
-  bmwContactShadow.visible = isBmw && bmwReady;
+  carContactShadow.visible = !isBmw || bmwReady;
   altVehicleCache.forEach(({ group }, id) => {
     group.visible = id === spec.id;
   });
@@ -1141,36 +1145,58 @@ const GARAGE_CLEARANCE = 0.4;
 const garageShot = { ...GARAGE_SHOTS.overview };
 let garageTarget = GARAGE_SHOTS.overview;
 let garageTime = 0;
+let garageSide = 1;
 
-function clearGarageReach(side) {
-  const angle = car.heading + garageTarget.angle * side;
+function clearReach(turn, farthest) {
+  const angle = car.heading + turn;
   let reach = GARAGE_NEAREST;
-  while (reach < garageTarget.distance) {
+  while (reach < farthest) {
     const next = reach + GARAGE_CLEARANCE;
     if (colliders.blocks(car.x + Math.sin(angle) * next, car.z + Math.cos(angle) * next, GARAGE_CLEARANCE)) return reach;
     reach = next;
   }
-  return garageTarget.distance;
+  return farthest;
+}
+const clearGarageReach = (side) => clearReach(garageTarget.angle * side, garageTarget.distance);
+
+const GARAGE_FARTHEST = Math.max(...Object.values(GARAGE_SHOTS).map(({ distance }) => distance));
+const blocksGarageView = ({ mesh, box }) => Math.hypot(mesh.position.x - car.x, mesh.position.z - car.z) < GARAGE_FARTHEST + box.hd + 1;
+const trafficShadows = createContactShadows(scene, animatables.traffic.length);
+function shadeUnderTraffic() {
+  trafficShadows.clear();
+  animatables.traffic.filter(({ mesh, placed, box }) => mesh.visible && placed && box)
+    .forEach(({ mesh, box }) => trafficShadows.add(mesh.matrixWorld, box.hw * 3, box.hd * 2.6));
+  trafficShadows.finish();
+}
+function hideTrafficInView() {
+  animatables.traffic.filter(blocksGarageView).forEach(({ mesh }) => { mesh.visible = false; });
+  shadeUnderTraffic();
 }
 
-function litGarageShot() {
+function sunlitSide() {
   const sunAngle = Math.atan2(sunDirVec.x, sunDirVec.z);
-  const litSide = Math.sin(sunAngle - car.heading) >= 0 ? 1 : -1;
-  const litReach = clearGarageReach(litSide);
-  const shadedReach = litReach < garageTarget.distance ? clearGarageReach(-litSide) : 0;
-  const side = shadedReach > litReach ? -litSide : litSide;
-  return { ...garageTarget, angle: garageTarget.angle * side, distance: Math.max(litReach, shadedReach) };
+  return Math.sin(sunAngle - car.heading) >= 0 ? 1 : -1;
+}
+
+function clearerSide(preferred) {
+  const reach = clearGarageReach(preferred);
+  return reach < garageTarget.distance && clearGarageReach(-preferred) > reach ? -preferred : preferred;
+}
+
+function targetGarageShot() {
+  return { ...garageTarget, angle: garageTarget.angle * garageSide, distance: clearGarageReach(garageSide) };
 }
 
 function moveGarageShot(time) {
   const blend = 1 - Math.exp(-4 * clamp(time - garageTime, 0, 0.1));
   garageTime = time;
-  const target = litGarageShot();
+  const target = targetGarageShot();
   for (const key of Object.keys(garageShot)) garageShot[key] += (target[key] - garageShot[key]) * blend;
 }
 
 function setGarageTab(tab) {
   garageTarget = GARAGE_SHOTS[tab];
+  garageSide = clearerSide(garageSide);
   nfsTabBtns.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.tab === tab)));
   nfsPips.forEach((pip) => pip.setAttribute('aria-selected', String(pip.dataset.tab === tab)));
   nfsPanels.forEach((panel) => { panel.hidden = panel.dataset.panel !== tab; });
@@ -1186,7 +1212,7 @@ function frameGarageCamera(time = 0) {
     car.y + garageShot.height,
     car.z + Math.cos(angle) * garageShot.distance
   );
-  camera.lookAt(car.x - Math.cos(car.heading) * 0.25, car.y + 0.78, car.z + Math.sin(car.heading) * 0.25);
+  camera.lookAt(car.x, car.y + GARAGE_LOOK_HEIGHT, car.z);
 }
 
 function syncPauseUI() {
@@ -1225,7 +1251,6 @@ function openStartMenu() {
   openPause();
   labelGarage('Kerala 3D', 'Start Drive');
   pauseMenu.addEventListener('close', () => {
-    labelGarage('GARAGE', 'Exit Garage');
     startIgnition();
     showToast(`${welcome()} · press W to drive`);
   }, { once: true });
@@ -1238,8 +1263,11 @@ function openPause() {
   state.paused = true;
   pipeline.look.uMotionBlur.value = 0;
   pauseBtn.setAttribute('aria-expanded', 'true');
+  labelGarage('GARAGE', 'Exit Garage');
   setGarageTab('overview');
-  Object.assign(garageShot, litGarageShot());
+  hideTrafficInView();
+  garageSide = clearerSide(sunlitSide());
+  Object.assign(garageShot, targetGarageShot());
   syncPauseUI();
   frameGarageCamera();
   pipeline.render();
@@ -1256,7 +1284,7 @@ function onPauseClosed() {
   pauseBtn.setAttribute('aria-expanded', 'false');
   clearKeys();
   applyDriverView();
-  placeCarCamera(CAMERA_SETTLE_SECONDS);
+  startGlide();
   if (!document.hidden) state.audioCtx?.resume();
 }
 
@@ -1413,12 +1441,14 @@ function nearestDrivePoint(x, z) {
   return best;
 }
 
+const LEFT_LANE = 1.6; // starts lie on the middle of the road, where oncoming traffic would meet the car
 function jumpToLocation(id) {
   if (!id) return;
   let target;
   if (Object.hasOwn(starts, id)) {
     const [x, z, heading] = starts[id];
-    target = { x, z, heading, label: id };
+    const left = inMountains(x, z) ? 0 : LEFT_LANE;
+    target = { x: x + Math.cos(heading) * left, z: z - Math.sin(heading) * left, heading, label: id };
   } else if (id === 'ambattukavu-home') {
     target = { x: SPAWN.x, z: SPAWN.z, heading: SPAWN.heading, label: 'Ambattukavu (Home)' };
   } else {
@@ -1686,13 +1716,15 @@ nfsTabBtns.forEach((btn) => btn.addEventListener('click', () => setGarageTab(btn
 pauseMenu.addEventListener('pointerover', (e) => e.target.closest('button, a')?.focus({ preventScroll: true }));
 nfsPips.forEach((pip) => pip.addEventListener('click', () => setGarageTab(pip.dataset.tab)));
 const viewDistanceBtns = Array.from(pauseMenu.querySelectorAll('[data-view-distance]'));
+const viewDistanceLevel = document.getElementById('view-distance-level');
 function chooseViewDistance(name) {
   setViewDistance(name);
-  viewDistanceBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.viewDistance === view.name)));
+  viewDistanceLevel.textContent = view.name;
+  viewDistanceBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.viewDistance === view.choice)));
   camera.far = state.mapView ? MAP_FAR : view.far;
   camera.updateProjectionMatrix();
 }
-chooseViewDistance(view.name);
+chooseViewDistance(view.choice);
 viewDistanceBtns.forEach((button) => button.addEventListener('click', () => chooseViewDistance(button.dataset.viewDistance)));
 pauseSoundBtn.addEventListener('click', () => {
   toggleSound();
@@ -1815,11 +1847,55 @@ function sitInCar() {
   camera.rotation.set(state.driverPitch + car.slope, car.heading + Math.PI + state.chaseYawOffset, 0, 'YXZ');
 }
 
+const GLIDE_SECONDS = 1.3;
+const GARAGE_LOOK_HEIGHT = 0.78;
+const CHASE_LOOK_HEIGHT = 1.05;
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let glide = null;
+
+function startGlide() {
+  if (calmMotion.matches) {
+    placeCarCamera(CAMERA_SETTLE_SECONDS);
+    return;
+  }
+  const from = orbitAround(car, camera.position);
+  glide = { seconds: 0, from, distance: from.distance, facing: camera.quaternion.clone() };
+}
+
+function glideBehindCar(dt, share) {
+  const shot = blendOrbits(glide.from, orbitAround(car, camera.position), share);
+  const clear = THREE.MathUtils.lerp(clearReach(shot.turn, shot.distance), shot.distance, share);
+  glide.distance = THREE.MathUtils.lerp(damp(glide.distance, clear, 10, dt), shot.distance, share ** 4);
+  const angle = car.heading + shot.turn;
+  camera.position.set(car.x + Math.sin(angle) * glide.distance, car.y + shot.height, car.z + Math.cos(angle) * glide.distance);
+  keepAboveHills(share);
+  camera.lookAt(car.x, car.y + THREE.MathUtils.lerp(GARAGE_LOOK_HEIGHT, CHASE_LOOK_HEIGHT, share), car.z);
+}
+
+function glideIntoSeat(share) {
+  const { turn, distance, height } = glide.from;
+  const angle = car.heading + turn;
+  chaseTarget.set(car.x + Math.sin(angle) * distance, car.y + height, car.z + Math.cos(angle) * distance);
+  camera.position.lerp(chaseTarget, 1 - share);
+  camera.quaternion.slerp(glide.facing, 1 - share);
+}
+
 function placeCarCamera(dt) {
   camera.up.set(0, 1, 0);
   if (!dragging && Math.abs(car.speed) > 1) state.chaseYawOffset *= Math.pow(0.18, dt);
   if (state.driverView) sitInCar();
-  else followCar(dt);
+  else followCar(glide ? CAMERA_SETTLE_SECONDS : dt);
+  if (!glide) return;
+  glide.seconds += dt;
+  const share = easeInOut(Math.min(1, glide.seconds / GLIDE_SECONDS));
+  if (state.driverView) glideIntoSeat(share);
+  else glideBehindCar(dt, share);
+  if (share === 1) glide = null;
+}
+
+function keepAboveHills(clearance) {
+  if (!inMountains(car.x, car.z)) return;
+  camera.position.y = Math.max(camera.position.y, mountains.height(camera.position.x, camera.position.z) + clearance);
 }
 
 const NEAREST_CHASE = 2.6;
@@ -1840,9 +1916,7 @@ function followCar(dt) {
     camera.position.x = car.x + (backX / back) * reach;
     camera.position.z = car.z + (backZ / back) * reach;
   }
-  if (inMountains(car.x, car.z)) {
-    camera.position.y = Math.max(camera.position.y, mountains.height(camera.position.x, camera.position.z) + 1);
-  }
+  keepAboveHills(1);
   camera.lookAt(car.x, car.y + 1.05, car.z);
 }
 
@@ -1869,7 +1943,7 @@ const MINIMAP_METERS = 190;
 
 const mapMarker = document.getElementById('map-marker');
 const { clamp } = THREE.MathUtils;
-const MAP_MARKER_INSET = 28;
+const MAP_MARKER_INSET = 18;
 const markerPoint = new THREE.Vector3();
 
 function toScreen(x, z) {
@@ -1879,11 +1953,12 @@ function toScreen(x, z) {
 
 let lastMapMarkerVisible = false;
 function placeMapMarker() {
-  if (state.mapView !== lastMapMarkerVisible) {
-    lastMapMarkerVisible = state.mapView;
-    mapMarker.toggleAttribute('hidden', !state.mapView);
+  const visible = state.mapView;
+  if (visible !== lastMapMarkerVisible) {
+    lastMapMarkerVisible = visible;
+    mapMarker.toggleAttribute('hidden', !visible);
   }
-  if (!state.mapView) return;
+  if (!visible) return;
   camera.updateMatrixWorld();
   const [x, y] = toScreen(state.x, state.z);
   const [aheadX, aheadY] = toScreen(state.x + Math.sin(car.heading) * 10, state.z + Math.cos(car.heading) * 10);
@@ -2060,6 +2135,16 @@ function renderGarage(time) {
   pipeline.render();
 }
 
+const holds = ({ mesh, box }, x, z) => {
+  const [dx, dz] = [x - mesh.position.x, z - mesh.position.z];
+  const [sin, cos] = [Math.sin(box.r ?? 0), Math.cos(box.r ?? 0)];
+  return Math.abs(dx * cos - dz * sin) < box.hw + 0.3 && Math.abs(dx * sin + dz * cos) < box.hd + 0.5;
+};
+const coversCamera = (v) => {
+  const { x, z } = camera.position;
+  return holds(v, x, z) || holds(v, (x + state.x) / 2, (z + state.z) / 2);
+};
+
 function stepTraffic(dt) {
   const metroList = animatables.metroTrains;
   for (let m = 0; m < metroList.length; m++) {
@@ -2103,8 +2188,8 @@ function stepTraffic(dt) {
   for (let i = 0; i < trafficList.length; i++) {
     const v = trafficList[i];
     if (!v.curve) continue;
-    if (!v.street) v.mesh.visible = state.mapView || Math.hypot(v.mesh.position.x - state.x, v.mesh.position.z - state.z) < TRAFFIC_VISIBLE;
-    const len = v.curveLen || (v.curveLen = v.curve.getLength() || 1);
+    v.mesh.visible = state.mapView || (Math.hypot(v.mesh.position.x - state.x, v.mesh.position.z - state.z) < TRAFFIC_VISIBLE && !(glide && blocksGarageView(v)) && !coversCamera(v));
+    const len = v.curveLen;
     v.curve.getTangentAt(THREE.MathUtils.clamp(v.t, 0, 1), tmpTan);
     tmpTan.y = 0;
     if (tmpTan.lengthSq() > 1e-8) tmpTan.normalize();
@@ -2159,6 +2244,7 @@ function stepTraffic(dt) {
       v.box.vz = tmpTan.z * v.dir * curSpeed;
     }
   }
+  shadeUnderTraffic();
 }
 
 function stepDrive(dt) {
@@ -2305,8 +2391,9 @@ function presentWorld(dt, t) {
   look.uMotionBlur.value = (state.mapView || state.paused) ? 0.0 : damp(look.uMotionBlur.value, speedBlur, 6, dt);
   look.uTime.value = t;
 
-  if (state.mapView) fullMap.draw(state.mapPanX, state.mapPanZ, mapMetresPerPixel());
-  else pipeline.render();
+  if (state.mapView) {
+    fullMap.draw(state.mapPanX, state.mapPanZ, mapMetresPerPixel());
+  } else pipeline.render();
 }
 
 const CAR_POSE_KEY = 'kerala3d_car_pose_true_scale';

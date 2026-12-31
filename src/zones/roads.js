@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { geo, heightAt, HIGHWAY, MEDIAN, U_TURNS } from '../mapData.js';
-import { createBatch, localFrame } from '../batch.js';
-import { createGrid, overlapsBox } from '../grid.js';
-import { tileKey } from '../tiles.js';
-import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, roadHeight, smooth } from '../polyline.js';
-import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../shapes.js';
+import { geo, heightAt, HIGHWAY, MEDIAN, U_TURNS } from '../world/mapData.js';
+import { createBatch, localFrame } from '../render/batch.js';
+import { createGrid, overlapsBox } from '../geometry/grid.js';
+import { tileKey } from '../world/tiles.js';
+import { closestOnLine, closestOnSegment, frames, insidePolygon, lineLength, offsetLine, resample, roadHeight, smooth } from '../geometry/polyline.js';
+import { addSpread, beam, hash, strip, sweep, sweepInPieces } from '../geometry/shapes.js';
 import { createTexture, normalMapFromCanvas } from './materials.js';
-import { createSignTexture } from '../textures.js';
+import { createSignTexture } from '../render/textures.js';
 
 const LANE_STEP = 3;
 
@@ -160,16 +160,16 @@ export function buildTileRoads(scene, materials, key) {
   const pieces = lanesInTile(key);
   const surfaces = (pavers) => pieces
     .filter(({ lane }) => lane.pavers === pavers)
-    .map(({ lane, points }) => sweep(points, strip(lane.width, 0.06), { planar: 4 }));
-  addSpread(scene, surfaces(false), materials.asphalt);
+    .map(({ lane, points }) => sweep(points, strip(lane.width, 0.06), lane.pavers ? { planar: 4 } : {}));
+  addSpread(scene, surfaces(false), materials.lane);
   addSpread(scene, surfaces(true), materials.paver);
   const shoulders = pieces.flatMap(({ lane, points }) => (
-    runsWhere(points, (p) => !p[2] || roadClearance(p[0], p[1], lane) > 0.5).map((run) => sweep(run, strip(lane.width + 0.9, 0.035), { planar: 4 }))
+    runsWhere(points, (p) => !p[2] || roadClearance(p[0], p[1], lane) > 0.5).map((run) => sweep(run, strip(lane.width + 1.5, 0.035)))
   ));
   const edging = new THREE.Group(); // too thin to see from far away
   scene.add(edging);
   scene.userData.edging = edging;
-  addSpread(edging, shoulders, materials.dirt);
+  addSpread(edging, shoulders, materials.shoulder);
 
   const verges = pieces.flatMap(({ lane, points }) => (
     runsWhere(points, ([x, z]) => roadClearance(x, z, lane) > 0.3)
@@ -184,11 +184,17 @@ export function buildTileRoads(scene, materials, key) {
   addSpread(edging, lines, materials.marking);
 }
 
-const kerbTexture = () => createTexture(64, 128, (ctx) => {
-  ctx.fillStyle = '#23231f';
-  ctx.fillRect(0, 0, 64, 128);
-  ctx.fillStyle = '#d9b43a';
-  ctx.fillRect(0, 0, 64, 64);
+const kerbTexture = () => createTexture(256, 512, (ctx, random) => {
+  ctx.fillStyle = '#3a3934';
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.fillStyle = '#b99a45';
+  ctx.fillRect(0, 0, 256, 256);
+  const stains = ['rgba(112,106,94,0.35)', 'rgba(54,48,40,0.28)', 'rgba(132,96,62,0.3)'];
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = stains[i % 3];
+    const size = 1 + random() ** 3 * 22;
+    ctx.fillRect(random() * 256, random() * 512, size, size * (0.4 + random()));
+  }
 });
 
 function dashes(points, length, gap) {
@@ -200,8 +206,8 @@ function dashes(points, length, gap) {
 
 function buildHighway(scene, materials) {
   const { centre, carriagewayWidth, carriagewayOffset, medianWidth, halfWidth } = HIGHWAY;
-  addSpread(scene, sweepInPieces(centre, strip(halfWidth * 2 + 2.4, 0.045), { planar: 4 }), materials.dirt);
-  addSpread(scene, [-1, 1].flatMap((side) => sweepInPieces(centre, strip(carriagewayWidth, 0.08, side * carriagewayOffset), { planar: 4 })), materials.asphalt);
+  addSpread(scene, sweepInPieces(centre, strip(halfWidth * 2 + 3.4, 0.045)), materials.shoulder);
+  addSpread(scene, [-1, 1].flatMap((side) => sweepInPieces(centre, strip(carriagewayWidth, 0.08, side * carriagewayOffset))), materials.lane);
 
   addSpread(scene, MEDIAN.gaps.flatMap((gap) => sweepInPieces(gap, strip(medianWidth + 0.15, HIGHWAY_SURFACE + 0.002), { planar: 4 })), materials.asphalt);
 

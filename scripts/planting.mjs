@@ -1,4 +1,4 @@
-import { SPECIES } from '../src/tiles.js';
+import { SPECIES } from '../src/world/tiles.js';
 
 const COASTAL = { palm: 0.88, tree: 0.12 };
 const HOMESTEAD = { palm: 0.44, jackfruit: 0.2, mango: 0.24, tree: 0.12 };

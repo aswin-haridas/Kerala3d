@@ -1,4 +1,4 @@
-import { blendPresets } from '../daylight.js';
+import { blendPresets } from '../environment/daylight.js';
 import * as THREE from 'three';
 
 // Per-TOD atmosphere calibration (linear scene radiance tuned against each preset's
@@ -78,20 +78,20 @@ const PRESETS = [
   },
   // 3: Monsoon — heavy layered slate storm decks, moody silver breaks, low scud mist, GPU rain
   {
-    cloudBase: 0x627382,
-    cloudShadow: 0x2e3944,
+    cloudBase: 0xb4bdc2,
+    cloudShadow: 0x767f86,
     cloudRim: 0xb4c6d6,
     cloudCoverage: 0.78,
     cloudSoftness: 0.30,
     cloudOpacity: 0.92,
-    cloudGain: 0.86,
+    cloudGain: 1.0,
     cirrusOpacity: 0.16,
     cloudSpeed: 2.15,
     starStrength: 0.0,
     horizonCover: 1.0,
-    mistColor: 0x7a8e9e,
+    mistColor: 0x8f999e,
     mistOpacity: 0.26,
-    mistGain: 0.56,
+    mistGain: 0.5,
     particleColor: 0xcfe0ee,
     particleOpacity: 0.24,
     particleMode: 2.0,
@@ -192,7 +192,7 @@ const CLOUD_FRAGMENT = `
     vec3 outCol = vec3(0.0);
     float outAlpha = 0.0;
     if (uHorizonCover > 0.005) {
-      float veil = (1.0 - smoothstep(0.04, 0.34, dir.y)) * uHorizonCover;
+      float veil = max(1.0 - smoothstep(0.04, 0.34, dir.y), 0.9 * smoothstep(0.5, 1.0, uHorizonCover)) * uHorizonCover;
       if (veil > 0.002) {
         outCol = uFogColor * mix(1.0, 0.94, uHorizonCover);
         outAlpha = clamp(veil, 0.0, 1.0);

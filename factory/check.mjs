@@ -31,11 +31,11 @@ try {
     light.position.set(4,8,5); scene.add(light);
     const camera=new T.PerspectiveCamera(48,1.6,0.1,200);
     const {x,z,base,yaw,width,depth}=shop;
-    const {localFrame}=await import('/src/batch.js');
+    const {localFrame}=await import('/src/render/batch.js');
     const at=localFrame(x,z,yaw);
     const slots=Math.max(2,Math.floor(width/3.4));
     const house=shop.doorSlot!==undefined;
-    const style=(await import('/src/shopfronts.json')).default[key];
+    const style=(await import('/src/world/shopfronts.json')).default[key];
     const across=house ? ((shop.doorSlot+.5)/slots-.5)*width : (style?.side||1)*Math.max(0,width/2-4);
     const [cx,cz]=at(across+1.1,depth/2+(house?7:9));
     const [tx2,tz2]=at(across,depth/2+1);

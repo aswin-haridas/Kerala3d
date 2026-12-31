@@ -5,7 +5,7 @@ On Spark, `~/aswindev/Kerala3d` is the game on its own, a plain clone of `main` 
 Each run does this:
 
 1. **Fix:** runs `scripts/kerala/audit.mjs`, which only does work when the map data or the audit version changes. It lists buildings that block roads or repeat, and walls right beside narrow roads, in `public/kerala/fixes.json`.
-2. **Detail:** designs one item, taking turns between a 260 m tile around Kochi and Aluva (`src/shopfronts.json`) and a 4 km area anywhere in Kerala (`public/kerala/styles.json`), most built-up areas first.
+2. **Detail:** designs one item, taking turns between a 260 m tile around Kochi and Aluva (`src/world/shopfronts.json`) and a 4 km area anywhere in Kerala (`public/kerala/styles.json`), most built-up areas first.
 
 To make Spark fix another kind of problem, add the rule to `audit.mjs` and raise `AUDIT_VERSION`. The worker does not write or change game code.
 

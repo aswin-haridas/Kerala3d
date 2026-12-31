@@ -19,7 +19,7 @@ WebGL draws instanced guidance dots during driving. The full map uses WebGPU to 
 Rebuild the checked-in solver after editing its AssemblyScript source with the following command.
 
 ```sh
-pnpm --package=assemblyscript@0.28.21 dlx asc assembly/navigation.ts --runtime stub --optimize -o src/navigation.wasm
+pnpm --package=assemblyscript@0.28.21 dlx asc assembly/navigation.ts --runtime stub --optimize -o src/navigation/navigation.wasm
 ```
 
 For a future renderer comparison, replay the same saved poses at Ambattukavu, the NH 544 flyover and the college approach. Compare cold startup, route calculation latency, median and 95th-percentile frame time, and GPU memory at the same resolution. No cross-engine performance benchmark has been run.

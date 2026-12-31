@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createRandom } from '../shapes.js';
+import { createRandom } from '../geometry/shapes.js';
 import { foliageWind } from './plants.js';
 import { groundHeight, surfaceHeight } from './roads.js';
 

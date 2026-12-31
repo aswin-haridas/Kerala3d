@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SPECIES } from '../src/tiles.js';
+import { SPECIES } from '../src/world/tiles.js';
 import { PLANTING, speciesFor } from './planting.mjs';
 
 test('every mix adds up and only names known species', () => {

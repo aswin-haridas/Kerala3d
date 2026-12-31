@@ -11,7 +11,7 @@ const GROUND_SHARE = 0.28;
 const SOFTNESS = 80;
 
 const at = (path) => new URL(`../${path}`, import.meta.url);
-const geo = JSON.parse(fs.readFileSync(at('src/geo.json')));
+const geo = JSON.parse(fs.readFileSync(at('src/world/geo.json')));
 const { bounds } = geo;
 
 const response = await fetch(SOURCE);
@@ -135,5 +135,5 @@ const heights = Array.from({ length: rows * columns }, (_, i) => {
   return round(sum / w);
 });
 
-fs.writeFileSync(at('src/elevation.json'), JSON.stringify({ step: STEP, columns, rows, heights }));
+fs.writeFileSync(at('src/world/elevation.json'), JSON.stringify({ step: STEP, columns, rows, heights }));
 console.log({ columns, rows, lowest: Math.min(...heights), highest: Math.max(...heights) });

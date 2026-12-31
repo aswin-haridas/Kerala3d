@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { inOriginal, locationLabel } from './map/src/kerala.js';
+import { inOriginal, locationLabel } from './map/src/world/kerala.js';
 
-const index = JSON.parse(fs.readFileSync('src/kerala.json'));
+const index = JSON.parse(fs.readFileSync('src/world/kerala.json'));
 const span = index.cellSize * 4;
 const areas = [];
 for (const key of index.groups) {

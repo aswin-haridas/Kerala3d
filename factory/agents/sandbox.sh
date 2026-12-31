@@ -12,7 +12,7 @@ for folder in /etc/vulkan /etc/glvnd; do
   [ -d "$folder" ] && gpu="$gpu -v $folder:$folder:ro"
 done
 exec docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" --memory 12g --cpus 10 --pids-limit 1024 --shm-size 1g \
+  --user "$(id -u):$(id -g)" --memory 12g --cpuset-cpus 0-4,10-14 --pids-limit 1024 --shm-size 1g \
   --tmpfs /tmp:exec,size=2g,mode=1777 --name "${KERALA_CONTAINER:-kerala-agent}" \
   -v /usr:/usr:ro -v /etc/alternatives:/etc/alternatives:ro -v /etc/fonts:/etc/fonts:ro -v /etc/ld.so.cache:/etc/ld.so.cache:ro \
   -v "$HOME/.npm-global:/opt/npm:ro" -v "$HOME/.cache/ms-playwright:/opt/browsers:ro" \

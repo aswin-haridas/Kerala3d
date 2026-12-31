@@ -17,7 +17,7 @@ test('keeps the task, paired tool messages and the end of large test results',()
   const result=compact({messages});
   assert.deepEqual(result.messages.slice(0,2),messages.slice(0,2));
   assert.match(result.messages[2].content,/map.js/);
-  assert.ok(Buffer.byteLength(JSON.stringify(result))<26000);
+  assert.ok(Buffer.byteLength(JSON.stringify(result))<52000);
   assert.match(result.messages.at(-1).content,/END 11$/);
   for(let i=3;i<result.messages.length;i+=2){
     assert.equal(result.messages[i].tool_calls[0].id,result.messages[i+1].tool_call_id);

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 REPO = 'aswin-haridas/Kerala3d'
-STYLES = {'src/shopfronts.json': 'Detail streetscape in', 'public/kerala/styles.json': 'Detail Kerala area'}
+STYLES = {'src/world/shopfronts.json': 'Detail streetscape in', 'public/kerala/styles.json': 'Detail Kerala area'}
 FIXES = 'public/kerala/fixes.json'
 CREDENTIALS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential']
 AUTHOR = ['-c', 'user.name=Spark', '-c', 'user.email=spark@localhost']
@@ -64,7 +64,7 @@ def copy_fixes():
     finished = finished_file(FIXES)
     if finished is None or not path.exists() or path.read_text() == finished:
         return []
-    source_map = json.loads((clone / 'src/kerala.json').read_text())['sourceSHA256']
+    source_map = json.loads((clone / 'src/world/kerala.json').read_text())['sourceSHA256']
     if json.loads(finished)['source'] != source_map:
         return []
     path.write_text(finished)

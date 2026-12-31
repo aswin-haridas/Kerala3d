@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+
+function source(path, legacyPath) {
+  return import(existsSync(new URL(path, import.meta.url)) ? path : legacyPath);
+}
 
 if (process.argv[2] === 'tiles') {
-  const {tileNeighbours} = await import('./src/tiles.js');
+  const {tileNeighbours} = await source('./src/world/tiles.js', './src/tiles.js');
   for (const [x,z,r] of [[0,0,0],[-3,2,1],[2,-1,2],[0,0,4]]) {
     test('square '+r,()=>{
       const expected=[];
@@ -13,7 +18,7 @@ if (process.argv[2] === 'tiles') {
   }
 }
 if (process.argv[2] === 'light') {
-  const {daylight}=await import('./src/daylight.js');
+  const {daylight}=await source('./src/environment/daylight.js', './src/daylight.js');
   for (const [hour,ref] of [[24,0],[-1,23],[49.25,1.25],[-48.75,23.25],[72,0]]) {
     test('hour '+hour,()=>{
       const weather=Object.freeze({hour,cloud:0.25,rain:0.5,mist:0});

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { geo, heightAt } from '../mapData.js';
-import { localFrame } from '../batch.js';
-import { insidePolygon } from '../polyline.js';
-import { createRandom, drapeArea, flatten, polygonGeometry } from '../shapes.js';
+import { geo, heightAt } from '../world/mapData.js';
+import { localFrame } from '../render/batch.js';
+import { insidePolygon } from '../geometry/polyline.js';
+import { createRandom, drapeArea, flatten, polygonGeometry } from '../geometry/shapes.js';
 import { bladeTuft } from './ground.js';
 import { createTexture } from './materials.js';
 import { roadClearance } from './roads.js';

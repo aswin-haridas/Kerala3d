@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { createColliders } from '../grid.js';
-import { hash } from '../shapes.js';
-import { view } from '../viewDistance.js';
+import { createColliders } from '../geometry/grid.js';
+import { hash } from '../geometry/shapes.js';
+import { view } from '../render/viewDistance.js';
 import { boulderMaterial } from '../zones/wildGround.js';
 import { landHeight, noise, sample } from './mountains.js';
 import { inMountains } from './region.js';

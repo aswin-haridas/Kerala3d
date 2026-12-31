@@ -16,8 +16,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
   await page.goto(`${server.resolvedUrls.local[0]}kerala/styles.json`);
   const info = await page.evaluate(async ({ key, cell }) => {
-    const { buildCell } = await import('/src/kerala.js');
-    const { heightAt } = await import('/src/mapData.js');
+    const { buildCell } = await import('/src/world/kerala.js');
+    const { heightAt } = await import('/src/world/mapData.js');
     const T = await import('/node_modules/three/build/three.module.js');
     const read = async (name) => (await fetch(`/kerala/${name}.json`)).json();
     const [styles, fixes, pack] = await Promise.all([read('styles'), read('fixes'), fetch(`/kerala/${key}.bin`)]);

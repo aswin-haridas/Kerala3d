@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { collide } from '../car.js';
+import { collide } from '../drive/car.js';
 import { surfaceName } from './mountains.js';
 import { createVehicle, MASS_CENTRE, STATIC_LENGTH, STEP } from './vehicle.js';
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { selectBuildings, isShop } from './map/src/zones/buildings.js';
-import { tileKey } from './map/src/tiles.js';
+import { tileKey } from './map/src/world/tiles.js';
 const queue=[];
 for(const file of fs.readdirSync('public/tiles').filter(x=>x.endsWith('.json'))) {
   const key=file.slice(0,-5);

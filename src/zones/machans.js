@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSignTexture } from '../textures.js';
+import { createSignTexture } from '../render/textures.js';
 import { box, paint } from './junction.js';
 import { createTexture } from './materials.js';
 

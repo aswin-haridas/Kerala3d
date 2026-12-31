@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { createSatelliteMap } from '../satellite.js';
-import { view } from '../viewDistance.js';
+import { createSatelliteMap } from '../world/satellite.js';
+import { view } from '../render/viewDistance.js';
 import { wildSurface } from '../zones/wildGround.js';
 import { heightsReady, landHeight, roadPieces, roadsChanged, sample } from './mountains.js';
 import { createMountainPlants } from './plants.js';

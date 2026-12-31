@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createRandom } from '../shapes.js';
+import { createRandom } from '../geometry/shapes.js';
 import { box, paint } from './junction.js';
 import { createTexture } from './materials.js';
 

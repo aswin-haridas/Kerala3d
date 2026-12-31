@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { personTexture } from '../people.js';
+import { personTexture } from '../world/people.js';
 
 // Lamps sit on the model's own lenses: [size, places], in metres.
 const MODELS = {

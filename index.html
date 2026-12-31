@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kerala 3D — Drive Through Kochi &amp; Aluva</title>
-    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
     <script>
       if (performance.getEntriesByType('navigation')[0]?.type === 'reload') document.documentElement.classList.add('reloaded');
     </script>
-    <link rel="stylesheet" href="/src/driving-hud.css" />
-    <link rel="stylesheet" href="/src/garage-ui.css" />
+    <link rel="stylesheet" href="/src/ui/driving-hud.css" />
+    <link rel="stylesheet" href="/src/ui/garage-ui.css" />
     <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.obj.gzip" crossorigin />
   </head>
   <body>
@@ -26,18 +26,24 @@
     <canvas id="scene" aria-label="Interactive 3D recreation of Aluva and Ambattukavu, Kochi"></canvas>
 
     <canvas id="full-map" hidden></canvas>
+    <div id="map-status" role="status" hidden></div>
+    <div id="mapbox-credit" class="map-credit" hidden>
+      <img src="/mapbox-logo.svg" alt="Mapbox" width="88" height="23">
+      <a href="https://www.mapbox.com/about/maps/">© Mapbox</a> ·
+      <a href="https://www.maxar.com/">© Maxar</a> ·
+      <a href="https://www.mapbox.com/map-feedback/">Improve this map</a>
+    </div>
     <canvas id="route-map" hidden></canvas>
     <canvas id="route-gpu" hidden></canvas>
-    <div id="waypoint-pin" hidden></div>
+    <div id="waypoint-pin" role="img" aria-label="Waypoint" hidden></div>
     <div id="navigation" hidden>
       <select aria-label="Choose a destination"><option value="">Choose destination</option></select>
       <output></output>
       <button id="fast-travel" class="pill" type="button">Fast travel</button>
       <button id="clear-waypoint" class="pill" type="button" aria-label="Clear waypoint">Clear</button>
     </div>
-    <svg class="map-marker" id="map-marker" viewBox="-20 -20 40 40" role="img" aria-label="Your location" hidden>
-      <circle r="18" />
-      <path d="M0 -12 L9 10 L0 5 L-9 10 Z" />
+    <svg class="map-marker" id="map-marker" viewBox="-12 -12 24 24" role="img" aria-label="Your location" hidden>
+      <path d="M0 -9 7.5 7.5 0 4.5 -7.5 7.5Z" />
     </svg>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -200,10 +206,11 @@
                 <button type="button" class="nfs-opt" data-camera="chase" aria-pressed="true">Chase</button>
                 <button type="button" class="nfs-opt" data-camera="driver" aria-pressed="false">Driver</button>
               </div>
-              <p class="nfs-sublabel">View distance</p>
+              <p class="nfs-sublabel">View distance · <span id="view-distance-level">medium</span></p>
               <div class="nfs-list nfs-list-row" role="group" aria-label="View distance">
+                <button type="button" class="nfs-opt" data-view-distance="auto" aria-pressed="true">Auto</button>
                 <button type="button" class="nfs-opt" data-view-distance="low" aria-pressed="false">Low</button>
-                <button type="button" class="nfs-opt" data-view-distance="medium" aria-pressed="true">Medium</button>
+                <button type="button" class="nfs-opt" data-view-distance="medium" aria-pressed="false">Medium</button>
                 <button type="button" class="nfs-opt" data-view-distance="high" aria-pressed="false">High</button>
               </div>
             </section>

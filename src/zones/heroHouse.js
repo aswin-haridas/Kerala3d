@@ -1,5 +1,5 @@
 import { weatheredPaint } from './materials.js';
-import { flatten } from '../shapes.js';
+import { flatten } from '../geometry/shapes.js';
 import * as THREE from 'three';
 
 let teeKayTex = null;

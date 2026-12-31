@@ -112,13 +112,17 @@ def fresh_copy(name, revision='origin/main'):
     return work
 
 
-def play(work, places, audio=False):
-    phase('play')
-    shutil.rmtree(work / '.play', ignore_errors=True)
+def add_kit(work):
     shutil.copytree(code_dir / 'kit', work / '.kit', dirs_exist_ok=True)
     modules = work / '.kit' / 'node_modules'
     if not modules.is_symlink():
         modules.symlink_to('/opt/tools/node_modules')
+
+
+def play(work, places, audio=False):
+    phase('play')
+    shutil.rmtree(work / '.play', ignore_errors=True)
+    add_kit(work)
     flags = ['--audio'] if audio else []
     code, output = sandbox(work, 'node', '.kit/play.mjs', '/work/.play', *flags, *places, timeout=90 + 35 * len(places))
     report = work / '.play' / 'report.json'
@@ -180,7 +184,7 @@ def chat(model, prompt, images=(), limit=1200):
     message = {'role': 'user', 'content': prompt}
     if images:
         message['images'] = [base64.b64encode(Path(image).read_bytes()).decode() for image in images]
-    body = {'model': model, 'messages': [message], 'stream': False, 'think': 'low', 'options': {'num_ctx': 16384, 'num_predict': limit}}
+    body = {'model': model, 'messages': [message], 'stream': False, 'think': 'low', 'options': {'num_ctx': 32768, 'num_predict': limit}}
     request = urllib.request.Request(f'{OLLAMA}/api/chat', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     return json.load(urllib.request.urlopen(request, timeout=600))['message']['content'].strip()
 
@@ -279,10 +283,13 @@ def sound_problems(report):
 
 def verify(role, changes, before):
     sound = role == 'sound-engineer'
-    if sound and 'src/engine.js' in changes:
+    if sound and 'src/drive/engine.js' in changes:
         marker = b'const RECORDED_RPM'
-        original = subprocess.check_output(['git', 'show', 'origin/main:src/engine.js'], cwd=repo)
-        if marker not in original or original.partition(marker)[:2] != changes['src/engine.js'].partition(marker)[:2]:
+        engine_path = 'src/drive/engine.js'
+        baseline = subprocess.run(['git', 'show', f'origin/main:{engine_path}'], cwd=repo, capture_output=True)
+        original = baseline.stdout if baseline.returncode == 0 else subprocess.check_output(
+            ['git', 'show', 'origin/main:src/engine.js'], cwd=repo)
+        if marker not in original or original.partition(marker)[:2] != changes['src/drive/engine.js'].partition(marker)[:2]:
             return ['Keep the engine simulation unchanged'], None
     work = fresh_copy('verify')
     for name, content in changes.items():
@@ -570,7 +577,7 @@ def demo():
     for stage, field, value in [('muted', 'rms', 0.02), ('driving', 'peak', 1.1), ('resumed', 'rms', 0), ('driving', 'invalid', 1)]:
         assert sound_problems({'audio': {**levels, stage: {**levels[stage], field: value}}})
     assert sound_problems({})
-    assert is_allowed('src/car.test.js', ['src/car*.js']) and not is_allowed('src/zones/car.js', ['src/car*.js'])
+    assert is_allowed('src/drive/car.test.js', ['src/drive/car*.js']) and not is_allowed('src/zones/car.js', ['src/drive/car*.js'])
     assert not is_allowed('package.json', roles['fixer']['paths']) and not is_allowed('.github/workflows/site.yml', roles['fixer']['paths'])
     place = {'place': 'Home', 'moved': 50, 'fps': 60, 'draws': 1000, 'triangles': 1000, 'scriptMs': 5}
     before = {'places': [place], 'errors': []}
