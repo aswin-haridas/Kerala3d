@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './wheels.js';
 import { assembleBmw } from '../models/bmwE30.js';
 import { groupHunterWheels } from '../models/hunter350.js';
-import { wheelCorner } from '../offroad/drive.js';
+import { createMountainDrive } from '../offroad/drive.js';
 import { createVehicle, MASS_CENTRE } from '../offroad/vehicle.js';
 
 const centre = (object) => new THREE.Box3().setFromObject(object, true).getCenter(new THREE.Vector3());
@@ -80,6 +80,54 @@ for (const [id, radius] of [['mercedes-560sel', 0.326], ['mclaren-p1', 0.321], [
   });
 }
 
+const lowestCorner = (wheel) => {
+  wheel.updateWorldMatrix(true, true);
+  const heights = [];
+  wheel.traverse(({ isMesh, geometry, matrixWorld }) => {
+    if (!isMesh) return;
+    const { position } = geometry.toNonIndexed().attributes;
+    for (let i = 0; i < position.count; i++) heights.push(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(matrixWorld).y);
+  });
+  return heights.reduce((a, b) => Math.min(a, b));
+};
+
+for (const id of ['thar', 'evo3', 'zen', 'eeco', 'mercedes-560sel', 'mclaren-p1', 'volkswagen-kombi', 'hunter-350']) {
+  test(`${id} rolls each wheel at the radius of its own tyre`, async () => {
+    const car = new THREE.Group().add(await loadShape(id));
+    if (id === 'zen' || id === 'eeco') separateCarWheels(car);
+    if (id === 'hunter-350') groupHunterWheels(car);
+    for (const wheel of pivotWheels(car)) {
+      const { radius } = wheel.userData;
+      for (let turn = 0; turn < 4; turn++) {
+        assert.ok(Math.abs(wheel.position.y - lowestCorner(wheel) - radius) < radius * 0.005);
+        poseRoadWheel(wheel, radius * 0.4, 0.4, radius);
+      }
+      assert.ok(Math.abs(wheel.rotation.x - 1.6) < 1e-6);
+    }
+  });
+}
+
+test('a brake beside the wheel steers with it but does not roll', () => {
+  const corner = new THREE.Group();
+  const [wheel, brake] = [new THREE.Object3D(), new THREE.Object3D()];
+  corner.add(wheel, brake);
+  corner.position.z = 1;
+  corner.userData.spinning = wheel;
+  poseRoadWheel(corner, 0.6, 0.4, 0.3);
+  assert.deepEqual([wheel.rotation.x, corner.rotation.x, corner.rotation.y, brake.rotation.x], [2, 0, 0.4, 0]);
+});
+
+test('in the mountains a small wheel turns faster than the big one it stands in for', () => {
+  const drive = createMountainDrive({ height: () => 0 });
+  const [small, big] = [0.2, 0.393].map((radius) => Object.assign(new THREE.Group(), { userData: { radius } }));
+  small.position.set(0.7, 0.2, 1.1);
+  big.position.set(-0.7, 0.393, 1.1);
+  drive.vehicle.wheels.forEach((wheel) => { wheel.angle = 10; });
+  drive.pose(new THREE.Group(), [small, big]);
+  assert.ok(Math.abs(small.rotation.x * 0.2 - big.rotation.x * 0.393) < 1e-9);
+  assert.ok(small.rotation.x > 19);
+});
+
 for (const [id, at, tilt] of [['mercedes-560sel', [0.364, 0.87, 0.476], 0.243], ['mclaren-p1', [0.34, 0.655, 0.44], 0.384], ['volkswagen-kombi', [0.36, 1.13, 1.48], 0.951]]) {
   test(`${id} steering wheel turns around its column`, async () => {
     const car = new THREE.Group().add(await loadShape(id));
@@ -119,10 +167,10 @@ test('the mountain physics has the size of the Thar it drives', async () => {
   car.children[0].position.sub(middle);
   const { wheels, wheelRadius } = createVehicle({});
   for (const pivot of pivotWheels(car)) {
-    const wheel = wheels.find(({ id }) => id === wheelCorner(pivot.children[0].name));
+    const wheel = wheels.find(({ id }) => pivot.children[0].name.startsWith(`wheel_${id}`));
     assert.ok(Math.abs(wheel.at.x + MASS_CENTRE.x - pivot.position.x) < 0.02);
     assert.ok(Math.abs(wheel.at.z + MASS_CENTRE.z - pivot.position.z) < 0.02);
-    assert.ok(Math.abs(wheelRadius - pivot.position.y) < 0.02);
+    assert.ok(Math.abs(wheelRadius - pivot.userData.radius) < 0.005);
   }
 });
 

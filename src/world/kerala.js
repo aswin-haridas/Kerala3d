@@ -57,6 +57,7 @@ const material = townMaterial();
 const shadowLook = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 });
 const [TARMAC, TRACK, ROAD_LINE] = [0x434649, 0x64625b, 0xf1dfac].map((hex) => new THREE.Color(hex));
 
+export const ROAD_SURFACE = 0.045;
 const SHARPEST_MITRE = 1.6;
 /** How far the road turns from one piece to the next, or null when they are not the same road. */
 function joined(a, b) {
@@ -136,7 +137,7 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
     const length = Math.hypot(u - x, v - z);
     const [dx, dz] = [(u - x) / length, (v - z) / length];
     const isTrack = width < 3.5;
-    const [level, color] = isTrack ? [0.035, TRACK] : [0.045, TARMAC];
+    const [level, color] = isTrack ? [0.035, TRACK] : [ROAD_SURFACE, TARMAC];
     strip(x, z, u, v, width, level, color);
     const before = joined(roads[n - 1], roads[n]);
     const after = joined(roads[n], roads[n + 1]);

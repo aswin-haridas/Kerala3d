@@ -126,7 +126,7 @@ function drawTyre(ctx, w, h, { base, groove, ring, letter }) {
 
 export function createTyrePBR() {
   const map = makeCanvas(512, 256, (ctx, w, h) => {
-    drawTyre(ctx, w, h, { base: '#232427', groove: '#08090a', ring: '#303236', letter: '#a9abad' });
+    drawTyre(ctx, w, h, { base: '#3c3d40', groove: '#111213', ring: '#4b4d51', letter: '#b4b6b8' });
   }, true, 2);
   const bumpMap = makeCanvas(512, 256, (ctx, w, h) => {
     drawTyre(ctx, w, h, { base: '#999999', groove: '#000000', ring: '#c4c4c4', letter: '#ffffff' });

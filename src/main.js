@@ -4,7 +4,7 @@ import { createDrivingHud } from './ui/drivingHud.js';
 import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
 import { createWeatherEffects } from './zones/weatherEffects.js';
-import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
+import { starts, findRoad, inOriginal, locationLabel, ROAD_SURFACE } from './world/kerala.js';
 import { AIRPORT_HEIGHT, onAirportClearance, onAirportPavement } from './airport/layout.js';
 import { STADIUM_HEIGHT, onStadiumClearance, onStadiumPavement } from './stadium/layout.js';
 import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, onFortKochiPavement } from './fortkochi/layout.js';
@@ -42,11 +42,12 @@ import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
 import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
-import { createStreetTraffic } from './drive/streetTraffic.js';
+import { createStreetTraffic, rollWheels } from './drive/streetTraffic.js';
 import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
-import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './drive/wheels.js';
+import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels, tyreRadius } from './drive/wheels.js';
+import { dressTyres, letteredTyreMaterial } from './drive/tyres.js';
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
@@ -56,7 +57,7 @@ import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { createSharpness } from './render/sharpness.js';
 import { createSurroundings } from './render/surroundings.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
-import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
+import { createCarShadowTexture } from './render/textures.js';
 
 const canvas = document.getElementById('scene');
 const minimapBtn = document.getElementById('btn-minimap');
@@ -481,7 +482,8 @@ const beacons = [];
 
 const playerAuto = new THREE.Group();
 const chassis = new THREE.Group();
-playerAuto.add(chassis);
+const wheelRig = new THREE.Group(); // stays on the road while the body leans and dips
+playerAuto.add(chassis, wheelRig);
 scene.add(playerAuto);
 
 function createBmwMaterials() {
@@ -506,7 +508,7 @@ function createBmwMaterials() {
     blackTrim: new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.55, metalness: 0.25 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xe6ecf0, roughness: 0.12, metalness: 0.94 }),
     alloy: new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.22, metalness: 0.88 }),
-    tire: new THREE.MeshStandardMaterial({ ...createTyrePBR(), bumpScale: 1.5, roughness: 0.9, envMapIntensity: 0.5 }),
+    tire: letteredTyreMaterial(),
     brake: new THREE.MeshStandardMaterial({ color: 0x7c8288, roughness: 0.38, metalness: 0.82 }),
     glass: new THREE.MeshPhysicalMaterial({
       color: 0x1c3140,
@@ -625,12 +627,9 @@ const loading = createLoadingScreen(() => {
 });
 const loadedShares = { car: 0, pictures: 0, surroundings: 0 };
 let bmwTailMat = null;
-let bmwWheelRadius = 0.32;
-const bmwSteerPivots = [];
+const bmwWheels = [];
 const bmwWindows = [];
 let bmwSteeringWheel = null;
-const bmwFrontWheels = [];
-const bmwRearWheels = [];
 
 [-0.62, 0.62].forEach((hx) => {
   const hl = new THREE.SpotLight(0xfff1c4, curTime.headlightIntensity, 46, Math.PI / 5.5, 0.55, 1.5);
@@ -660,25 +659,23 @@ function showCarProgress({ lengthComputable, loaded, total }) {
 }
 
 let bmwModel = null;
-let bmwWheelRig = null;
 let activeVehicleIdx = 0;
 let ridingBike = false;
 const loadingVehicles = new Set();
 const altVehicleCache = new Map();
 const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const VEHICLE_SPECS = [
-  { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
-  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [-0.3, 1.12, -0.2], wheelRadius: 0.28 },
-  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [-0.32, 1.42, 0.28], wheelRadius: 0.29 },
-  { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], wheelRadius: 0.39 },
+  { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22] },
+  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [-0.3, 1.12, -0.2] },
+  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [-0.32, 1.42, 0.28] },
+  { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12] },
   { id: 'hunter350', label: 'Hunter 350', load: loadHunter350, targetLen: 2.06, eye: [0, 1.48, -0.26], bike: true },
-  { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], wheelRadius: 0.3 },
-  { id: 'mercedes-560sel', label: 'Mercedes 560 SEL', url: 'models/mercedes-560sel/mercedes-560sel.glb', targetLen: 5.16, eye: [0.36, 1.12, -0.12], wheelRadius: 0.326, steering: { at: [0.364, 0.87, 0.476], tilt: 0.243 } },
-  { id: 'mclaren-p1', label: 'McLaren P1 GTR', url: 'models/mclaren-p1/mclaren-p1.glb', targetLen: 4.59, eye: [0.34, 0.92, -0.02], wheelRadius: 0.321, steering: { at: [0.34, 0.655, 0.44], tilt: 0.384 }, exhaust: [0, 0.5, -2.22] },
-  { id: 'volkswagen-kombi', label: 'VW Kombi', url: 'models/volkswagen-kombi/volkswagen-kombi.glb', targetLen: 4.41, eye: [0.36, 1.5, 1.08], wheelRadius: 0.337, steering: { at: [0.36, 1.13, 1.48], tilt: 0.951 } },
+  { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15] },
+  { id: 'mercedes-560sel', label: 'Mercedes 560 SEL', url: 'models/mercedes-560sel/mercedes-560sel.glb', targetLen: 5.16, eye: [0.36, 1.12, -0.12], steering: { at: [0.364, 0.87, 0.476], tilt: 0.243 } },
+  { id: 'mclaren-p1', label: 'McLaren P1 GTR', url: 'models/mclaren-p1/mclaren-p1.glb', targetLen: 4.59, eye: [0.34, 0.92, -0.02], steering: { at: [0.34, 0.655, 0.44], tilt: 0.384 }, exhaust: [0, 0.5, -2.22] },
+  { id: 'volkswagen-kombi', label: 'VW Kombi', url: 'models/volkswagen-kombi/volkswagen-kombi.glb', targetLen: 4.41, eye: [0.36, 1.5, 1.08], steering: { at: [0.36, 1.13, 1.48], tilt: 0.951 } },
 ];
-let activeAltWheels = [];
-let activeAltWheelRadius = 0.3;
+let activeWheels = [];
 let activeAltSteering = null;
 
 gltfLoader.load(
@@ -689,7 +686,6 @@ gltfLoader.load(
     bmwTailMat = mats.taillight;
     bmwHeadMat = mats.headlight;
     bmwHeadMat.emissiveIntensity = glowOf(curTime);
-    const wheelRig = new THREE.Group();
     let interior = null;
     const wheelParts = { FL: {}, FR: {}, RL: {}, RR: {} };
     const bakedFrontYaw = {
@@ -747,14 +743,15 @@ gltfLoader.load(
       const wc = wheel.geometry.boundingBox.getCenter(new THREE.Vector3());
       const pivot = new THREE.Group();
       pivot.position.copy(wc);
-      wheelRig.add(pivot);
+      obj.add(pivot);
 
       wheel.geometry.translate(-wc.x, -wc.y, -wc.z);
       const yawDeg = bakedFrontYaw[`${corner}wheel`];
-      if (yawDeg) wheel.geometry.rotateY(THREE.MathUtils.degToRad(yawDeg));
+      if (yawDeg) wheel.geometry.rotateY(THREE.MathUtils.degToRad(yawDeg)).center();
       wrapTyreUvs(wheel.geometry, wheel.material.indexOf(mats.tire));
       pivot.add(wheel);
-      (corner.startsWith('F') ? bmwFrontWheels : bmwRearWheels).push(wheel);
+      pivot.userData.spinning = wheel;
+      bmwWheels.push(pivot);
 
       if (brake) {
         brake.geometry.computeBoundingBox();
@@ -765,18 +762,14 @@ gltfLoader.load(
         brake.position.copy(bc).sub(wc);
         pivot.add(brake);
       }
-
-      if (corner.startsWith('F')) bmwSteerPivots.push(pivot);
     });
 
     if (interior) mountSteeringWheel(interior);
-    obj.add(wheelRig);
 
     const box = new THREE.Box3().setFromObject(obj);
     const size = box.getSize(new THREE.Vector3());
     const maxHoriz = Math.max(size.x, size.z);
     const scale = 4.35 / (maxHoriz || 1);
-    bmwWheelRadius = 0.4805 * scale;
     obj.scale.setScalar(scale);
 
     if (size.x > size.z) {
@@ -789,14 +782,15 @@ gltfLoader.load(
     obj.position.z -= center.z;
     obj.position.y -= scaledBox.min.y;
 
+    const carSpace = new THREE.Group();
+    bmwWheels.forEach((wheel) => {
+      carSpace.attach(wheel);
+      wheel.userData.radius = tyreRadius(wheel);
+    });
     chassis.add(obj);
     bmwModel = obj;
-    bmwWheelRig = wheelRig;
-    playerAuto.updateWorldMatrix(true, true);
-    playerAuto.attach(wheelRig);
     bmwReady = true;
-    if (activeVehicleIdx === 0) carContactShadow.visible = true;
-    else if (altVehicleCache.has(VEHICLE_SPECS[activeVehicleIdx].id)) showActiveVehicle(VEHICLE_SPECS[activeVehicleIdx]);
+    if (activeVehicleIdx === 0 || altVehicleCache.has(VEHICLE_SPECS[activeVehicleIdx].id)) showActiveVehicle(VEHICLE_SPECS[activeVehicleIdx]);
     loadedShares.car = 1;
     streamSharpImages().catch(console.error).finally(() => { loadedShares.pictures = 1; });
     applyDriverView();
@@ -809,21 +803,15 @@ gltfLoader.load(
     bmwModel = createAutoMesh();
     bmwModel.visible = !VEHICLE_SPECS.some(({ id }) => altVehicleCache.get(id)?.group.visible);
     chassis.add(bmwModel);
-    bmwWheelRadius = 0.26;
-    bmwModel.children.filter((child) => child.name === 'wheel_auto').forEach((wheel) => {
-      if (wheel.position.z > 0) {
-        wheel.rotation.order = 'YXZ';
-        bmwFrontWheels.push(wheel);
-        bmwSteerPivots.push(wheel);
-      } else bmwRearWheels.push(wheel);
-    });
+    bmwWheels.push(...bmwModel.children.filter((child) => child.name === 'wheel_auto'));
+    bmwWheels.forEach((wheel) => { wheel.userData.radius = tyreRadius(wheel); });
+    if (activeVehicleIdx === 0) showActiveVehicle(VEHICLE_SPECS[0]);
   }
 );
 
 function showActiveVehicle(spec) {
   const isBmw = spec.id === 'bmw';
   if (bmwModel) bmwModel.visible = isBmw;
-  if (bmwWheelRig) bmwWheelRig.visible = isBmw;
   carContactShadow.visible = !isBmw || bmwReady;
   ridingBike = Boolean(spec.bike);
   fitEngine(engine, spec.id);
@@ -837,16 +825,11 @@ function showActiveVehicle(spec) {
     group.visible = id === spec.id;
   });
   DRIVER_EYE.set(spec.eye[0], spec.eye[1], spec.eye[2]);
-  if (isBmw) {
-    activeAltWheels = [];
-    activeAltSteering = null;
-    activeAltWheelRadius = bmwWheelRadius;
-  } else {
-    const entry = altVehicleCache.get(spec.id);
-    activeAltWheels = entry ? entry.wheels : [];
-    activeAltSteering = entry?.steering ?? null;
-    activeAltWheelRadius = spec.wheelRadius || 0.3;
-  }
+  const entry = altVehicleCache.get(spec.id);
+  activeWheels = isBmw ? bmwWheels : entry?.wheels ?? [];
+  activeAltSteering = entry?.steering ?? null;
+  wheelRig.clear();
+  activeWheels.forEach((wheel) => wheelRig.add(wheel));
   if (vehicleBtn) vehicleBtn.textContent = spec.label;
 }
 
@@ -873,7 +856,6 @@ function syncVehicleUI() {
 const EECO_MAT_SPECS = {
   body: () => new THREE.MeshPhysicalMaterial({ color: 0xe6ebf0, metalness: 0.25, roughness: 0.2, clearcoat: 1.0, clearcoatRoughness: 0.08 }),
   clearglass: () => new THREE.MeshPhysicalMaterial({ color: 0x182a36, roughness: 0.06, metalness: 0.25, clearcoat: 1.0, transparent: true, opacity: 0.68 }),
-  tyre: () => new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.92 }),
   rim: () => new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 0.85, roughness: 0.25 }),
   chrome: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.95, roughness: 0.12 }),
   mirror: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.95, roughness: 0.08 }),
@@ -983,7 +965,7 @@ function dressNamedMaterials(root, specs) {
       }
       return mat;
     }
-    if (!cache.has(key)) cache.set(key, factory());
+    if (!cache.has(key)) cache.set(key, Object.assign(factory(), { name: mat.name }));
     return cache.get(key);
   };
   root.traverse((child) => {
@@ -1036,6 +1018,7 @@ async function selectVehicle(idx) {
     else if (spec.id === 'zen') dressNamedMaterials(root, ZEN_MAT_SPECS);
     if (spec.bike) groupHunterWheels(root);
     else if (spec.id === 'zen' || spec.id === 'eeco') separateCarWheels(root);
+    dressTyres(root, spec.id);
     const box = new THREE.Box3().setFromObject(root);
     const size = box.getSize(new THREE.Vector3());
     const maxHoriz = Math.max(size.x, size.z) || 1;
@@ -1050,7 +1033,7 @@ async function selectVehicle(idx) {
     wrap.visible = false;
     const wheels = pivotWheels(wrap);
     const steering = spec.steering ? mountSteering(wrap, spec.steering) : null;
-    if (spec.bike) wheels.forEach((wheel) => { wheel.userData.radius = wheel.position.y; });
+    wheels.forEach((wheel) => { wheel.position.y = wheel.userData.radius; });
     chassis.add(wrap);
     await pipeline.prepare(wrap).catch(console.error); // building its shaders while driving would freeze the picture
     altVehicleCache.set(spec.id, { group: wrap, wheels, steering });
@@ -1860,11 +1843,19 @@ function vehicleGround(x, z, from) {
   return ridingBike && inMountains(x, z) ? mountains.height(x, z) : groundHeight(x, z, from);
 }
 
+const onLandmark = (x, z) => onAirportClearance(x, z) || onStadiumClearance(x, z) || onFortKochiClearance(x, z);
+
+/** How far the tarmac under the car is drawn above the ground. */
+function roadSurface(x, z) {
+  if (inOriginal(x, z)) return surfaceHeight(x, z);
+  return !inMountains(x, z) && !onLandmark(x, z) && paths.clearance(x, z) <= 0 ? ROAD_SURFACE : 0;
+}
+
 function putCar(x, z, heading) {
   placeCar(car, x, z, heading);
   car.ground = vehicleGround(x, z, Infinity);
   Object.assign(car, { y: car.ground, stepLeft: 0, bank: 0 });
-  car.surface = surfaceHeight(x, z);
+  car.surface = roadSurface(x, z);
 }
 const mountainDrive = createMountainDrive(mountains);
 const movingObstacles = [...animatables.traffic.map((v) => v.box), ...life.boxes];
@@ -1886,14 +1877,14 @@ function poseCar(handbrake, dt) {
   rideOver(car, vehicleGround(car.x, car.z, car.ground), dt);
   car.slope = damp(car.slope, tiltAlong(car.heading, ridingBike ? BIKE_HANDLING.wheelbase / 2 : AXLE_REACH), 12, dt);
   car.bank = damp(car.bank, tiltAlong(car.heading + Math.PI / 2, ridingBike ? BIKE_HANDLING.halfWidth : TRACK_REACH), 12, dt);
-  car.surface = damp(car.surface, surfaceHeight(car.x, car.z), 14, dt);
+  car.surface = damp(car.surface, roadSurface(car.x, car.z), 14, dt);
   playerAuto.position.set(car.x, car.y + car.surface - SINK_DEPTH * Math.min(1, sinking / (SINK_SECONDS * 0.7)), car.z);
   playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
-  poseBmwWheels(handbrake, dt);
-  activeAltWheels.forEach((wheel) => {
+  turnSteeringWheels();
+  activeWheels.forEach((wheel) => {
     const locked = handbrake && wheel.position.z < 0;
-    poseRoadWheel(wheel, locked ? 0 : car.speed * dt, car.steer, wheel.userData.radius ?? activeAltWheelRadius, ridingBike ? 0.45 : 0);
+    poseRoadWheel(wheel, locked ? 0 : car.speed * dt, car.steer, wheel.userData.radius, ridingBike ? 0.45 : 0);
   });
 
   const turnAcceleration = car.speed * car.yawRate;
@@ -1903,23 +1894,21 @@ function poseCar(handbrake, dt) {
   const pitch = THREE.MathUtils.clamp(-car.accel * 0.002, -0.025, 0.03);
   chassis.rotation.z = damp(chassis.rotation.z, roll, 7, dt);
   chassis.rotation.x = damp(chassis.rotation.x, pitch, 7, dt);
+  wheelRig.rotation.z = ridingBike ? chassis.rotation.z : 0;
 
   if (bmwTailMat) bmwTailMat.emissiveIntensity = car.braking ? 2.1 : 0.65;
 }
 
-function poseBmwWheels(handbrake, dt) {
-  const spin = car.speed * dt / bmwWheelRadius;
-  bmwFrontWheels.forEach((wheel) => { wheel.rotation.x += spin; });
-  if (!handbrake) bmwRearWheels.forEach((wheel) => { wheel.rotation.x += spin; });
-  bmwSteerPivots.forEach((pivot) => { pivot.rotation.y = car.steer; });
+function turnSteeringWheels() {
   if (bmwSteeringWheel) bmwSteeringWheel.rotation.z = -car.steer * STEERING_WHEEL.steerRatio;
   if (activeAltSteering) activeAltSteering.rotation.z = -car.steer * STEERING_WHEEL.steerRatio;
 }
 
-function poseInMountains(handbrake, dt) {
-  mountainDrive.pose(playerAuto, activeAltWheels);
-  poseBmwWheels(handbrake, dt);
+function poseInMountains() {
+  mountainDrive.pose(playerAuto, activeWheels);
+  turnSteeringWheels();
   chassis.rotation.set(0, 0, 0);
+  wheelRig.rotation.z = 0;
 }
 
 function sitInCar() {
@@ -2157,7 +2146,7 @@ function keepAround(t, centre, reach) {
   return middle - reach + THREE.MathUtils.euclideanModulo(t - middle + reach, reach * 2);
 }
 
-const streetTraffic = createStreetTraffic(animatables.traffic, paths, heightAt);
+const streetTraffic = createStreetTraffic(animatables.traffic, paths, (x, z) => heightAt(x, z) + (inOriginal(x, z) ? surfaceHeight(x, z) : ROAD_SURFACE));
 const ROAD_SHOULDER = 1.5;
 const onLandmarkPavement = (x, z) => onAirportPavement(x, z) || onStadiumPavement(x, z) || onFortKochiPavement(x, z);
 const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER && !onLandmarkPavement(x, z);
@@ -2327,12 +2316,9 @@ function stepTraffic(dt) {
     const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
     const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
     const yaw = Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir);
+    rollWheels(v, wx, wz);
     v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
     v.mesh.rotation.set(-climb - hill, yaw, 0, 'YXZ');
-    if (v.wheels?.length && curSpeed > 0) {
-      const spin = (curSpeed * dt) / (v.wheelRadius || 0.35);
-      for (let w = 0; w < v.wheels.length; w++) v.wheels[w].rotation.x += spin;
-    }
     v.placed = true;
     if (v.box) {
       v.box.r = yaw;
@@ -2388,7 +2374,7 @@ function stepDrive(dt) {
     state.x = car.x;
     state.z = car.z;
     if (flipBtn.hidden === mountainDrive.tipped()) flipBtn.hidden = !flipBtn.hidden;
-    if (offroad) poseInMountains(carInput.handbrake, dt);
+    if (offroad) poseInMountains();
     else poseCar(carInput.handbrake, dt);
     placeCarCamera(dt);
   }

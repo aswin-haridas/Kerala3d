@@ -16,10 +16,28 @@ export function pivotWheels(car) {
     new THREE.Box3().setFromObject(wheel).getCenter(pivot.position);
     car.add(pivot);
     pivot.attach(wheel);
+    pivot.userData.radius = tyreRadius(pivot);
     return pivot;
   });
 }
 
+// Measures drawn corners only: the left and right wheels of a split pair share one list of vertices.
+export function tyreRadius(wheel) {
+  wheel.updateWorldMatrix(true, true);
+  const centre = wheel.getWorldPosition(new THREE.Vector3());
+  const point = new THREE.Vector3();
+  let radius = 0;
+  wheel.traverse(({ isMesh, geometry, matrixWorld }) => {
+    if (!isMesh) return;
+    const { index, attributes: { position } } = geometry;
+    const count = index?.count ?? position.count;
+    for (let i = 0; i < count; i++) {
+      point.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrixWorld).sub(centre);
+      radius = Math.max(radius, Math.hypot(point.y, point.z));
+    }
+  });
+  return radius;
+}
 
 // The export packs multiple wheels into some meshes. Keep each triangle and its
 // original vertex attributes together while assigning it to its own wheel.
@@ -84,8 +102,12 @@ export function mountSteering(car, { at, tilt }) {
 
 // Apply steering before the wheel's local axle rotation so steering keeps its
 // direction throughout a full revolution. A motorcycle's raked fork also tilts
-// the front wheel sideways as the bars turn.
+// the front wheel sideways as the bars turn. `spinning` is the part that rolls when
+// something beside it, such as a brake caliper, only steers.
 export function poseRoadWheel(wheel, travel, steer, radius, rake = 0) {
   const turn = wheel.position.z > 0 ? steer : 0;
-  wheel.rotation.set(wheel.rotation.x + travel / radius, turn, -turn * rake, 'YZX');
+  const spinning = wheel.userData.spinning ?? wheel;
+  const angle = spinning.rotation.x + travel / radius;
+  wheel.rotation.set(0, turn, -turn * rake, 'YZX');
+  spinning.rotation.x = angle;
 }
