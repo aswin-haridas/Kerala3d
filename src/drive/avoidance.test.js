@@ -227,6 +227,17 @@ test('defensively yields toward road edge and slows for encroaching oncoming veh
   assert.ok(res.maxSpeed < ego.cruise, 'should slow smoothly for oncoming vehicle');
 });
 
+test('oncoming yield does not steer into a blocker ahead', () => {
+  const state = createAvoidance();
+  const ego = baseEgo({ speed: 6, cruise: 10 });
+  const blocker = box(0, 14, { isStatic: true });
+  const encroaching = box(0.2, 30, { vz: -8 });
+
+  const res = stepAvoidance(state, ego, [blocker, encroaching], ...FWD, wideBounds, 0.1);
+  assert.ok(Math.abs(res.target) < 0.01 || Math.abs(res.target) > 1.7, `target must not steer into blocker: ${res.target}`);
+  assert.ok(res.maxSpeed < ego.cruise, 'should still slow down for oncoming traffic');
+});
+
 test('slows down for tight passing clearance and dense obstacle clusters', () => {
   const ego = baseEgo({ speed: 10, cruise: 12 });
   const sideCar = box(2.1, 1, { isStatic: true }); // lat clearance = 2.1 - 1.7 = 0.4 < 0.7

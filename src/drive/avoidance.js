@@ -157,6 +157,7 @@ function corridorAhead(ego, offset, obstacles, fwdX, fwdZ, sideRoom) {
 
 /**
  * Steps intelligent obstacle avoidance / overtaking / oncoming yield / reverse recovery.
+ * `ego.{x,z}` must be the home-lane centreline position (without `state.offset` applied).
  * Returns { offset, target, bypassing, yielding, gap, leaderSpeed, maxSpeed, phase, signal, honk, reverseSpeed }.
  */
 export function stepAvoidance(state, ego, obstacles, fwdX, fwdZ, bounds, dt, opts = {}) {
@@ -308,16 +309,16 @@ export function stepAvoidance(state, ego, obstacles, fwdX, fwdZ, bounds, dt, opt
 
     const midPass = Boolean(blocker) && blocker.ahead - blocker.along <= ego.hd && blocker.ahead + blocker.along >= -ego.hd;
     const edgeTarget = clamp(Math.max(state.offset, 0.6), bounds.minOffset, bounds.maxOffset);
-    if (!midPass) {
+    const edgeClearsBlocker = !blocker || Math.abs(blocker.aside - edgeTarget) >= ego.hw + blocker.across + 0.2;
+    maxSpeed = Math.min(maxSpeed, Math.max(3, ego.cruise * 0.55));
+    if (!midPass && !blocker) {
       state.target = edgeTarget;
       state.active = Math.abs(edgeTarget) > 0.05;
       phase = 'yield';
-      maxSpeed = Math.min(maxSpeed, Math.max(3, ego.cruise * 0.55));
-    } else {
-      maxSpeed = Math.min(maxSpeed, Math.max(3, ego.cruise * 0.55));
-      if (Math.abs(blocker.aside - edgeTarget) >= ego.hw + blocker.across + 0.2) {
-        state.target = edgeTarget;
-      }
+    } else if (edgeClearsBlocker && Math.abs(state.target) <= 0.25) {
+      state.target = edgeTarget;
+      state.active = Math.abs(edgeTarget) > 0.05;
+      if (!midPass) phase = 'yield';
     }
   }
 
@@ -367,7 +368,7 @@ export function stepAvoidance(state, ego, obstacles, fwdX, fwdZ, bounds, dt, opt
     const otherAhead = corridorAhead(ego, state.offset, others, fwdX, fwdZ, sideRoom);
     gap = otherAhead.gap;
     leaderSpeed = otherAhead.leaderSpeed;
-    const clearFrac = clamp(Math.abs(state.offset) / Math.max(0.25, Math.abs(state.target)), 0, 1);
+    const clearFrac = clamp((state.offset * Math.sign(state.target)) / Math.max(0.25, Math.abs(state.target)), 0, 1);
     maxSpeed = Math.min(maxSpeed, ego.cruise, 3.5 + 3.5 * clearFrac);
   } else if (state.active) {
     maxSpeed = Math.min(maxSpeed, Math.min(ego.cruise, passSpeed));

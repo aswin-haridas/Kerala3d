@@ -50,7 +50,8 @@ export function createTrekkers(scene, paths) {
     const [fwdX, fwdZ] = [Math.sin(jeep.yaw), Math.cos(jeep.yaw)];
     const trackHalf = 2.6;
     const bounds = { minOffset: -trackHalf + jeep.box.hw + 0.1, maxOffset: trackHalf - jeep.box.hw - 0.1 };
-    const ego = { x: jeep.box.x, z: jeep.box.z, hw: jeep.box.hw, hd: jeep.box.hd, speed: jeep.speed, cruise: PACE };
+    const avoidOff = jeep.avoid.offset;
+    const ego = { x: jeep.box.x - fwdZ * avoidOff, z: jeep.box.z + fwdX * avoidOff, hw: jeep.box.hw, hd: jeep.box.hd, speed: jeep.speed, cruise: PACE };
     const avoid = stepAvoidance(jeep.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, { sight: 28, passSpeed: 4, sideRoom: SIDE_ROOM });
     const stepDist = avoid.reverseSpeed < 0
       ? Math.max(-jeep.route.along, avoid.reverseSpeed * dt)

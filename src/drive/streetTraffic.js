@@ -103,7 +103,8 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
         maxOffset: street.path.half - left - v.box.hw - 0.2,
       };
       const cruise = v.hornYield > 0 ? street.cruise * 0.35 : street.cruise;
-      const ego = { x: v.box.x, z: v.box.z, hw: v.box.hw, hd: v.box.hd, speed: street.speed, cruise };
+      const avoidOff = v.avoid.offset;
+      const ego = { x: v.box.x - fwdZ * avoidOff, z: v.box.z + fwdX * avoidOff, hw: v.box.hw, hd: v.box.hd, speed: street.speed, cruise };
       const avoid = stepAvoidance(v.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, { sideRoom: SIDE_ROOM });
       let stepDist;
       if (avoid.reverseSpeed < 0) {

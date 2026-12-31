@@ -2344,7 +2344,8 @@ function stepTraffic(dt) {
               maxOffset: roadCentre + roadHalf - v.box.hw - 0.2,
             };
           })();
-      const ego = { x: vx, z: vz, hw: v.box.hw, hd: v.box.hd, speed: v.rolling, cruise };
+      const avoidOffNow = v.avoid.offset;
+      const ego = { x: vx - fwdZ * avoidOffNow, z: vz + fwdX * avoidOffNow, hw: v.box.hw, hd: v.box.hd, speed: v.rolling, cruise };
       const avoid = stepAvoidance(v.avoid, ego, obstacles, fwdX, fwdZ, bounds, dt, { sight: TRAFFIC_SIGHT, sideRoom: SIDE_ROOM });
       if (avoid.reverseSpeed < 0) {
         reversing = true;
