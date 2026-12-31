@@ -51,12 +51,18 @@ export function createBackfire(car) {
   burst.position.set(middle, PIPE_HEIGHT, PIPE_END - 0.06);
   roadGlow.position.set(middle, 0.03, PIPE_END - 0.5);
   const parts = [flame, burst, roadGlow];
+  const pipes = new THREE.Group();
   parts.forEach((part) => { part.visible = false; });
-  car.add(...parts);
+  pipes.add(...parts);
+  car.add(pipes);
 
   let strength = 0;
   let age = Infinity;
   return {
+    fitTo([x, y, z] = [middle, PIPE_HEIGHT, PIPE_END]) {
+      pipes.position.set(x - middle, y - PIPE_HEIGHT, z - PIPE_END);
+      roadGlow.position.y = 0.03 - pipes.position.y;
+    },
     fire(power) {
       strength = power;
       age = 0;

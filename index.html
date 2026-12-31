@@ -25,14 +25,9 @@
     </div>
     <canvas id="scene" aria-label="Interactive 3D recreation of Aluva and Ambattukavu, Kochi"></canvas>
 
+    <div id="google-map" hidden><div></div></div>
     <canvas id="full-map" hidden></canvas>
     <div id="map-status" role="status" hidden></div>
-    <div id="mapbox-credit" class="map-credit" hidden>
-      <img src="/mapbox-logo.svg" alt="Mapbox" width="88" height="23">
-      <a href="https://www.mapbox.com/about/maps/">© Mapbox</a> ·
-      <a href="https://www.maxar.com/">© Maxar</a> ·
-      <a href="https://www.mapbox.com/map-feedback/">Improve this map</a>
-    </div>
     <canvas id="route-map" hidden></canvas>
     <canvas id="route-gpu" hidden></canvas>
     <div id="waypoint-pin" role="img" aria-label="Waypoint" hidden></div>
@@ -126,7 +121,7 @@
             <h1 id="pause-title">GARAGE</h1>
             <div class="nfs-pips" role="tablist" aria-label="Menu sections">
               <button type="button" class="nfs-pip" data-tab="overview" role="tab" aria-selected="true" aria-label="Overview"></button>
-              <button type="button" class="nfs-pip" data-tab="cars" role="tab" aria-selected="false" aria-label="Car Select"></button>
+              <button type="button" class="nfs-pip" data-tab="cars" role="tab" aria-selected="false" aria-label="Vehicle Select"></button>
               <button type="button" class="nfs-pip" data-tab="lighting" role="tab" aria-selected="false" aria-label="Lighting"></button>
               <button type="button" class="nfs-pip" data-tab="controls" role="tab" aria-selected="false" aria-label="Controls"></button>
               <button type="button" class="nfs-pip" data-tab="credits" role="tab" aria-selected="false" aria-label="Credits"></button>
@@ -149,7 +144,7 @@
             </button>
             <button type="button" class="nfs-item" data-tab="cars" aria-pressed="false">
               <img class="garage-icon" src="/ui/car.svg" alt="" width="18" height="18" />
-              <span>Car Select</span>
+              <span>Vehicle Select</span>
             </button>
             <button type="button" class="nfs-item" data-tab="lighting" aria-pressed="false">
               <img class="garage-icon" src="/ui/sun.svg" alt="" width="18" height="18" />
@@ -186,7 +181,7 @@
             </section>
 
             <section class="nfs-card" data-panel="cars" hidden>
-              <h2 class="nfs-card-title">Car Select</h2>
+              <h2 class="nfs-card-title">Vehicle Select</h2>
               <div id="pause-vehicles" class="nfs-list" role="group" aria-label="Choose vehicle"></div>
             </section>
 

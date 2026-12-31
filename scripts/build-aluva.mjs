@@ -939,13 +939,12 @@ for (const [key, content] of tileContents) {
   fs.writeFileSync(at(`public/tiles/${key}.json`), data);
 }
 
-// ---------- 11. GENERATE WEBP TEXTURES VIA PYTHON PILLOW ----------
-console.log('Generating landcover.webp, minimap.webp, and minimap-small.webp via Python Pillow...');
+// ---------- 11. GENERATE LANDCOVER TEXTURE VIA PYTHON PILLOW ----------
+console.log('Generating landcover.webp via Python Pillow...');
 const TW = 2120;
 const TH = 2872;
 const LAND = {
   water: [52, 74, 66],
-  mapWater: [58, 112, 134],
   sand: [204, 178, 124],
   paddy: [104, 142, 56],
   meadow: [92, 116, 52],
@@ -963,25 +962,7 @@ const COVER_RGB = {
   scrub: LAND.scrub, works: LAND.works, pitch: LAND.pitch, garden: LAND.garden,
 };
 
-// Extra minimap masks (rendered at full raster res, downsampled cleanly in Pillow)
-const roofs = layer();
-for (const b of [...preservedBuildings, ...newBuildings]) {
-  for (const p of boxSamples(b, 0, CELL * 0.8)) {
-    const i = cellIdx(p);
-    if (i >= 0) roofs[i] = 1;
-  }
-}
-const tarmac = layer();
-for (const r of roads) brushLine(tarmac, r.points, r.width / 2 + 0.6, 1);
-const trunk = layer();
-for (const line of [highwayEast, highwayWest]) brushLine(trunk, line, 6, 1);
-const rails = layer();
-for (const line of railTracks) brushLine(rails, line, 2.5, 1);
-const metroLineMask = layer();
-brushLine(metroLineMask, metroMain, 3.2, 1);
-
 const lcBuf = Buffer.allocUnsafe(TW * TH * 3);
-const mmBuf = Buffer.allocUnsafe(TW * TH * 3);
 
 for (let py = 0; py < TH; py++) {
   const z = bounds.z0 + ((py + 0.5) / TH) * (bounds.z1 - bounds.z0);
@@ -1016,24 +997,12 @@ for (let py = 0; py < TH; py++) {
     lcBuf[o + 1] = lc[1];
     lcBuf[o + 2] = lc[2];
 
-    let mm = lc;
-    if (wet[i]) mm = LAND.mapWater;
-    else if (sandMask[i]) mm = LAND.sand;
-    if (roofs[i]) mm = [196, 178, 158];
-    if (tarmac[i]) mm = [176, 178, 180];
-    if (trunk[i]) mm = [226, 196, 120];
-    if (rails[i]) mm = [52, 52, 56];
-    if (metroLineMask[i]) mm = [36, 158, 152];
-    mmBuf[o] = mm[0];
-    mmBuf[o + 1] = mm[1];
-    mmBuf[o + 2] = mm[2];
   }
 }
 
 const tmpDir = '/tmp/kerala3d-tex';
 fs.mkdirSync(tmpDir, { recursive: true });
 fs.writeFileSync(`${tmpDir}/lc.rgb`, lcBuf);
-fs.writeFileSync(`${tmpDir}/mm.rgb`, mmBuf);
 fs.writeFileSync(`${tmpDir}/old-lc.webp`, gitBytes('public/textures/landcover.webp'));
 
 const pyScript = `
@@ -1055,11 +1024,6 @@ old_resized = old_lc.resize((px1 - px0, pz1 - pz0), Image.Resampling.LANCZOS)
 # Soft feathered paste at north/east edges only where new map joins
 lc.paste(old_resized, (px0, pz0))
 lc.save('${at('public/textures/landcover.webp')}', 'WEBP', quality=84, method=4)
-
-mm = Image.frombytes('RGB', (TW, TH), open('${tmpDir}/mm.rgb', 'rb').read())
-mm.save('${at('public/textures/minimap.webp')}', 'WEBP', quality=84, method=4)
-mm_small = mm.resize((TW // 4, TH // 4), Image.Resampling.LANCZOS)
-mm_small.save('${at('public/textures/minimap-small.webp')}', 'WEBP', quality=80, method=4)
 `;
 execFileSync('python3', ['-c', pyScript], { stdio: 'inherit' });
 fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1080,6 +1044,4 @@ console.log({
   geoKb: Math.round(fs.statSync(at(geoPath)).size / 1024),
   maxTileKb: Math.round(maxTileBytes / 1024),
   landcoverKb: Math.round(fs.statSync(at('public/textures/landcover.webp')).size / 1024),
-  minimapKb: Math.round(fs.statSync(at('public/textures/minimap.webp')).size / 1024),
-  minimapSmallKb: Math.round(fs.statSync(at('public/textures/minimap-small.webp')).size / 1024),
 });

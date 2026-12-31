@@ -148,13 +148,15 @@ function unpacked(mesh) {
 }
 
 /** The same vehicle and riders in two draws, for when it is far away. */
-function farCopy(key, near, color) {
+function farCopy(key, near, color, wheels = []) {
   if (!farShapes.has(key)) {
     const parts = { paint: [], rest: [] };
     near.updateMatrixWorld(true);
     const inverse = near.matrixWorld.clone().invert();
+    const omitted = new Set();
+    wheels.forEach((wheel) => wheel.traverse((child) => omitted.add(child)));
     near.traverse((child) => {
-      if (!child.isMesh) return;
+      if (!child.isMesh || omitted.has(child)) return;
       const { material } = child;
       const geometry = unpacked(child).applyMatrix4(inverse.clone().multiply(child.matrixWorld));
       const painted = material.name === 'bodypaint' || material === paints.get(color);
@@ -186,8 +188,17 @@ export function upgradeTraffic(byKind, lamps, fitBody) {
       model.headGeometry ??= lampGeometry(model.head);
       model.tailGeometry ??= lampGeometry(model.tail);
       const lights = new THREE.Group().add(new THREE.Mesh(model.headGeometry, lamps.head), new THREE.Mesh(model.tailGeometry, lamps.tail));
-      fitBody(entry, copy, farCopy(`${name}:${crew}`, copy, paint), lights);
-      entry.wheels = wheels;
+      const far = farCopy(`${name}:${crew}`, copy, paint, wheels);
+      const farWheels = wheels.map((wheel) => {
+        const simplified = farCopy(`${name}:${wheel.name}`, wheel, paint);
+        simplified.position.copy(wheel.position);
+        simplified.quaternion.copy(wheel.quaternion);
+        simplified.scale.copy(wheel.scale);
+        far.add(simplified);
+        return simplified;
+      });
+      fitBody(entry, copy, far, lights);
+      entry.wheels = [...wheels, ...farWheels];
       entry.wheelRadius = wheels[0].position.y;
     } catch (error) {
       console.error(error); // the stand-in stays

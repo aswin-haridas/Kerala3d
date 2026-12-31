@@ -1,7 +1,12 @@
 const WHEELBASE = 2.56;
 const HALF_WIDTH = 0.84;
 const HALF_LENGTH = 2.17;
-const CAR_REACH = Math.hypot(HALF_WIDTH, HALF_LENGTH);
+const CAR_HANDLING = {
+  wheelbase: WHEELBASE, halfWidth: HALF_WIDTH, halfLength: HALF_LENGTH,
+};
+export const BIKE_HANDLING = { wheelbase: 1.37, halfWidth: 0.4, halfLength: 1.03 };
+
+const handlingFor = (car) => car.handling ?? CAR_HANDLING;
 
 const TOP_SPEED = 120 / 3.6;
 const ENGINE_ACCEL = 9;
@@ -27,7 +32,6 @@ const SCRAPE_FRICTION = 0.3;
 const STALL_IMPACT = 30 / 3.6;
 const ENGINE_OFF_DECEL = 3;
 const GRAVITY = 9.8;
-const SPIN_PER_IMPULSE = 12 / ((2 * HALF_WIDTH) ** 2 + (2 * HALF_LENGTH) ** 2);
 const CONTACT_TOLERANCE = 0.05;
 const MAX_STEP = 1 / 120;
 
@@ -68,7 +72,8 @@ export function updateCar(car, input, colliders, dt) {
 }
 
 export function carReachAcross(car) {
-  return Math.abs(Math.cos(car.heading)) * HALF_WIDTH + Math.abs(Math.sin(car.heading)) * HALF_LENGTH;
+  const { halfWidth, halfLength } = handlingFor(car);
+  return Math.abs(Math.cos(car.heading)) * halfWidth + Math.abs(Math.sin(car.heading)) * halfLength;
 }
 
 function stepCar(car, input, colliders, dt) {
@@ -128,12 +133,13 @@ function drive(car, { throttle, handbrake }, dt) {
 
 function turn(car, handbrake, dt) {
   const gripLimit = (TIRE_GRIP * (handbrake ? HANDBRAKE_YAW_BOOST : 1)) / Math.max(Math.abs(car.speed), 1);
-  const wantedYawRate = clamp((car.speed * Math.tan(car.steer)) / WHEELBASE, gripLimit);
+  const wantedYawRate = clamp((car.speed * Math.tan(car.steer)) / handlingFor(car).wheelbase, gripLimit);
   car.yawRate += (wantedYawRate - car.yawRate) * Math.min(1, YAW_RESPONSE * dt);
   car.heading += car.yawRate * dt;
 }
 
 function findContact(car, box) {
+  const { halfWidth, halfLength } = handlingFor(car);
   const sin = Math.sin(car.heading);
   const cos = Math.cos(car.heading);
   const dx = car.x - box.x;
@@ -144,7 +150,7 @@ function findContact(car, box) {
   const boxCos = Math.cos(box.r ?? 0);
 
   for (const [ax, az] of [[boxCos, -boxSin], [boxSin, boxCos], [sin, cos], [cos, -sin]]) {
-    const carReach = HALF_LENGTH * Math.abs(sin * ax + cos * az) + HALF_WIDTH * Math.abs(cos * ax - sin * az);
+    const carReach = halfLength * Math.abs(sin * ax + cos * az) + halfWidth * Math.abs(cos * ax - sin * az);
     const boxReach = box.hw * Math.abs(boxCos * ax - boxSin * az) + box.hd * Math.abs(boxSin * ax + boxCos * az);
     const distance = dx * ax + dz * az;
     const depth = carReach + boxReach - Math.abs(distance);
@@ -158,11 +164,12 @@ function findContact(car, box) {
 }
 
 function contactArm(car, nx, nz) {
+  const { halfWidth, halfLength } = handlingFor(car);
   const sin = Math.sin(car.heading);
   const cos = Math.cos(car.heading);
   const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([front, left]) => {
-    const x = sin * HALF_LENGTH * front + cos * HALF_WIDTH * left;
-    const z = cos * HALF_LENGTH * front - sin * HALF_WIDTH * left;
+    const x = sin * halfLength * front + cos * halfWidth * left;
+    const z = cos * halfLength * front - sin * halfWidth * left;
     return { x, z, along: x * nx + z * nz };
   });
   const deepest = Math.min(...corners.map((corner) => corner.along));
@@ -174,7 +181,8 @@ function contactArm(car, nx, nz) {
 }
 
 export function collide(car, box) {
-  const reach = Math.hypot(box.hw, box.hd) + CAR_REACH;
+  const { halfWidth, halfLength } = handlingFor(car);
+  const reach = Math.hypot(box.hw, box.hd) + Math.hypot(halfWidth, halfLength);
   if (Math.abs(car.x - box.x) > reach || Math.abs(car.z - box.z) > reach) return;
   const contact = findContact(car, box);
   if (!contact) return;
@@ -193,10 +201,11 @@ export function collide(car, box) {
   const isTraffic = box.vx !== undefined;
   if (!isTraffic && -closing > STALL_IMPACT) car.engineOn = false;
 
-  const impulse = -closing / (1 + lever * lever * SPIN_PER_IMPULSE);
+  const spinPerImpulse = 3 / (halfWidth ** 2 + halfLength ** 2);
+  const impulse = -closing / (1 + lever * lever * spinPerImpulse);
   const tangentSpeed = car.vx * -nz + car.vz * nx;
   const scrape = clamp(-tangentSpeed, impulse * SCRAPE_FRICTION);
   car.vx += nx * impulse - nz * scrape;
   car.vz += nz * impulse + nx * scrape;
-  car.yawRate += lever * impulse * SPIN_PER_IMPULSE;
+  car.yawRate += lever * impulse * spinPerImpulse;
 }
