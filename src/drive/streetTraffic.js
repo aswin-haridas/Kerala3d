@@ -12,10 +12,17 @@ const SPACING = 14;
 const SIDE_ROOM = 0.3;
 const PATIENCE = 6; // seconds a driver waits before turning round
 const IN_SIGHT = 120;
+const AXLE_REACH = 1.3;
 const TURNING = 5; // how quickly a vehicle swings onto the next stretch
 
 const isLarge = ({ kind }) => kind === 'bus' || kind === 'truck';
 const suitsOf = (v) => ({ half }) => half >= (isLarge(v) ? WIDE : NARROWEST);
+
+/** Turns a vehicle's wheels by the distance it is about to be moved. */
+export function rollWheels({ mesh, wheels }, x, z) {
+  const metres = Math.hypot(x - mesh.position.x, z - mesh.position.z);
+  for (const wheel of wheels) wheel.rotation.x += metres / (wheel.userData.r ?? wheel.position.y);
+}
 
 /** Lends the town and highway vehicles to whichever streets the player is on, far from their own routes. */
 export function createStreetTraffic(vehicles, paths, groundAt, random = Math.random) {
@@ -29,8 +36,11 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
     const turn = Math.atan2(dx, dz) - street.yaw;
     street.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * share;
     Object.assign(box, { x: street.x, z: street.z, r: street.yaw, vx: Math.sin(street.yaw) * street.speed, vz: Math.cos(street.yaw) * street.speed });
+    rollWheels(v, street.x, street.z);
     v.mesh.position.set(street.x, groundAt(street.x, street.z), street.z);
-    v.mesh.rotation.set(0, street.yaw, 0, 'YXZ');
+    const [reachX, reachZ] = [Math.sin(street.yaw) * AXLE_REACH, Math.cos(street.yaw) * AXLE_REACH];
+    const rise = groundAt(street.x + reachX, street.z + reachZ) - groundAt(street.x - reachX, street.z - reachZ);
+    v.mesh.rotation.set(-Math.atan2(rise, AXLE_REACH * 2), street.yaw, 0, 'YXZ');
     v.mesh.visible = true;
   }
 
@@ -102,8 +112,6 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
       street.waited = v.blocked ? street.waited + dt : 0;
       const at = follow(street, street.speed * dt, paths, suitsOf(v));
       if (at) pose(v, at, Math.min(1, dt * TURNING * Math.min(1, 0.3 + street.speed)));
-      const spin = (street.speed * dt) / (v.wheelRadius || 0.35);
-      v.wheels?.forEach((wheel) => { wheel.rotation.x += spin; });
     }
     if (isOpen && driving.size < MOST) send(player, driving.size < MOST / 3);
   }

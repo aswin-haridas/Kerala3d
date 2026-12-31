@@ -24,6 +24,31 @@ const CREWS = {
   vespa: [['vespa-rider_denim'], ['vespa-rider_purple']],
 };
 
+const WHEEL_PAINT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+const RUBBER = 0.02;
+const DARK = 0.05;
+
+/** Lifts near-black tyres to the grey of worn rubber and leaves the lighter rims alone. */
+export function greyTyres(colors) {
+  for (let i = 0; i < colors.count; i++) {
+    const shade = [colors.getX(i), colors.getY(i), colors.getZ(i)];
+    const lift = RUBBER * Math.max(0, 1 - Math.max(...shade) / DARK);
+    colors.setXYZ(i, ...shade.map((value) => value + lift));
+  }
+}
+
+/** Tips a model whose wheels are not level until every tyre touches the road. */
+export function standOnWheels(parts, wheels) {
+  const [rear, front] = [...wheels].sort((a, b) => a.position.z - b.position.z).filter((_, i, { length }) => i === 0 || i === length - 1);
+  const gap = ({ position, userData }) => position.y - userData.r;
+  const tilt = Math.asin((gap(front) - gap(rear)) / Math.hypot(front.position.z - rear.position.z, front.position.y - rear.position.y));
+  const lift = rear.userData.r - rear.position.y * Math.cos(tilt) + rear.position.z * Math.sin(tilt);
+  parts.forEach((part) => {
+    part.rotation.x = tilt;
+    part.position.y = lift;
+  });
+}
+
 const loader = new GLTFLoader();
 const models = new Map();
 const paints = new Map();
@@ -55,6 +80,9 @@ function loadModel(name) {
         if (!child.isMesh) return;
         child.castShadow = !child.material.transparent;
         child.receiveShadow = true;
+        if (!child.parent.name.startsWith('wheel_')) return;
+        greyTyres(child.geometry.attributes.color);
+        child.material = WHEEL_PAINT;
       });
       return model;
     }));
@@ -133,7 +161,7 @@ function paintFromMaterial(geometry, { color, map }) {
   return geometry;
 }
 
-const farPaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 });
+const FAR_PAINT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 });
 const farShapes = new Map();
 
 /** The packed models store whole numbers, which cannot be moved into place without rounding. */
@@ -148,7 +176,7 @@ function unpacked(mesh) {
 }
 
 /** The same vehicle and riders in two draws, for when it is far away. */
-function farCopy(key, near, color, wheels = []) {
+function farCopy(key, near, color, { wheels = [], look = FAR_PAINT } = {}) {
   if (!farShapes.has(key)) {
     const parts = { paint: [], rest: [] };
     near.updateMatrixWorld(true);
@@ -167,7 +195,7 @@ function farCopy(key, near, color, wheels = []) {
     farShapes.set(key, { paint: parts.paint.length && mergeGeometries(parts.paint), rest: mergeGeometries(parts.rest) });
   }
   const { paint, rest } = farShapes.get(key);
-  const far = new THREE.Group().add(new THREE.Mesh(rest, farPaint));
+  const far = new THREE.Group().add(new THREE.Mesh(rest, look));
   if (paint) far.add(new THREE.Mesh(paint, paintOf(color)));
   far.children.forEach((mesh) => { mesh.castShadow = mesh.receiveShadow = true; });
   return far;
@@ -188,18 +216,19 @@ export function upgradeTraffic(byKind, lamps, fitBody) {
       model.headGeometry ??= lampGeometry(model.head);
       model.tailGeometry ??= lampGeometry(model.tail);
       const lights = new THREE.Group().add(new THREE.Mesh(model.headGeometry, lamps.head), new THREE.Mesh(model.tailGeometry, lamps.tail));
-      const far = farCopy(`${name}:${crew}`, copy, paint, wheels);
+      const far = farCopy(`${name}:${crew}`, copy, paint, { wheels });
       const farWheels = wheels.map((wheel) => {
-        const simplified = farCopy(`${name}:${wheel.name}`, wheel, paint);
+        const simplified = farCopy(`${name}:${wheel.name}`, wheel, paint, { look: WHEEL_PAINT });
         simplified.position.copy(wheel.position);
         simplified.quaternion.copy(wheel.quaternion);
         simplified.scale.copy(wheel.scale);
+        simplified.userData.r = wheel.userData.r;
         far.add(simplified);
         return simplified;
       });
+      standOnWheels([copy, far, lights], wheels);
       fitBody(entry, copy, far, lights);
       entry.wheels = [...wheels, ...farWheels];
-      entry.wheelRadius = wheels[0].position.y;
     } catch (error) {
       console.error(error); // the stand-in stays
     }
