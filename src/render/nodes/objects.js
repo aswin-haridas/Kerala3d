@@ -91,6 +91,13 @@ export const barkMaterial = (material) => dress(material, {
 
 export const upNormalMaterial = (material) => dress(material, { key: 'up-normal', slots: { normalNode: normalViewGeometry } });
 
+export const rubberMaterial = (material, grey) => dress(material, {
+  key: 'rubber',
+  paint() {
+    rgb.assign(mix(vec3(grey), vec3(1), rgb));
+  },
+});
+
 const GLASS_TAG = 2;
 export const glassMaterial = (material) => dress(material, { key: 'glass', slots: { outputNode: vec4(output.rgb, GLASS_TAG) } });
 

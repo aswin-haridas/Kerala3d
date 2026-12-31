@@ -47,6 +47,7 @@ import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficF
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './drive/wheels.js';
+import { dressTyres, letteredTyreMaterial } from './drive/tyres.js';
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
@@ -55,7 +56,7 @@ import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { createSharpness } from './render/sharpness.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
-import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
+import { createCarShadowTexture } from './render/textures.js';
 
 const canvas = document.getElementById('scene');
 const minimapBtn = document.getElementById('btn-minimap');
@@ -502,7 +503,7 @@ function createBmwMaterials() {
     blackTrim: new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.55, metalness: 0.25 }),
     chrome: new THREE.MeshStandardMaterial({ color: 0xe6ecf0, roughness: 0.12, metalness: 0.94 }),
     alloy: new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.22, metalness: 0.88 }),
-    tire: new THREE.MeshStandardMaterial({ ...createTyrePBR(), bumpScale: 1.5, roughness: 0.9, envMapIntensity: 0.5 }),
+    tire: letteredTyreMaterial(),
     brake: new THREE.MeshStandardMaterial({ color: 0x7c8288, roughness: 0.38, metalness: 0.82 }),
     glass: new THREE.MeshPhysicalMaterial({
       color: 0x1c3140,
@@ -868,7 +869,6 @@ function syncVehicleUI() {
 const EECO_MAT_SPECS = {
   body: () => new THREE.MeshPhysicalMaterial({ color: 0xe6ebf0, metalness: 0.25, roughness: 0.2, clearcoat: 1.0, clearcoatRoughness: 0.08 }),
   clearglass: () => new THREE.MeshPhysicalMaterial({ color: 0x182a36, roughness: 0.06, metalness: 0.25, clearcoat: 1.0, transparent: true, opacity: 0.68 }),
-  tyre: () => new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.92 }),
   rim: () => new THREE.MeshStandardMaterial({ color: 0xd0d6dc, metalness: 0.85, roughness: 0.25 }),
   chrome: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.95, roughness: 0.12 }),
   mirror: () => new THREE.MeshStandardMaterial({ color: 0xe6ecf0, metalness: 0.95, roughness: 0.08 }),
@@ -978,7 +978,7 @@ function dressNamedMaterials(root, specs) {
       }
       return mat;
     }
-    if (!cache.has(key)) cache.set(key, factory());
+    if (!cache.has(key)) cache.set(key, Object.assign(factory(), { name: mat.name }));
     return cache.get(key);
   };
   root.traverse((child) => {
@@ -1031,6 +1031,7 @@ async function selectVehicle(idx) {
     else if (spec.id === 'zen') dressNamedMaterials(root, ZEN_MAT_SPECS);
     if (spec.bike) groupHunterWheels(root);
     else if (spec.id === 'zen' || spec.id === 'eeco') separateCarWheels(root);
+    dressTyres(root, spec.id);
     const box = new THREE.Box3().setFromObject(root);
     const size = box.getSize(new THREE.Vector3());
     const maxHoriz = Math.max(size.x, size.z) || 1;
