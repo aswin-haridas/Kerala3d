@@ -184,7 +184,7 @@ export function createVehicle(terrain) {
       const drive = (braking ? 0 : throttle * power * (throttle < 0 ? 0.6 : 1)) - ENGINE_DRAG * wheel.omega;
       const brake = (braking ? BRAKE_TORQUE : 0) + (handbrake && !wheel.front ? HANDBRAKE_TORQUE : 0);
       stepWheel(wheel, drive, brake, dt);
-      wheel.angle = (wheel.angle + wheel.omega * dt) % (Math.PI * 2);
+      wheel.angle += wheel.omega * dt;
     }
 
     for (const corner of HULL) {
