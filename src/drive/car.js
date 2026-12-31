@@ -11,6 +11,7 @@ const BRAKE_DECEL = 14;
 const HANDBRAKE_DECEL = 6;
 const ROLLING_DECEL = 0.8;
 const DRAG_PER_SPEED = 0.12;
+const ROUGH_DRAG_PER_SPEED = 0.25; // on grass and dirt, which holds the car to about 55 km/h
 const ENGINE_FADE_SPEED = TOP_SPEED / (1 - (ROLLING_DECEL + DRAG_PER_SPEED * TOP_SPEED) / ENGINE_ACCEL);
 
 const MAX_STEER = 0.6;
@@ -67,8 +68,11 @@ export function updateCar(car, input, colliders, dt) {
   car.accel = (car.speed - speedBefore) / dt;
 }
 
-export function carReachAcross(car) {
-  return Math.abs(Math.cos(car.heading)) * HALF_WIDTH + Math.abs(Math.sin(car.heading)) * HALF_LENGTH;
+/** Half the space the car takes up across and along a road that runs at `yaw`. */
+export function carReach(car, yaw) {
+  const cos = Math.abs(Math.cos(car.heading - yaw));
+  const sin = Math.abs(Math.sin(car.heading - yaw));
+  return { across: cos * HALF_WIDTH + sin * HALF_LENGTH, along: sin * HALF_WIDTH + cos * HALF_LENGTH };
 }
 
 function stepCar(car, input, colliders, dt) {
@@ -108,12 +112,12 @@ function steerWheels(car, steerInput, dt) {
   car.steer = approach(car.steer, target, (returning ? STEER_RETURN_RATE : STEER_RATE) * dt);
 }
 
-function drive(car, { throttle, handbrake }, dt) {
+function drive(car, { throttle, handbrake, offRoad }, dt) {
   const { speed } = car;
   const pedalBraking = throttle * speed < 0;
   car.braking = pedalBraking || handbrake;
 
-  let decel = ROLLING_DECEL + DRAG_PER_SPEED * Math.abs(speed);
+  let decel = ROLLING_DECEL + (DRAG_PER_SPEED + (offRoad ? ROUGH_DRAG_PER_SPEED : 0)) * Math.abs(speed);
   if (pedalBraking) decel += BRAKE_DECEL;
   if (handbrake) decel += HANDBRAKE_DECEL;
   if (!car.engineOn) decel += ENGINE_OFF_DECEL;

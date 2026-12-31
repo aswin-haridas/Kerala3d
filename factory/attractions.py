@@ -246,7 +246,7 @@ def read_outlines(spot, radius):
 
 
 def describe_photos(name, photos):
-    return runner.chat(runner.VISION, f'These are photographs of {name} in Kerala. Describe it for a 3D modeller: overall layout, number of storeys, roof shape, wall and roof colours as hex values, and each distinctive part with its estimated size in metres. Ignore any photograph that does not show it. State only what is visible. At most 250 words.', photos, limit=3000)
+    return runner.chat(runner.VISION, f'These are photographs of {name} in Kerala. Describe it for a 3D modeller: overall layout, number of storeys, roof shape, wall and roof colours as hex values, and each distinctive part with its estimated size in metres. Ignore any photograph that does not show it. State only what is visible. At most 250 words.', photos)
 
 
 def research(identifier, name, radius):
@@ -392,7 +392,7 @@ def mission(identifier):
     return f'''You build one real Kerala attraction for a driving game in src/attractions/places/{identifier}.js.
 The file has one export, function build(kit), and imports nothing. Read src/attractions/kit.js first. Every part takes x, y, z, turn and color. Use kit.box, kit.cylinder, kit.dome, kit.gableRoof, kit.hipRoof, kit.wall and kit.flat. Pass solid: false for things a car can pass through.
 Give repeated features their own small functions and loops. Make it recognisable, true to the real sizes, and rich in detail within 60,000 triangles. Leave a gap in walls where there is a gate.
-The file already draws every real outline from OUTLINES by its kind. Walls open by themselves where a road passes. Never edit the OUTLINES line, and never invent walls or towers elsewhere. Improve each kind so it matches the photographs: its height, colour, roof and details. Only add a tiled roof where the references show one. Use OUTLINES[n].points instead of copying numbers. Add one part at a time with the edit tool, so no single reply is long.'''
+The file already draws every real outline from OUTLINES by its kind. Walls open by themselves where a road passes. Never edit the OUTLINES line, and never invent walls or towers elsewhere. Improve each kind so it matches the photographs: its height, colour, roof and details. Only add a tiled roof where the references show one. If the references describe a landmark part such as a gopuram, dome or main tower, find its outline by name, tags or size and build that first, at its real height. Leave open ground as the game's own grass. Use OUTLINES[n].points instead of copying numbers. Add one part at a time with the edit tool, so no single reply is long.'''
 
 
 def view(work, identifier):
@@ -413,7 +413,7 @@ def judge(identifier, facts, stage, images):
 Its layout was traced from a real map, so the outline and positions are correct. Judge the shapes, heights, colours and distinctive parts.
 This step should have added {STAGES[stage]}. Plain colours and simple shapes are fine.
 First name the most important things in the photographs that the model lacks or gets wrong, in at most 80 words. Ignore the surrounding sea, beach and trees. Mention parts that float, overlap or face the wrong way.
-Then end with one line, SCORE: and a whole number from 0 to 10, for how surely a visitor who knows {facts['name']} would recognise the model. A few plain houses in a field score 2 or less.''', [*photos, *images], limit=2500)
+Then end with one line, SCORE: and a whole number from 0 to 10, for how surely a visitor who knows {facts['name']} would recognise the model. A few plain houses in a field score 2 or less.''', [*photos, *images])
     score = score_in(answer)
     runner.log(f'{ROLE} view of {facts["name"]} scored {score}: {answer[:500]}')
     return [] if score >= ENOUGH[stage] else [f'The model scored {score} of 10 for likeness. {answer[:800]}']

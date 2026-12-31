@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createTileStream } from './streaming.js';
 import sites from '../attractions/sites.json' with { type: 'json' };
 import { buildCell, nearestRoad, packKey, starts, inOriginal } from './kerala.js';
+import { clearRuns, offRoad, roadsNear } from './keralaDetail.js';
 
 test('negative cell coordinates use floor division', () => {
   assert.equal(packKey(-1, -5), '-1_-2');
@@ -46,4 +47,19 @@ test('loading finishes when no detailed tile is nearby', () => {
   const [x, z] = starts.Thiruvananthapuram;
   stream.update(x, z, false, 0);
   assert.equal(stream.loadedShare(1000), 1);
+});
+
+test('painted lines stop where another road crosses, but run on into a continuing road', () => {
+  const roads = [[0, 0, 60, 0, 7, 'main'], [30, 0, 30, 40, 5, 'side'], [60, 0, 90, 0, 7, 'next']];
+  const runs = (offset) => clearRuns([0, offset], [1, 0], 60, 'main', roadsNear(roads));
+  assert.deepEqual(runs(-3), [[0, 60]]);
+  const [first, second, ...rest] = runs(3);
+  assert.equal(rest.length, 0);
+  assert.ok(first[1] <= 28.5 && second[0] >= 31.5 && second[1] === 60, `${first} ${second}`);
+});
+
+test('building corners on a road move to its edge and the rest stay put', () => {
+  const near = roadsNear([[0, 0, 60, 0, 6]]);
+  assert.deepEqual(offRoad(30, 2, near), [30, 3.5]);
+  assert.deepEqual(offRoad(30, 5, near), [30, 5]);
 });

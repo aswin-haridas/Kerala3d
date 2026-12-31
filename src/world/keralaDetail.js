@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './mapData.js';
+import { closestOnSegment } from '../geometry/polyline.js';
 
 const FLOOR = 3.2;
 const WINDOW_BOTTOM = 1.1;
@@ -94,6 +95,20 @@ function treeSpots(roads, corners) {
 
 export function placeTrees(roads, corners, colliders, density) {
   if (!density) return [];
+  const near = roadsNear(roads);
+  const trees = [];
+  for (const [x, z] of treeSpots(roads, corners)) {
+    if (trees.length === TREES_PER_CELL) break;
+    if (chance(x, z) > density / 3) continue;
+    if (near(x, z).some((road) => distanceToRoad(x, z, road) < 2)) continue;
+    if (colliders.blocks(x, z, 1.5)) continue;
+    trees.push([x, z, 0.75 + chance(z, x) * 0.6]);
+  }
+  return trees;
+}
+
+/** Looks up the roads that pass within about 12 m of a point. */
+export function roadsNear(roads) {
   const grid = new Map();
   const cell = (value) => Math.floor(value / 40);
   for (const road of roads) {
@@ -106,15 +121,44 @@ export function placeTrees(roads, corners, colliders, density) {
       }
     }
   }
-  const trees = [];
-  for (const [x, z] of treeSpots(roads, corners)) {
-    if (trees.length === TREES_PER_CELL) break;
-    if (chance(x, z) > density / 3) continue;
-    if ((grid.get(`${cell(x)}_${cell(z)}`) ?? []).some((road) => distanceToRoad(x, z, road) < 2)) continue;
-    if (colliders.blocks(x, z, 1.5)) continue;
-    trees.push([x, z, 0.75 + chance(z, x) * 0.6]);
+  return (x, z) => grid.get(`${cell(x)}_${cell(z)}`) ?? [];
+}
+
+const PAVEMENT = 0.5;
+/** Moves a building corner that stands on a road straight back to the roadside. */
+export function offRoad(x, z, near) {
+  for (const [ax, az, bx, bz, width] of near(x, z)) {
+    const { x: onX, z: onZ, distance } = closestOnSegment(x, z, [ax, az], [bx, bz]);
+    const reach = width / 2 + PAVEMENT;
+    if (distance >= reach || distance < 0.01) continue;
+    x = onX + ((x - onX) * reach) / distance;
+    z = onZ + ((z - onZ) * reach) / distance;
   }
-  return trees;
+  return [x, z];
+}
+
+const MARK_STEP = 1.5;
+/** Splits a painted line into the runs that no other road crosses, as [from, to] in metres along it. */
+export function clearRuns([x, z], [dx, dz], length, owner, near) {
+  const crossed = (along) => {
+    const [px, pz] = [x + dx * along, z + dz * along];
+    return near(px, pz).some(([ax, az, bx, bz, width, other]) => {
+      if (other === owner) return false;
+      const size = Math.hypot(bx - ax, bz - az);
+      const [ux, uz] = [(bx - ax) / size, (bz - az) / size];
+      const ahead = (px - ax) * ux + (pz - az) * uz;
+      return ahead > 0.3 && ahead < size - 0.3 && Math.abs((px - ax) * uz - (pz - az) * ux) < width / 2 + 0.1;
+    });
+  };
+  const runs = [];
+  const steps = Math.max(1, Math.ceil(length / MARK_STEP));
+  for (let i = 0; i < steps; i++) {
+    const [from, to] = [(length * i) / steps, (length * (i + 1)) / steps];
+    if (crossed((from + to) / 2)) continue;
+    if (runs.at(-1)?.[1] === from) runs.at(-1)[1] = to;
+    else runs.push([from, to]);
+  }
+  return runs;
 }
 
 function palmGeometry() {

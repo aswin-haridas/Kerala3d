@@ -19,22 +19,6 @@ test('unloading a square copes with groups and multi-material meshes, and keeps 
   assert.deepEqual([...signMats], [stock]);
 });
 
-test('a square shows either its whole-square mesh or its pieces, never both', () => {
-  const culler = createDistanceCuller();
-  const [whole, piece] = [new THREE.Object3D(), new THREE.Object3D()];
-  culler.add(whole, 0, 0, 270, 1000);
-  culler.add(piece, 40, 0, 150, 1000, { x: 0, z: 0, reach: 270 });
-  const seen = (x, wholeMap = false) => {
-    culler.update(x, 0, wholeMap);
-    return [whole.visible, piece.visible];
-  };
-  assert.deepEqual(seen(100), [false, false]);
-  assert.deepEqual(seen(-200), [false, true]);
-  assert.deepEqual(seen(270), [true, false]);
-  assert.deepEqual(seen(600), [true, false]);
-  assert.deepEqual(seen(-200, true), [true, false]);
-});
-
 test('a batch can be one mesh for a whole square', () => {
   const scene = new THREE.Group();
   const batch = createBatch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), { chunk: 260 });

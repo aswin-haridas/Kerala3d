@@ -15,6 +15,20 @@ export function holdStill(object) {
   object.updateMatrixWorld = () => {};
 }
 
+const SMALL_REACH = 15;
+const SMALL_VISIBLE = 900;
+/** Freezes finished scenery and hides the small pieces nobody could make out from far away. */
+export function settle(objects, culler) {
+  const sphere = new THREE.Sphere();
+  const box = new THREE.Box3();
+  for (const object of objects) {
+    holdStill(object);
+    if (object.userData.culled || object.isLight || object.isInstancedMesh) continue;
+    box.setFromObject(object).getBoundingSphere(sphere);
+    if (!box.isEmpty() && sphere.radius < SMALL_REACH) culler.add(object, sphere.center.x, sphere.center.z, 0, SMALL_VISIBLE);
+  }
+}
+
 export function createDistanceCuller() {
   const items = [];
   let lastX = Infinity;
@@ -22,9 +36,9 @@ export function createDistanceCuller() {
   let lastShowAll = null;
   let lastReach = null;
   return {
-    /** `within` also hides the mesh once the player is further than `within.reach` from `within`. */
-    add(mesh, x, z, near, far, within = null) {
-      items.push({ mesh, x, z, near, far, within });
+    add(mesh, x, z, near, far) {
+      mesh.userData.culled = true;
+      items.push({ mesh, x, z, near, far });
       lastX = Infinity;
     },
     withoutDetails(draw) {
@@ -47,8 +61,6 @@ export function createDistanceCuller() {
         const item = items[i];
         const distance = Math.hypot(item.x - x, item.z - z);
         item.mesh.visible = showAll ? item.far > 500 : distance >= item.near && distance < item.far * (item.far > 1000 ? view.reach : 1);
-        const { within } = item;
-        if (within && (showAll || Math.hypot(within.x - x, within.z - z) >= within.reach)) item.mesh.visible = false;
         const { all } = item.mesh.userData;
         if (all) item.mesh.count = distance > THIN_OUT ? Math.ceil(all * 0.5) : all;
       }

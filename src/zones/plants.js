@@ -11,7 +11,6 @@ import { lanesInTile, roadClearance } from './roads.js';
 const CHUNK = TILE / 3;
 const NEAR = 150;
 const FAR = 1050;
-const WHOLE_FROM = NEAR + CHUNK * Math.SQRT2; // from here on no part of a square is NEAR, so its trees draw in one go
 const PALM_TOP = [1.15, 11.6, 0.28];
 const BANANA_TOP = 1.92;
 
@@ -784,7 +783,7 @@ export function createSpecies(uTime) {
   };
 }
 
-function groupByChunk(plants, formOf, size = CHUNK) {
+function groupByChunk(plants, formOf, size) {
   const chunks = new Map();
   plants.forEach((plant) => {
     const cx = Math.floor(plant.x / size);
@@ -830,7 +829,7 @@ function plantMatrix(dummy, plant, species, isFar, part) {
   return dummy.matrix.clone();
 }
 
-function buildChunk(scene, culler, species, chunk, level, [near, far, within] = [0, NEAR]) {
+function buildChunk(scene, culler, species, chunk, level) {
   const isFar = level === 'far';
   if (isFar) chunk.plants.sort((a, b) => hash(a.z, a.x) - hash(b.z, b.x));
   const dummy = new THREE.Object3D();
@@ -851,7 +850,7 @@ function buildChunk(scene, culler, species, chunk, level, [near, far, within] = 
     mesh.computeBoundingSphere();
     if (isFar) mesh.userData.all = mesh.count;
     scene.add(mesh);
-    culler.add(mesh, chunk.x, chunk.z, near, far, within);
+    culler.add(mesh, chunk.x, chunk.z, isFar ? NEAR : 0, isFar ? FAR : NEAR);
   });
 }
 
@@ -892,25 +891,20 @@ function homeGarden() {
   });
 }
 
-function* buildLevel(scene, { culler, species }, plants, level) {
+function* buildLevel(scene, { culler, species }, plants, level, size = CHUNK) {
   const formOf = (name) => (level === 'far' && species[name].farForm) || name;
-  if (level === 'near') {
-    for (const chunk of groupByChunk(plants, formOf)) {
-      buildChunk(scene, culler, species, chunk, level);
-      yield;
-    }
-    return;
-  }
-  for (const square of groupByChunk(plants, formOf, TILE)) {
-    buildChunk(scene, culler, species, square, level, [WHOLE_FROM, FAR]);
-    yield;
-    const within = { x: square.x, z: square.z, reach: WHOLE_FROM };
-    for (const chunk of groupByChunk(square.plants, formOf)) buildChunk(scene, culler, species, chunk, level, [NEAR, FAR, within]);
+  for (const chunk of groupByChunk(plants, formOf, size)) {
+    buildChunk(scene, culler, species, chunk, level);
     yield;
   }
 }
 
-export const buildDistantTrees = (scene, context, trees) => buildLevel(scene, context, trees.map(toPlant).filter(clearOfRoads), 'far');
+/** `nearby` can hand over to detailed trees piece by piece. `faraway` has half the trees and one mesh for each kind. */
+export function* buildDistantTrees(nearby, faraway, context, trees) {
+  const plants = trees.map(toPlant).filter(clearOfRoads);
+  yield* buildLevel(nearby, context, plants, 'far');
+  yield* buildLevel(faraway, context, plants.filter(({ x, z }) => hash(z, x) < 0.5), 'far', TILE);
+}
 
 export function* buildNearPlants(scene, context, { key, trees, buildings }) {
   const { colliders } = context;

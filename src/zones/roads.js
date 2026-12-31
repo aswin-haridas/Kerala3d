@@ -51,6 +51,27 @@ export function roadClearance(x, z, ignored) {
     .reduce((least, { a, b, halfWidth }) => Math.min(least, closestOnSegment(x, z, a, b).distance - halfWidth), Infinity);
 }
 
+const LOOK_STEP = 14;
+/** Road points near a footprint, as circles in the footprint's own axes. */
+export function roadSpots({ x, z, yaw, width, depth }, margin) {
+  const at = localFrame(x, z, yaw);
+  const found = new Set();
+  const [across, along] = [width, depth].map((size) => Math.ceil(size / LOOK_STEP));
+  for (let i = 0; i <= across; i++) {
+    for (let j = 0; j <= along; j++) segments.near(...at((i / across - 0.5) * width, (j / along - 0.5) * depth)).forEach((segment) => found.add(segment));
+  }
+  const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+  return [...found].flatMap(({ a, b, halfWidth }) => [a, b].map((p) => {
+    const [dx, dz] = [p[0] - x, p[1] - z];
+    return { x: dx * cos - dz * sin, z: dx * sin + dz * cos, reach: halfWidth + margin };
+  }));
+}
+
+/** Whether a footprint keeps `margin` metres away from every road. */
+export const clearsRoads = (footprint, margin) => roadSpots(footprint, margin).every(({ x, z, reach }) => (
+  Math.hypot(Math.max(0, Math.abs(x) - footprint.width / 2), Math.max(0, Math.abs(z) - footprint.depth / 2)) >= reach
+));
+
 const HIGHEST_STEP = 0.7;
 export function groundHeight(x, z, from) {
   const land = heightAt(x, z);
@@ -318,6 +339,7 @@ function buildStreetLamps(scene, culler, materials, colliders) {
     if (i % 2 === (side + 1) / 2 || onMajorRiverBridge(x, z)) return;
     const px = x + rx * side * (HIGHWAY.halfWidth + 1.1);
     const pz = z + rz * side * (HIGHWAY.halfWidth + 1.1);
+    if (roadClearance(px, pz) < 0.4) return; // a side road joins here
     steel.add(px, y + 4.6, pz, 0.2, 9.2, 0.2, 0, 0x3f7a58);
     [-1, 1].forEach((reach) => {
       const at = localFrame(px, pz, yaw);
@@ -335,7 +357,7 @@ const LANE_POLES = LANES.filter((lane) => lane.width >= 3.8 && lane.width < 7 &&
   const side = hash(lane.points[0][0], lane.points[0][1]) > 0.5 ? 1 : -1;
   return frames(resample(lane.points, 28)).map(({ x, z, y, rx, rz, yaw }) => ({
     x: x + rx * side * (lane.width / 2 + 0.55), z: z + rz * side * (lane.width / 2 + 0.55), y, yaw, side,
-  })).filter(({ x, z, y }) => y < RAISED && roadClearance(x, z, lane) > 0.4);
+  })).filter(({ x, z, y }) => y < RAISED && roadClearance(x, z, lane) > 0.4 && roadClearance(x, z) > 0.3);
 });
 
 const sortIntoTiles = (entries) => entries.reduce((byTile, entry) => {
@@ -434,7 +456,8 @@ export function buildCulverts(scene, { culler, materials, colliders }, key) {
       [-1, 1].forEach((side) => {
         const px = x + rx * side * (lane.width / 2 + 0.4);
         const pz = z + rz * side * (lane.width / 2 + 0.4);
-        if (roadClearance(px, pz, lane) < 0.3 || onAnyBridge(px, pz)) return;
+        const ends = [-5.5, -2.75, 0, 2.75, 5.5].map((reach) => localFrame(px, pz, yaw)(0, reach));
+        if (ends.some((end) => roadClearance(...end, lane) < 0.3 || roadClearance(...end) < 0.1) || onAnyBridge(px, pz)) return;
         parapets.add(px, -0.05, pz, 0.28, 1.9, 11, yaw, 0xd8d4c8);
         colliders.add({ x: px, z: pz, hw: 0.14, hd: 5.5, r: yaw });
       });

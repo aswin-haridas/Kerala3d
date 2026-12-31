@@ -37,7 +37,7 @@ try {
     renderer.setSize(800, 500);
     document.body.replaceChildren(renderer.domElement);
     document.body.style.margin = '0';
-    const camera = new T.PerspectiveCamera(50, 1.6, 0.1, 4000);
+    const camera = new T.PerspectiveCamera(50, 1.6, 1, 4000);
     const { array } = geometry.attributes.position;
     let top = 0;
     for (let i = 0; i < array.length; i += 3) if (array[i + 1] > array[top + 1]) top = i;
