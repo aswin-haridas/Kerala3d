@@ -23,7 +23,7 @@ try {
     const [styles, fixes, pack] = await Promise.all([read('styles'), read('fixes'), fetch(`/kerala/${key}.bin`)]);
     const unzipped = new Response(pack.body.pipeThrough(new DecompressionStream('gzip')));
     const records = (await unzipped.json())[cell];
-    const { mesh, roads, trees } = buildCell(records, { style: styles[key], remove: fixes.remove[cell], open: fixes.open[cell] });
+    const { mesh, roads, trees } = buildCell(records, { style: styles[key], remove: fixes.remove[cell] });
     if (!mesh.geometry.attributes.position.array.every(Number.isFinite)) throw Error('Broken geometry');
     const first = records.map(([value, ring]) => (value < 0 ? [ring[0] / 10, ring[1] / 10] : null)).filter(Boolean);
     const crowd = ([x, z]) => first.filter(([u, v]) => Math.hypot(u - x, v - z) < 60).length;

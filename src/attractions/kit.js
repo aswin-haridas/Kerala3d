@@ -75,8 +75,8 @@ export function createKit(roads = []) {
       const roof = new THREE.CylinderGeometry(Math.max(top, 0.001) * Math.SQRT1_2, Math.SQRT1_2, height, 4, 1);
       place(roof.rotateY(Math.PI / 4).scale(width, 1, depth).translate(0, height / 2, 0), part);
     },
-    wall({ points, height, thickness, ...part }) {
-      const stretches = points.slice(1).flatMap((to, i) => stretchesClearOf(roads, points[i], to, thickness));
+    wall({ points, height, thickness, avoid = [], ...part }) {
+      const stretches = points.slice(1).flatMap((to, i) => stretchesClearOf([...roads, ...avoid], points[i], to, thickness));
       stretches.forEach(([[fromX, fromZ], [toX, toZ]]) => {
         kit.box({
           ...part, height, depth: thickness,

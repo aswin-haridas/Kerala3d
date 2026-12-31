@@ -4,6 +4,8 @@ import sites from './sites.json' with { type: 'json' };
 import { overlapsBox } from '../geometry/grid.js';
 import { createKit } from './kit.js';
 import { loadPlace } from './attractions.js';
+import { drawnRoads, standingOnRoads } from './roadCheck.js';
+import * as THREE from 'three';
 
 test('kit merges parts and only blocks the way at ground level', () => {
   const kit = createKit();
@@ -43,5 +45,9 @@ for (const site of sites) {
     const blocked = site.roads.find(([ax, az, bx, bz]) => [0, 0.25, 0.5, 0.75].some((share) => (
       colliders.some((box) => overlapsBox(ax + (bx - ax) * share, az + (bz - az) * share, 1.5, box)))));
     assert.ok(!blocked, `a solid part blocks the car road at ${blocked}`);
+    const reach = site.radius * 1.35;
+    const roads = drawnRoads({ x0: site.x - reach, x1: site.x + reach, z0: site.z - reach, z1: site.z + reach })
+      .map(([ax, az, bx, bz, width]) => [ax - site.x, az - site.z, bx - site.x, bz - site.z, width]);
+    assert.deepEqual(standingOnRoads(new THREE.Mesh(geometry), colliders, roads), []);
   });
 }

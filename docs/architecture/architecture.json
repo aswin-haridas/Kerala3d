@@ -1,0 +1,599 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Kerala3D architecture",
+  "locale": "en",
+  "output": "docs/architecture/architecture.html",
+  "quality_profile": "showcase",
+  "repository": {
+   "url": "https://github.com/aswin-haridas/Kerala3d.git",
+   "revision": "d386976d9b2e9c9c42f0ba85178c3092f6238d42"
+  },
+  "legend": {
+   "entries": {
+    "messagebus": {
+     "label": "Web Worker"
+    },
+    "backend": {
+     "label": "World and simulation"
+    },
+    "frontend": {
+     "label": "Loop and output"
+    }
+   }
+  }
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "ci",
+   "type": "external",
+   "icon": "sync",
+   "label": "GitHub Actions",
+   "sublabel": "Test, build, deploy",
+   "row": 0,
+   "col": 0,
+   "detail": "Runs pnpm test and pnpm build on every push and pull request. Only a push to main deploys.",
+   "sources": [
+    {
+     "path": ".github/workflows/site.yml",
+     "line": 24,
+     "end_line": 25
+    },
+    {
+     "path": ".github/workflows/site.yml",
+     "line": 68
+    }
+   ]
+  },
+  {
+   "id": "site",
+   "type": "cloud",
+   "icon": "cloud",
+   "label": "Cloudflare site",
+   "sublabel": "Game code, map packs, models",
+   "row": 0,
+   "col": 1,
+   "detail": "Serves the built dist folder, including 260 m map squares, 4 km Kerala packs, mountain heights and vehicle models.",
+   "sources": [
+    {
+     "path": "wrangler.jsonc",
+     "line": 6,
+     "end_line": 9
+    }
+   ]
+  },
+  {
+   "id": "api",
+   "type": "cloud",
+   "icon": "server",
+   "label": "Decision API",
+   "sublabel": "POST /api/decide",
+   "row": 0,
+   "col": 3,
+   "detail": "A Cloudflare Worker that runs the same driver model for up to 256 vehicles. No code in the game calls it.",
+   "sources": [
+    {
+     "path": "src/worker.js",
+     "line": 14,
+     "end_line": 25
+    },
+    {
+     "path": "wrangler.jsonc",
+     "line": 8
+    }
+   ]
+  },
+  {
+   "id": "imagery",
+   "type": "external",
+   "icon": "globe",
+   "label": "Satellite imagery",
+   "sublabel": "EOX Sentinel-2 tiles",
+   "row": 1,
+   "col": 0,
+   "detail": "Colours the driving terrain. Google Maps is used separately, for the full map screen.",
+   "sources": [
+    {
+     "path": "src/world/satellite.js",
+     "line": 5
+    },
+    {
+     "path": "src/navigation/googleMap.js",
+     "line": 4
+    }
+   ]
+  },
+  {
+   "id": "stream",
+   "type": "backend",
+   "icon": "download",
+   "label": "World streaming",
+   "sublabel": "Loads, builds and drops scenery",
+   "row": 1,
+   "col": 1,
+   "detail": "Streams detailed Kochi and Aluva squares and simpler packs for the rest of Kerala, and builds roads, buildings and trees.",
+   "sources": [
+    {
+     "path": "src/world/kerala.js",
+     "line": 342,
+     "end_line": 353
+    },
+    {
+     "path": "src/world/streaming.js",
+     "line": 147,
+     "end_line": 181
+    }
+   ]
+  },
+  {
+   "id": "car",
+   "type": "backend",
+   "icon": "active",
+   "label": "Vehicle physics",
+   "sublabel": "Road car and off-road",
+   "row": 1,
+   "col": 2,
+   "detail": "updateCar handles roads. A separate raycast-suspension vehicle takes over in the mountains.",
+   "sources": [
+    {
+     "path": "src/main.js",
+     "line": 2382,
+     "end_line": 2387
+    },
+    {
+     "path": "src/drive/car.js",
+     "line": 66
+    }
+   ]
+  },
+  {
+   "id": "traffic",
+   "type": "backend",
+   "icon": "brain",
+   "label": "Traffic and trains",
+   "sublabel": "116-weight driver model",
+   "row": 1,
+   "col": 3,
+   "detail": "A small neural network picks speeds. A fixed safe-speed limit overrules it before a collision.",
+   "sources": [
+    {
+     "path": "src/drive/trafficFlow.js",
+     "line": 21,
+     "end_line": 26
+    },
+    {
+     "path": "src/main.js",
+     "line": 2262,
+     "end_line": 2278
+    }
+   ]
+  },
+  {
+   "id": "player",
+   "type": "external",
+   "icon": "person",
+   "label": "Player",
+   "sublabel": "Keyboard or gamepad",
+   "row": 2,
+   "col": 0,
+   "detail": "Input is read on every physics step.",
+   "sources": [
+    {
+     "path": "src/main.js",
+     "line": 1634
+    },
+    {
+     "path": "src/main.js",
+     "line": 2367,
+     "end_line": 2370
+    }
+   ]
+  },
+  {
+   "id": "loop",
+   "type": "frontend",
+   "icon": "clock",
+   "label": "Game loop",
+   "sublabel": "main.js, 60 physics steps/s",
+   "row": 2,
+   "col": 1,
+   "detail": "Runs at most three catch-up steps after a slow frame, then draws once. main.js connects every other part.",
+   "sources": [
+    {
+     "path": "src/drive/driveRuntime.js",
+     "line": 3,
+     "end_line": 4
+    },
+    {
+     "path": "src/main.js",
+     "line": 2612,
+     "end_line": 2618
+    }
+   ]
+  },
+  {
+   "id": "render",
+   "type": "frontend",
+   "icon": "eye",
+   "label": "Rendering",
+   "sublabel": "Three.js, WebGL by default",
+   "row": 2,
+   "col": 2,
+   "detail": "Adding ?renderer=webgpu to the address switches to the WebGPU version.",
+   "sources": [
+    {
+     "path": "src/render/render.js",
+     "line": 282,
+     "end_line": 283
+    },
+    {
+     "path": "src/render/nodes.js",
+     "line": 3
+    }
+   ]
+  },
+  {
+   "id": "sound",
+   "type": "frontend",
+   "icon": "bell",
+   "label": "Sound",
+   "sublabel": "Engine, traffic, nature, trains",
+   "row": 2,
+   "col": 3,
+   "detail": "Sounds are placed around the listener from positions in the scene.",
+   "sources": [
+    {
+     "path": "src/sound/soundscape.js",
+     "line": 3,
+     "end_line": 5
+    },
+    {
+     "path": "src/main.js",
+     "line": 1140
+    }
+   ]
+  },
+  {
+   "id": "store",
+   "type": "database",
+   "icon": "database",
+   "label": "Browser storage",
+   "sublabel": "Car pose, waypoint, earnings",
+   "row": 3,
+   "col": 1,
+   "detail": "localStorage on the player's own computer. There is no server-side save.",
+   "sources": [
+    {
+     "path": "src/main.js",
+     "line": 2560,
+     "end_line": 2565
+    },
+    {
+     "path": "src/navigation/waypoint.js",
+     "line": 107
+    },
+    {
+     "path": "src/main.js",
+     "line": 2603
+    }
+   ]
+  },
+  {
+   "id": "nav",
+   "type": "messagebus",
+   "icon": "search",
+   "label": "Route finder",
+   "sublabel": "Web Worker with WebAssembly",
+   "row": 3,
+   "col": 2,
+   "detail": "Finds road routes away from the game loop so driving stays smooth. Covers Kochi and Aluva only.",
+   "sources": [
+    {
+     "path": "src/navigation/navigation.worker.js",
+     "line": 76
+    },
+    {
+     "path": "src/navigation/waypoint.js",
+     "line": 69
+    }
+   ]
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Player's browser",
+   "wraps": [
+    "stream",
+    "car",
+    "traffic",
+    "loop",
+    "render",
+    "sound",
+    "store",
+    "nav"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "ci-site",
+   "from": "ci",
+   "to": "site",
+   "label": "Push to main, tests pass",
+   "detail": "A superseded build exits without deploying.",
+   "citations": [
+    {
+     "path": ".github/workflows/site.yml",
+     "line": 37
+    },
+    {
+     "path": ".github/workflows/site.yml",
+     "line": 63,
+     "end_line": 68
+    }
+   ],
+   "variant": "emphasis"
+  },
+  {
+   "id": "site-stream",
+   "from": "site",
+   "to": "stream",
+   "label": "Map squares and packs",
+   "detail": "Fetched as the car approaches, up to six Kochi squares at once.",
+   "citations": [
+    {
+     "path": "src/world/streaming.js",
+     "line": 53
+    },
+    {
+     "path": "src/world/kerala.js",
+     "line": 234
+    }
+   ],
+   "variant": "emphasis"
+  },
+  {
+   "id": "imagery-stream",
+   "from": "imagery",
+   "to": "stream",
+   "label": "Ground pictures",
+   "detail": "Image tiles load directly from EOX as you play.",
+   "citations": [
+    {
+     "path": "src/world/satellite.js",
+     "line": 43
+    },
+    {
+     "path": "src/world/kerala.js",
+     "line": 352
+    }
+   ]
+  },
+  {
+   "id": "player-loop",
+   "from": "player",
+   "to": "loop",
+   "label": "Steer, accelerate",
+   "detail": "Keys take priority and the gamepad fills in.",
+   "citations": [
+    {
+     "path": "src/main.js",
+     "line": 2368
+    },
+    {
+     "path": "src/main.js",
+     "line": 2373
+    }
+   ],
+   "variant": "emphasis"
+  },
+  {
+   "id": "loop-stream",
+   "from": "loop",
+   "to": "stream",
+   "label": "Position and speed",
+   "detail": "Used to load scenery up to six seconds ahead.",
+   "citations": [
+    {
+     "path": "src/main.js",
+     "line": 2470
+    },
+    {
+     "path": "src/world/streaming.js",
+     "line": 148,
+     "end_line": 149
+    }
+   ]
+  },
+  {
+   "id": "stream-car",
+   "from": "stream",
+   "to": "car",
+   "label": "Ground ready → can drive",
+   "detail": "While an area's roads or mountain heights are missing, vehicle physics does not step.",
+   "citations": [
+    {
+     "path": "src/world/kerala.js",
+     "line": 471,
+     "end_line": 477
+    },
+    {
+     "path": "src/main.js",
+     "line": 2381
+    }
+   ]
+  },
+  {
+   "id": "traffic-car",
+   "from": "traffic",
+   "to": "car",
+   "label": "Moving obstacles",
+   "detail": "Traffic and people are collision boxes for the car.",
+   "citations": [
+    {
+     "path": "src/main.js",
+     "line": 1884
+    },
+    {
+     "path": "src/main.js",
+     "line": 2380
+    }
+   ]
+  },
+  {
+   "id": "loop-car",
+   "from": "loop",
+   "to": "car",
+   "label": "Step car, then traffic",
+   "detail": "Both move 60 times a second, the car first.",
+   "citations": [
+    {
+     "path": "src/drive/driveRuntime.js",
+     "line": 34,
+     "end_line": 35
+    },
+    {
+     "path": "src/main.js",
+     "line": 2366
+    }
+   ]
+  },
+  {
+   "id": "loop-render",
+   "from": "loop",
+   "to": "render",
+   "label": "Draw frame",
+   "detail": "Called once after the physics steps.",
+   "citations": [
+    {
+     "path": "src/drive/driveRuntime.js",
+     "line": 38
+    },
+    {
+     "path": "src/main.js",
+     "line": 2537
+    }
+   ],
+   "variant": "emphasis"
+  },
+  {
+   "id": "traffic-sound",
+   "from": "traffic",
+   "to": "sound",
+   "label": "Vehicle positions",
+   "detail": "Trains and nearby vehicles are heard from where they are.",
+   "citations": [
+    {
+     "path": "src/main.js",
+     "line": 1160
+    },
+    {
+     "path": "src/main.js",
+     "line": 1193
+    }
+   ]
+  },
+  {
+   "id": "loop-store",
+   "from": "loop",
+   "to": "store",
+   "label": "Save pose",
+   "detail": "At most every 0.4 seconds, and only when something has changed. Read back at start.",
+   "citations": [
+    {
+     "path": "src/main.js",
+     "line": 2520,
+     "end_line": 2523
+    },
+    {
+     "path": "src/main.js",
+     "line": 2583
+    }
+   ]
+  },
+  {
+   "id": "loop-nav",
+   "from": "loop",
+   "to": "nav",
+   "label": "Destination",
+   "detail": "Sent when a waypoint is set, then refreshed after each 5 m driven.",
+   "citations": [
+    {
+     "path": "src/navigation/waypoint.js",
+     "line": 95
+    },
+    {
+     "path": "src/navigation/waypoint.js",
+     "line": 152
+    }
+   ],
+   "variant": "dashed"
+  },
+  {
+   "id": "nav-loop",
+   "from": "nav",
+   "to": "loop",
+   "label": "Route or failure",
+   "detail": "On failure the route line is cleared and the straight-line distance is shown.",
+   "citations": [
+    {
+     "path": "src/navigation/navigation.worker.js",
+     "line": 99
+    },
+    {
+     "path": "src/navigation/waypoint.js",
+     "line": 70,
+     "end_line": 76
+    }
+   ],
+   "variant": "dashed"
+  },
+  {
+   "id": "api-traffic",
+   "from": "api",
+   "to": "traffic",
+   "label": "Same driver model",
+   "detail": "Both import followSpeed. This is shared code, not a network call.",
+   "citations": [
+    {
+     "path": "src/worker.js",
+     "line": 1
+    },
+    {
+     "path": "src/main.js",
+     "line": 47
+    }
+   ],
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "The game runs in the browser",
+   "items": [
+    "Cloudflare serves files. Driving, traffic, routing and saves all run on the player's computer."
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "The decision API is unused by the game",
+   "items": [
+    "It runs the same traffic model for outside callers. The game never calls it."
+   ]
+  },
+  {
+   "dot": "slate",
+   "title": "Not drawn",
+   "items": [
+    "The factory folder: AI agents on a Spark computer that push scenery and code to main.",
+    "The scripts that build the map data, and the menus, weather and taxi trips."
+   ]
+  }
+ ]
+}

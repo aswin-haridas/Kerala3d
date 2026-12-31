@@ -14,6 +14,7 @@ import {
   toWorld as layoutToWorld,
 } from './layout.js';
 import { makeSignTexture } from './materials.js';
+import { roads } from './osmTwin.js';
 
 function makeShapeFromXZ(poly) {
   const shape = new THREE.Shape();
@@ -245,7 +246,7 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
     [-372, -30, 0.45],
     [-362, -15, 0.52],
     [-392, 18, 0.35],
-    [-382, 42, 0.48],
+    [-388, 38, 0.48],
     [-360, 75, 0.3],
   ];
   const boatItems = boatSpots.map(([x, z, r], i) => ({ x, y: 0.34, z, rotY: r, color: hullColors[i % hullColors.length] }));
@@ -352,6 +353,7 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
     for (let d = 24; d < len - 12; d += 34) {
       const px = ax + dx * d - dz * 1.9;
       const pz = az + dz * d + dx * 1.9;
+      if (roads.blocked([[px - 1, pz], [px, pz - 1], [px + 1, pz], [px, pz + 1]])) continue;
       pushInst(benches, px, 0.42, pz, 2.1, 0.48, 0.65, rotY);
     }
   }
@@ -592,10 +594,10 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
   addFortWall(-hw, -hw + 3.2, -hd + 3.2, hd, 5.2);
   // Ruined stepped east wall (leaving southern entrance open)
   addFortWall(hw - 3.0, hw, -hd + 3.2, -4, 4.4);
-  addFortWall(hw - 3.0, hw, 8, hd, 3.2);
+  addFortWall(hw - 3.0, hw, 8, 15, 3.2);
   // Partial south wall flanking Portuguese gate
   addFortWall(-hw + 3.2, -8, hd - 3.0, hd, 3.8);
-  addFortWall(8, hw - 3.0, hd - 3.0, hd, 3.4);
+  addFortWall(8, 18, hd - 3.0, hd, 3.4); // the south-east corner is open to the road that cuts across it
 
   // Corner circular sea bastion drums at NW and SW
   for (const [bx, bz, r, h] of [[-hw, -hd, 7.2, 6.5], [-hw, hd, 6.4, 5.6], [hw, -hd, 5.8, 5.2]]) {
@@ -765,7 +767,7 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
     palmCoords.push([-322 - ((Math.abs(z) * 7) % 16), z, 0.14]);
   }
   // Vasco Square & promenade backing palms
-  for (const [px, pz] of [[-120, -242], [-108, -238], [-15, -248], [8, -264], [48, -278], [82, -290], [-200, -220], [-290, -172]]) {
+  for (const [px, pz] of [[-120, -242], [-108, -238], [-15, -248], [12, -270], [48, -285], [82, -290], [-200, -220], [-290, -172]]) {
     palmCoords.push([px, pz, 0.1]);
   }
   for (let i = 0; i < palmCoords.length; i++) {

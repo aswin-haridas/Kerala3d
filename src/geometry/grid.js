@@ -63,14 +63,36 @@ const WALLED = 2.5;
 /** Buildings hide what is behind them. Kerbs, poles and garden walls are too low or thin to. */
 export const hidesView = (box) => box.tall || Math.min(box.hw, box.hd) > WALLED;
 
-/** How far a camera can back away from a point along (dirX, dirZ), up to `most`, before a building is in the way. */
-export function clearView(near, x, z, dirX, dirZ, most, room = 0.35, step = 0.5) {
-  for (let reach = step; reach < most + step; reach += step) {
-    const at = Math.min(reach, most);
-    const [px, pz] = [x + dirX * at, z + dirZ * at];
-    if (near(px, pz).some((box) => hidesView(box) && overlapsBox(px, pz, room, box))) return at - step;
+/** How far along a ray a box, grown by `room`, begins. Infinity when the ray misses it. */
+function reachBox(x, z, dirX, dirZ, room, { x: bx, z: bz, hw, hd, r = 0 }) {
+  const [cos, sin] = [Math.cos(r), Math.sin(r)];
+  const [dx, dz] = [x - bx, z - bz];
+  let [enter, leave] = [0, Infinity];
+  for (const [from, speed, half] of [
+    [dx * cos - dz * sin, dirX * cos - dirZ * sin, hw + room],
+    [dx * sin + dz * cos, dirX * sin + dirZ * cos, hd + room],
+  ]) {
+    if (Math.abs(speed) < 1e-9) {
+      if (Math.abs(from) >= half) return Infinity;
+      continue;
+    }
+    const [a, b] = [(-half - from) / speed, (half - from) / speed];
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
   }
-  return most;
+  return enter < leave ? enter : Infinity;
+}
+
+/** How far a camera can back away from a point along (dirX, dirZ), up to `most`, before a building is in the way. */
+export function clearView(near, x, z, dirX, dirZ, most, room = 0.35, step = 2) {
+  let clear = most;
+  for (let reach = 0; reach < clear + step; reach += step) {
+    const at = Math.min(reach, most);
+    for (const box of near(x + dirX * at, z + dirZ * at)) {
+      if (hidesView(box)) clear = Math.min(clear, reachBox(x, z, dirX, dirZ, room, box));
+    }
+  }
+  return clear;
 }
 
 export function overlapsBox(x, z, radius, { x: bx, z: bz, hw, hd, r = 0 }) {

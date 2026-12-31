@@ -53,7 +53,7 @@ import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
 import { gunzipText } from './assets/gunzip.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
-import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
+import { blendOrbits, createBoom, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { castOnlySeenShadows } from './render/shadowSight.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
@@ -1276,6 +1276,7 @@ function frameGarageCamera(dt) {
     car.z + Math.cos(angle) * shot.distance
   );
   camera.lookAt(car.x, car.y + GARAGE_LOOK_HEIGHT, car.z);
+  hideCloserThan(NEAREST_VIEW);
   if (garageEntry) {
     camera.quaternion.slerp(garageEntry.facing, 1 - share);
     if (share === 1) garageEntry = null;
@@ -1975,6 +1976,7 @@ function placeCarCamera(dt) {
   if (!dragging && Math.abs(car.speed) > 1) state.chaseYawOffset *= Math.pow(0.18, dt);
   if (state.driverView) sitInCar();
   else followCar(glide ? CAMERA_SETTLE_SECONDS : dt);
+  hideCloserThan(state.driverView || glide ? NEAREST_VIEW : closestWorthSeeing());
   if (!glide) return;
   glide.seconds += dt;
   const share = easeInOut(Math.min(1, glide.seconds / GLIDE_SECONDS));
@@ -1983,12 +1985,33 @@ function placeCarCamera(dt) {
   if (share === 1) glide = null;
 }
 
+function hideCloserThan(distance) {
+  if (state.mapView || Math.abs(camera.near - distance) < 0.01) return;
+  camera.near = distance;
+  camera.updateProjectionMatrix();
+}
+
+const CLOSE_OBJECTS = 2;
+const CAR_HALF_LENGTH = 2.6;
+const CAR_HEIGHT = 2;
+const CORNER_OF_VIEW = 0.75; // things off to the side are this much closer in depth than in distance
+/** Walls, branches and poles between the chase camera and the car are hidden, but never the car or the ground. */
+function closestWorthSeeing() {
+  const { x, y, z } = camera.position;
+  const beyondCar = Math.max(0, Math.hypot(x - car.x, z - car.z) - CAR_HALF_LENGTH);
+  const toCar = Math.hypot(beyondCar, Math.max(0, y - car.y - CAR_HEIGHT)) * CORNER_OF_VIEW;
+  return THREE.MathUtils.clamp(Math.min(toCar, (y - heightAt(x, z)) / 2), NEAREST_VIEW, CLOSE_OBJECTS);
+}
+
 function keepAboveHills(clearance) {
   if (!inMountains(car.x, car.z)) return;
   camera.position.y = Math.max(camera.position.y, mountains.height(camera.position.x, camera.position.z) + clearance);
 }
 
-const NEAREST_CHASE = 2.6;
+const NEAREST_CHASE = 0.5;
+const SQUEEZED = 2.6; // closer than this, the camera climbs to look down over the car
+const easedReach = createBoom();
+const openChase = new THREE.Vector3(); // where the camera would be with nothing in its way
 function followCar(dt) {
   const distance = ridingBike ? 4.6 : 7.2;
   const angle = car.heading + state.chaseYawOffset;
@@ -1998,13 +2021,16 @@ function followCar(dt) {
     car.y + (ridingBike ? 1.5 : 2.3) + distance * Math.sin(state.chasePitch),
     car.z - Math.cos(angle) * horizontal
   );
-  camera.position.lerp(chaseTarget, 1 - Math.exp(-9 * dt));
-  const [backX, backZ] = [camera.position.x - car.x, camera.position.z - car.z];
+  openChase.lerp(chaseTarget, 1 - Math.exp(-9 * dt));
+  camera.position.copy(openChase);
+  const [backX, backZ] = [openChase.x - car.x, openChase.z - car.z];
   const back = Math.hypot(backX, backZ);
   if (back > NEAREST_CHASE) {
-    const reach = Math.max(NEAREST_CHASE, clearView(colliders.near, car.x, car.z, backX / back, backZ / back, back));
+    const clear = clearView(colliders.near, car.x, car.z, backX / back, backZ / back, back);
+    const reach = Math.max(NEAREST_CHASE, easedReach(back, clear, dt));
     camera.position.x = car.x + (backX / back) * reach;
     camera.position.z = car.z + (backZ / back) * reach;
+    camera.position.y += Math.max(0, SQUEEZED - reach) * 0.7;
   }
   keepAboveHills(1);
   camera.lookAt(car.x, car.y + CHASE_LOOK_HEIGHT, car.z);

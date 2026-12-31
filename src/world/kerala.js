@@ -6,7 +6,8 @@ import { tileKey } from './tiles.js';
 import { createColliders } from '../geometry/grid.js';
 import { createSatelliteGround } from './satellite.js';
 import { PART, townMaterial } from './keralaLook.js';
-import { addFacade, buildTrees, clearRuns, createKeralaTrees, createPalette, DEFAULT_STYLE, offRoad, placeTrees, roadsNear } from './keralaDetail.js';
+import { addFacade, buildTrees, clearOutline, clearRuns, createKeralaTrees, createPalette, DEFAULT_STYLE, placeTrees, ringsOf, roadsNear } from './keralaDetail.js';
+import { infillBuildings } from './infill.js';
 import { createMountainGround } from '../offroad/ground.js';
 import { addRoads, heightsReady, loadHeights, removeRoads } from '../offroad/mountains.js';
 import { inCamp, inMountains, MOUNTAIN_STARTS } from '../offroad/region.js';
@@ -72,16 +73,34 @@ export function buildCell(records, options) {
   return step.value;
 }
 
+/** A cell's mapped roads and buildings, then the houses invented for its empty plots. */
+export const cellRecords = (mapped, key) => [...mapped, ...infillBuildings(mapped, key)];
+
+/** The road pieces a cell draws, as [x, z, u, v, width, place] in metres. */
+export function cellRoads(records) {
+  const roads = [];
+  for (const [place, record] of records.entries()) {
+    if (record[0] <= 0) continue;
+    for (let i = 1; i + 3 < record.length; i += 2) {
+      const [x, z, u, v] = record.slice(i, i + 4).map((n) => n / 10);
+      if ((x === u && z === v) || inOriginal((x + u) / 2, (z + v) / 2)) continue;
+      if (onAirportClearance((x + u) / 2, (z + v) / 2) || onStadiumClearance((x + u) / 2, (z + v) / 2)) continue;
+      roads.push([x, z, u, v, record[0] / 10, place]);
+    }
+  }
+  return roads;
+}
+
 const ROADS_AT_ONCE = 30;
 const BUILDINGS_AT_ONCE = 15;
 /** Builds a cell a little at a time, so that a big town does not hold up a frame. */
-function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], trees: treeLooks = {} } = {}) {
+function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLooks = {} } = {}) {
   const palette = createPalette(style);
   const corners = [];
   const positions = [],
     shades = [],
-    parts = [],
-    roads = [];
+    parts = [];
+  const roads = cellRoads(records);
   const colliders = createColliders();
   const [originX, originZ] = (records[0][0] > 0 ? records[0].slice(1, 3) : records[0][1]).map((n) => Math.round(n / 10));
   let wall = null;
@@ -119,16 +138,6 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
     for (let i = 1; i < 7; i++) triangle(at(0), at(i + 1), at(i), color);
   }
   const removed = new Set(remove);
-  const passable = new Set(open);
-  for (const [place, record] of records.entries()) {
-    if (removed.has(place) || record[0] <= 0) continue;
-    for (let i = 1; i + 3 < record.length; i += 2) {
-      const [x, z, u, v] = record.slice(i, i + 4).map((n) => n / 10);
-      if ((x === u && z === v) || inOriginal((x + u) / 2, (z + v) / 2)) continue;
-      if (onAirportClearance((x + u) / 2, (z + v) / 2) || onStadiumClearance((x + u) / 2, (z + v) / 2)) continue;
-      roads.push([x, z, u, v, record[0] / 10, place]);
-    }
-  }
   const near = roadsNear(roads);
   for (const [n, [x, z, u, v, width, place]] of roads.entries()) {
     if (n % ROADS_AT_ONCE === 0) yield;
@@ -163,16 +172,10 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
     const value = record[0] / 10;
     if (inOriginal(record[1][0] / 10, record[1][1] / 10) || isCleared(record[1][0] / 10, record[1][1] / 10)) continue;
     if (standsOnLandmark(record[1])) continue;
-    let stoodOnRoad = false;
-    const rings = record.slice(1).map((flat) => {
-      const ring = [];
-      for (let i = 0; i < flat.length; i += 2) {
-        const corner = new THREE.Vector2(...offRoad(flat[i] / 10, flat[i + 1] / 10, near));
-        stoodOnRoad ||= corner.x !== flat[i] / 10 || corner.y !== flat[i + 1] / 10;
-        ring.push(corner);
-      }
-      return ring;
-    });
+    const mapped = ringsOf(record);
+    const outline = clearOutline(mapped, near);
+    if (!outline.length) continue;
+    const rings = outline.map((ring) => ring.map(([x, z]) => new THREE.Vector2(x, z)));
     const levels = rings[0].map(({ x, y }) => heightAt(x, y));
     const base = Math.min(...levels);
     const floor = Math.max(...levels);
@@ -190,7 +193,6 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], open = [], tr
           d = [x, top, z];
         triangle(a, b, c, palette.walls[shade]);
         triangle(a, c, d, palette.walls[shade]);
-        if (passable.has(place) && !stoodOnRoad) continue; // still too close to a road, perhaps one in the next cell
         colliders.add({
           x: (x + u) / 2,
           z: (z + v) / 2,
@@ -333,7 +335,6 @@ async function loadDetails() {
   return (pack, cell) => ({
     style: styles[pack],
     remove: current ? fixes.remove[cell] : undefined,
-    open: current ? fixes.open[cell] : undefined,
   });
 }
 const MOUNTAIN_REACH = 300;
@@ -440,7 +441,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
         if (!entry.data[key]) continue;
         if (!di && !dj) pending = true;
         if (job || waitForHeights) continue;
-        job = { key, steps: cellSteps(entry.data[key], { ...detailFor(name, key), trees: trees.looks }) };
+        job = { key, steps: cellSteps(cellRecords(entry.data[key], key), { ...detailFor(name, key), trees: trees.looks }) };
       }
     if (job) built = work(budget);
     for (const [key, cell] of active)

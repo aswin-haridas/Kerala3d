@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { geo, heightAt, HIGHWAY, HOME, inPocket } from '../world/mapData.js';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
+import { createBatch } from '../world/onGround.js';
 import { createGrid, cutClear } from '../geometry/grid.js';
 import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
 import { addMerged, hash } from '../geometry/shapes.js';
@@ -39,28 +40,69 @@ function standOnLand(building) {
 function facingRoad(building) {
   const turn = Math.round((building.f - building.r) / (Math.PI / 2));
   const sideways = Math.abs(turn) % 2 === 1;
-  return standOnLand({
+  return {
     ...building,
     yaw: building.r + turn * (Math.PI / 2),
     width: sideways ? building.d : building.w,
     depth: sideways ? building.w : building.d,
-    seed: hash(building.x, building.z),
-  });
+  };
 }
 
 const heroCentre = localFrame(HOME.x, HOME.z, HOME.yaw)(0, -(HOME.roadWidth / 2 + 6));
 const daycareSpot = localFrame(HOME.x, HOME.z, HOME.yaw)(32, -12);
 
-const ROAD_MARGIN = 0.6;
+const WALL_MARGIN = 0.6;
+const PLOT_MARGIN = 0.1;
+const WALL_FITTINGS = 0.35; // the wall margin always leaves this much, even diagonally at a corner
+const SIDE_REACH = 1.5;
+const FRONT_REACH = 5.3;
+
+/**
+ * The road-free rectangle around a building's walls, in the building's own axes.
+ * Everything a building puts outside its walls has to fit in here.
+ */
+function plotAround(walls, spots) {
+  const grown = (sides, front) => ({ x0: walls.x0 - sides, x1: walls.x1 + sides, z0: walls.z0 - sides, z1: walls.z1 + front });
+  const least = grown(WALL_FITTINGS, WALL_FITTINGS);
+  const plot = grown(SIDE_REACH, FRONT_REACH);
+  const cut = (edge, middle, side, half) => {
+    const to = middle - side * half;
+    const clears = side * (to - least[edge]) >= 0;
+    return { edge, clears, to: clears ? to : least[edge], loss: side * (plot[edge] - to) };
+  };
+  spots.forEach(({ x, z, reach }) => {
+    for (let tries = 0; tries < 2; tries++) { // a corner can need both edges
+      const dx = x - Math.max(plot.x0, Math.min(plot.x1, x));
+      const dz = z - Math.max(plot.z0, Math.min(plot.z1, z));
+      if (Math.hypot(dx, dz) >= reach - 1e-6) return;
+      const [sideX, sideZ] = [x < (walls.x0 + walls.x1) / 2 ? -1 : 1, z < (walls.z0 + walls.z1) / 2 ? -1 : 1];
+      const across = cut(sideX < 0 ? 'x0' : 'x1', x, sideX, Math.sqrt(reach ** 2 - dz ** 2));
+      const along = cut(sideZ < 0 ? 'z0' : 'z1', z, sideZ, Math.sqrt(reach ** 2 - dx ** 2));
+      const best = along.clears && (!across.clears || along.loss < across.loss) ? along : across;
+      plot[best.edge] = best.to;
+    }
+  });
+  return plot;
+}
+
 // Mapped footprints are stored as rectangles, so an L-shaped block can cover the road it wraps around.
 function offTheRoad(building) {
-  const { x, z, r, w, d } = building;
-  const edges = cutClear(w, d, roadSpots({ x, z, yaw: r, width: w, depth: d }, ROAD_MARGIN));
-  if (!edges) return [];
-  const [width, depth] = [edges.x1 - edges.x0, edges.z1 - edges.z0];
-  if (width === w && depth === d) return [building];
-  const [cx, cz] = localFrame(x, z, r)((edges.x0 + edges.x1) / 2, (edges.z0 + edges.z1) / 2);
-  return [{ ...building, x: cx, z: cz, w: width, d: depth }];
+  const { x, z, yaw, width, depth } = building;
+  const spots = roadSpots({ x, z, yaw, width: width + SIDE_REACH * 2, depth: depth + FRONT_REACH * 2 }, PLOT_MARGIN);
+  const walls = cutClear(width, depth, spots.map((spot) => ({ ...spot, reach: spot.reach + WALL_MARGIN - PLOT_MARGIN })));
+  if (!walls) return [];
+  const plot = plotAround(walls, spots);
+  const [across, along] = [(walls.x0 + walls.x1) / 2, (walls.z0 + walls.z1) / 2];
+  const [cx, cz] = localFrame(x, z, yaw)(across, along);
+  return [{
+    ...building,
+    x: cx,
+    z: cz,
+    width: walls.x1 - walls.x0,
+    depth: walls.z1 - walls.z0,
+    seed: hash(cx, cz),
+    plot: { x0: plot.x0 - across, x1: plot.x1 - across, z0: plot.z0 - along, z1: plot.z1 - along },
+  }];
 }
 
 export function selectBuildings(mapped) {
@@ -69,8 +111,9 @@ export function selectBuildings(mapped) {
     .filter((b) => Math.hypot(b.x + 273.9, b.z - 473.9) > 6)
     .filter((b) => closestOnLine(b.x, b.z, HIGHWAY.centre).distance > HIGHWAY.halfWidth + Math.min(b.w, b.d) / 2)
     .filter((b) => b.w * b.d > 180 || roadClearance(b.x, b.z) > Math.min(b.w, b.d) / 2 - 0.6)
+    .map(facingRoad)
     .flatMap(offTheRoad)
-    .map(facingRoad);
+    .map(standOnLand);
   const daycare = list.find((b) => Math.hypot(b.x - daycareSpot[0], b.z - daycareSpot[1]) < 9);
   if (daycare) daycare.name = 'ABC Daycare & Play School';
   return list;
@@ -109,15 +152,32 @@ function createKit(scene, { culler, materials }) {
   };
 }
 
-function placer(batches, { x, z, yaw, base = heightAt(x, z) }) {
+const ROUND = new Set(['tanks', 'columns', 'pipes']);
+/** The part of a box that fits on the plot, or null when there is no room for it. */
+function fitToPlot({ x0, x1, z0, z1 }, batch, across, along, w, d) {
+  const [left, right] = [Math.max(x0, across - w / 2), Math.min(x1, across + w / 2)];
+  const [back, front] = [Math.max(z0, along - d / 2), Math.min(z1, along + d / 2)];
+  const [width, depth] = [right - left, front - back];
+  if (width > w - 1e-6 && depth > d - 1e-6) return [across, along, w, d];
+  if (ROUND.has(batch) || width < 0.02 || depth < 0.02) return null;
+  return [(left + right) / 2, (back + front) / 2, width, depth];
+}
+
+function placer(batches, { x, z, yaw, plot, base = heightAt(x, z) }) {
   const at = localFrame(x, z, yaw);
   return (batch, across, y, along, w, h, d, color, tilt = 0, turn = 0) => {
-    const [px, pz] = at(across, along);
-    batches[batch].place(px, base + y, pz, w, h, d, yaw + turn, color, tilt);
+    const fitted = plot && !turn ? fitToPlot(plot, batch, across, along, w, d) : [across, along, w, d];
+    if (!fitted) return;
+    const [px, pz] = at(fitted[0], fitted[1]);
+    batches[batch].place(px, base + y + (along - fitted[1]) * Math.tan(tilt), pz, fitted[2], h, fitted[3], yaw + turn, color, tilt);
   };
 }
 
-function pitchedRoof({ x, z, yaw, base }, width, depth, eaves, rise, hipped, color) {
+/** Shrinks a roof evenly until its eaves stay on the plot. */
+const roofSize = ({ x0, x1, z0, z1 }, width, depth) => [Math.min(width, -x0 * 2, x1 * 2), Math.min(depth, -z0 * 2, z1 * 2)];
+
+function pitchedRoof({ x, z, yaw, base, plot }, fullWidth, fullDepth, eaves, rise, hipped, color) {
+  const [width, depth] = roofSize(plot, fullWidth, fullDepth);
   const w = width / 2;
   const d = depth / 2;
   const alongWidth = width >= depth;
@@ -220,6 +280,7 @@ function addWindows(put, house, floors, trim) {
   }
 }
 
+const PORCH_REACH = 2.85;
 function addPorch(put, house, floors, trim, doorAcross) {
   const front = house.depth / 2;
   const span = Math.min(house.width * 0.55, 4.6);
@@ -229,7 +290,7 @@ function addPorch(put, house, floors, trim, doorAcross) {
   put('details', doorAcross + 0.08, 1.38, front + 0.13, 0.03, 0.22, 0.04, 0xc9a84c);
   put('glass', doorAcross, 2.74, front + 0.05, 1.12, 0.28, 0.08, 0x1e2c33);
   put('details', doorAcross, 2.74, front + 0.1, 1.16, 0.04, 0.05, WOOD);
-  if (roadClearance(...localFrame(house.x, house.z, house.yaw)(doorAcross, front + 2.7)) < 0.6) return;
+  if (house.plot.z1 < front + PORCH_REACH) return;
   // Sit-out plinth with dark damp skirting and two entry steps
   const stepColor = hash(house.x, house.z + 1) > 0.45 ? 0xa56a52 : 0x8d867c;
   put('slabs', doorAcross, 0.24, front + 1.1, span, 0.42, 2.2, stepColor);
@@ -308,8 +369,8 @@ function addFittings(put, { width, depth, seed }, top, trim) {
   [-0.3, 0.3].forEach((dz) => put('grills', side * (width / 2 + 0.22), top - 1.44, depth * 0.12 + dz, 0.42, 0.04, 0.05, 0x45494d));
 }
 
-function addEaves(put, { width, depth }, base, rise, hipped, color, tiled = false) {
-  const [w, d] = [width + 1.7, depth + 1.7];
+function addEaves(put, { width, depth, plot }, base, rise, hipped, color, tiled = false) {
+  const [w, d] = roofSize(plot, width + 1.7, depth + 1.7);
   // Fascia boards around all four eaves
   [-1, 1].forEach((side) => {
     put('trim', 0, base - 0.06, side * (d / 2), w, 0.2, 0.07, color);
@@ -569,12 +630,14 @@ function addTemple(temple, kit) {
     put('lamps', s * 1.15, 1.98, depth / 2 + 0.85, 0.14, 0.14, 0.14, 0xffd570);
   });
   kit.roofs.tile.push(pitchedRoof(temple, width + 2.6, depth + 2.6, 3.2, Math.min(width, depth) * 0.36, true, 0xa04a34));
-  addEaves(put, { width: width + 0.9, depth: depth + 0.9 }, 3.2, Math.min(width, depth) * 0.36, true, 0x6b3220, true);
+  addEaves(put, { ...temple, width: width + 0.9, depth: depth + 0.9 }, 3.2, Math.min(width, depth) * 0.36, true, 0x6b3220, true);
   const upper = Math.min(width, depth) * 0.45;
   put('walls', 0, 5.6, 0, upper, 2.4, upper, 0xb5563a);
   kit.roofs.tile.push(pitchedRoof(temple, upper + 1.8, upper + 1.8, 6.6, upper * 0.55, true, 0x8f4a38));
-  put('columns', 0, 5, depth / 2 + 5, 0.28, 10, 0.28, 0xc9a23a);
-  put('details', 0, 10.12, depth / 2 + 5, 0.5, 0.24, 0.5, 0xd8b246);
+  const flagpole = Math.min(depth / 2 + 5, temple.plot.z1 - 0.25);
+  if (flagpole < depth / 2 + 1.7) return; // it would stand in the eaves
+  put('columns', 0, 5, flagpole, 0.28, 10, 0.28, 0xc9a23a);
+  put('details', 0, 10.12, flagpole, 0.5, 0.24, 0.5, 0xd8b246);
 }
 
 let mosqueDomeMat = null;
@@ -630,6 +693,9 @@ function addTinShop(shop, kit) {
 const BLOCK_PAINTS = [0xefe6cf, 0xe9d9b6, 0xf1efe8, 0xd9dfe2, 0xe6c9b0, 0xd5dccb];
 const STOREY = 3.5;
 
+const BLOCK_PORCH_REACH = 3.5;
+const hasBlockPorch = ({ plot, depth }) => plot.z1 >= depth / 2 + BLOCK_PORCH_REACH;
+
 function addBlock(block, kit) {
   const put = placer(kit.batches, block);
   const { width, depth, seed } = block;
@@ -666,7 +732,7 @@ function addBlock(block, kit) {
   });
   put('trim', 0, 1.65, depth / 2 + 0.1, 2.6, 2.4, 0.16, WOOD);
   addFlatRoof(put, block, top, trim, kit.roofs, 0.3);
-  if (roadClearance(...localFrame(block.x, block.z, block.yaw)(0, depth / 2 + 3.4)) < 1.5) return;
+  if (!hasBlockPorch(block)) return;
   put('slabs', 0, 3.3, depth / 2 + 1.7, 6, 0.24, 3.4, 0xf3f0e8);
   put('lamps', 0, 3.12, depth / 2 + 1.9, 0.4, 0.08, 0.2, 0xffe4a0);
   [-2.6, 2.6].forEach((across) => {
@@ -683,12 +749,13 @@ function addChurch(church, kit) {
   put('walls', 0, height / 2, 0, width, height, depth, 0xf5f2e9);
   kit.roofs.tile.push(pitchedRoof(church, width + 1, depth + 1, height, Math.min(width, depth) * 0.4, false, 0xa04a34));
   const tower = Math.min(5, width * 0.3);
-  put('walls', 0, height * 0.85, front + 0.6, tower, height * 1.7, tower, 0xfaf8f1);
-  put('slabs', 0, height * 1.7, front + 0.6, tower + 0.7, 0.35, tower + 0.7, 0xc9a86a);
-  put('walls', 0, height * 1.7 + 1, front + 0.6, tower * 0.6, 2, tower * 0.6, 0xfaf8f1);
-  put('steel', 0, height * 1.7 + 3.4, front + 0.6, 0.22, 3, 0.22, 0xe8e4d6);
-  put('steel', 0, height * 1.7 + 3.9, front + 0.6, 1.5, 0.22, 0.22, 0xe8e4d6);
-  put('trim', 0, 1.7, front + 0.65 + tower / 2, 1.9, 3, 0.14, WOOD);
+  const towerAt = Math.min(front + 0.6, church.plot.z1 - tower / 2 - 0.35);
+  put('walls', 0, height * 0.85, towerAt, tower, height * 1.7, tower, 0xfaf8f1);
+  put('slabs', 0, height * 1.7, towerAt, tower + 0.7, 0.35, tower + 0.7, 0xc9a86a);
+  put('walls', 0, height * 1.7 + 1, towerAt, tower * 0.6, 2, tower * 0.6, 0xfaf8f1);
+  put('steel', 0, height * 1.7 + 3.4, towerAt, 0.22, 3, 0.22, 0xe8e4d6);
+  put('steel', 0, height * 1.7 + 3.9, towerAt, 1.5, 0.22, 0.22, 0xe8e4d6);
+  put('trim', 0, 1.7, towerAt + 0.05 + tower / 2, 1.9, 3, 0.14, WOOD);
   const bays = Math.max(2, Math.floor(depth / 4));
   for (let i = 0; i < bays; i++) [-1, 1].forEach((side) => (
     put('glass', side * (width / 2 + 0.02), height * 0.5, ((i + 0.5) / bays - 0.5) * depth, 0.12, height * 0.45, 1.1, 0x3d5866)));
@@ -711,7 +778,7 @@ function addBuilding(building, kit, sign, scene, materials) {
   } else if (building.use === 'church') addChurch(building, kit);
   else if (building.use === 'block') {
     addBlock(building, kit);
-    if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[0], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 3.5), building.base + 3.9, building.yaw, Math.min(building.width, 11), 1.2);
+    if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[0], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + (hasBlockPorch(building) ? BLOCK_PORCH_REACH : 0.3)), building.base + 3.9, building.yaw, Math.min(building.width, 11), 1.2);
   } else if (building.use === 'industrial') {
     addWarehouse(building, kit);
     if (building.name) sign(building.name.toUpperCase(), '', SIGN_COLORS[4], localFrame(building.x, building.z, building.yaw)(0, building.depth / 2 + 0.2), building.base + 4.5, building.yaw, Math.min(building.width, 10), 1.2);
