@@ -295,27 +295,12 @@ export function createCorridor(source) {
     return pixels;
   }
 
-  function writeImages(run, at, drawnRoads, existingMapAt) {
+  function writeLandcover(run, at) {
     const size = ['-size', `${raster.width}x${raster.height}`, '-depth', '8', 'rgb:-'];
     run('magick', [...size, '-blur', '0x0.9', '-quality', '88', at('public/textures/landcover.webp')], { input: groundPixels(photographedGroundAt) });
-
-    const pixels = groundPixels((i) => existingMapAt?.(raster.centre(i)) ?? drawnGroundAt(i));
-    const paint = (mask, color) => mask.forEach((v, i) => { if (v) color.forEach((c, k) => { pixels[i * 3 + k] = c; }); });
-    const roofs = layer();
-    [...homeBuildings, ...buildings].forEach((b) => boxSamples(b, 0, CELL * 0.7).forEach((p) => { roofs[cell(p)] = 1; }));
-    const tarmac = layer();
-    drawnRoads.forEach((road) => brush(tarmac, road.points, road.width / 2 + 0.4));
-    const trunk = layer();
-    highway.forEach((line) => brush(trunk, line, 5));
-    const rails = layer();
-    railTracks.forEach((line) => brush(rails, line, 1.4));
-    const metro = layer();
-    brush(metro, metroMain, 2);
-    [[roofs, [196, 178, 158]], [tarmac, [176, 178, 180]], [trunk, [226, 196, 120]], [rails, [52, 52, 56]], [metro, [36, 158, 152]]].forEach(([mask, color]) => paint(mask, color));
-    run('magick', [...size, '-quality', '86', at('public/textures/minimap.webp')], { input: pixels });
   }
 
-  return { bounds, buildings, trees, placeAt, mapped: mapped.length, writeImages };
+  return { bounds, buildings, trees, placeAt, mapped: mapped.length, writeLandcover };
 }
 
 const BLOCK_KINDS = /school|college|university|hospital|hotel|office|dormitory|stadium/;

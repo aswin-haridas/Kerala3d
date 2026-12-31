@@ -56,7 +56,8 @@
 }
 .driving-hud[hidden] { display: none; }
 body:has(#pause-menu[open]) :is(.driving-hud, .hud-place, .hud-actions, #navigation),
-body:has(#btn-minimap[aria-pressed="true"]) .driving-hud { visibility: hidden; }
+body:has(#btn-minimap[aria-pressed="true"]) :is(.driving-hud, .minimap-wrap) { visibility: hidden; }
+body:has(#btn-minimap[aria-pressed="true"]) .map-credit { bottom: 24px; }
 
 .speedo {
   display: grid;

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { pivotWheels } from './wheels.js';
+import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './wheels.js';
+import { groupHunterWheels } from '../models/hunter350.js';
 import { wheelCorner } from '../offroad/drive.js';
 import { createVehicle, MASS_CENTRE } from '../offroad/vehicle.js';
 
@@ -33,7 +35,11 @@ test('wheels spin in place even when off-centre, nested and turned', () => {
 });
 
 async function loadShape(id) {
-  const file = readFileSync(new URL(`../../public/models/${id}/${id}.glb`, import.meta.url));
+  const base = new URL(`../../public/models/${id}/`, import.meta.url);
+  const file = id === 'hunter-350'
+    ? gunzipSync(Buffer.concat(['aa', 'ab', 'ac', 'ad'].map((part) =>
+      readFileSync(new URL(`hunter350.glb.gz.part-${part}`, base)))))
+    : readFileSync(new URL(`${id}.glb`, base));
   const jsonLength = file.readUInt32LE(12);
   const model = JSON.parse(file.subarray(20, 20 + jsonLength));
   model.materials = model.materials.map(({ name }) => ({ name }));
@@ -44,11 +50,43 @@ async function loadShape(id) {
   return scene;
 }
 
-for (const id of ['thar', 'evo3']) {
+for (const id of ['thar', 'evo3', 'zen', 'eeco', 'mercedes-560sel', 'mclaren-p1', 'volkswagen-kombi']) {
   test(`${id} has four wheels that spin at the corners of the car`, async () => {
     const car = new THREE.Group().add(await loadShape(id));
+    if (id === 'zen' || id === 'eeco') separateCarWheels(car);
     const corners = pivotWheels(car).map(({ position }) => `${Math.sign(position.x)} ${Math.sign(position.z)}`);
     assert.deepEqual(corners.sort(), ['-1 -1', '-1 1', '1 -1', '1 1']);
+  });
+}
+
+for (const [id, radius] of [['mercedes-560sel', 0.326], ['mclaren-p1', 0.321], ['volkswagen-kombi', 0.337]]) {
+  test(`${id} wheels roll on the road and steer without wobbling`, async () => {
+    const car = new THREE.Group().add(await loadShape(id));
+    const wheels = pivotWheels(car);
+    for (const wheel of wheels) {
+      const before = centre(wheel);
+      assert.ok(Math.abs(before.y - radius) < 0.005);
+      for (let turn = 0; turn < 8; turn++) {
+        poseRoadWheel(wheel, 0.25, 0.4, radius);
+        car.updateMatrixWorld(true);
+        assert.ok(centre(wheel).distanceTo(before) < 0.01);
+        assert.ok(Math.abs(new THREE.Box3().setFromObject(wheel, true).min.y) < 0.012);
+      }
+      assert.ok(Math.abs(wheel.rotation.x - 2 / radius) < 1e-6);
+      assert.equal(wheel.rotation.y, wheel.position.z > 0 ? 0.4 : 0);
+    }
+  });
+}
+
+for (const [id, at, tilt] of [['mercedes-560sel', [0.364, 0.87, 0.476], 0.243], ['mclaren-p1', [0.34, 0.655, 0.44], 0.384], ['volkswagen-kombi', [0.36, 1.13, 1.48], 0.951]]) {
+  test(`${id} steering wheel turns around its column`, async () => {
+    const car = new THREE.Group().add(await loadShape(id));
+    const steering = mountSteering(car, { at, tilt });
+    const wheel = steering.children[0];
+    const before = centre(wheel);
+    steering.rotation.z = Math.PI;
+    car.updateMatrixWorld(true);
+    assert.ok(centre(wheel).distanceTo(before) < 0.06);
   });
 }
 
@@ -66,4 +104,38 @@ test('the mountain physics has the size of the Thar it drives', async () => {
     assert.ok(Math.abs(wheel.at.z + MASS_CENTRE.z - pivot.position.z) < 0.02);
     assert.ok(Math.abs(wheelRadius - pivot.position.y) < 0.02);
   }
+});
+
+test('the Hunter has two wheel pivots with independent tyre and rim geometry', async () => {
+  const bike = await loadShape('hunter-350');
+  groupHunterWheels(bike);
+  const [front, rear] = pivotWheels(new THREE.Group().add(bike));
+  assert.equal(front.children[0].name, 'wheel_front');
+  assert.equal(rear.children[0].name, 'wheel_rear');
+  assert.ok(front.position.z > 0.6 && rear.position.z < -0.5);
+  for (const [pivot, name] of [[front, 'std_C01_Parts_13_127Shape-0'], [rear, 'std_C01_Parts_13_137Shape-0']]) {
+    const rim = pivot.getObjectByName(name);
+    assert.ok(rim);
+    const before = rim.getWorldQuaternion(new THREE.Quaternion());
+    pivot.rotateX(0.7);
+    assert.ok(Math.abs(rim.getWorldQuaternion(new THREE.Quaternion()).angleTo(before) - 0.7) < 1e-6);
+    assert.ok(pivot.getObjectByName('polySurface94Shape-0').geometry.index.count > 0);
+  }
+});
+
+test('the Hunter front wheel turns and tilts around its axle as it rolls', async () => {
+  const bike = await loadShape('hunter-350');
+  groupHunterWheels(bike);
+  const [front, rear] = pivotWheels(new THREE.Group().add(bike));
+  const axle = (wheel) => new THREE.Vector3(1, 0, 0).applyQuaternion(wheel.quaternion);
+  for (const wheel of [front, rear]) poseRoadWheel(wheel, 0, 0.5, 0.3, 0.45);
+  const steered = axle(front);
+  assert.ok(steered.y < -0.1 && steered.z < -0.3);
+  assert.deepEqual(axle(rear).toArray(), [1, 0, 0]);
+  poseRoadWheel(front, 1, 0.5, 0.3, 0.45);
+  assert.ok(axle(front).distanceTo(steered) < 1e-8);
+  poseRoadWheel(front, 1, -0.5, 0.3, 0.45);
+  assert.ok(axle(front).y > 0.1 && axle(front).z > 0.3);
+  poseRoadWheel(front, 1, 0, 0.3, 0.45);
+  assert.ok(axle(front).distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-8);
 });

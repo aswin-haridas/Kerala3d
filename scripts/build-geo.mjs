@@ -603,7 +603,7 @@ function addPocketBuildings() {
   return added;
 }
 const pocketBuildings = addPocketBuildings();
-corridor.writeImages(execFileSync, at, correctedRoads);
+corridor.writeLandcover(execFileSync, at);
 
 const roundLine = (line) => line.map((p) => p.map((v) => round(v)));
 const platforms = ways

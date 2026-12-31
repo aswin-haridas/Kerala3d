@@ -3,16 +3,20 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { geo, heightAt, HOME, inPocket } from '../world/mapData.js';
 import { localFrame } from '../render/batch.js';
 import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
-import { createRandom, hash } from '../geometry/shapes.js';
+import { hash } from '../geometry/shapes.js';
 import { SPECIES, TILE, tileKey } from '../world/tiles.js';
 import { createTexture, normalMapFromCanvas } from './materials.js';
 import { lanesInTile, roadClearance } from './roads.js';
 import { nodes } from '../render/nodes.js';
+import { canopyGeometry, fruit, paintVertices, taperedLimb } from './trees/geometry.js';
+import { shadeTree } from './trees/shade-tree.js';
+import { jackfruitTree } from './trees/jackfruit.js';
+import { mangoTree } from './trees/mango.js';
+import { coconutPalm, PALM_TOP } from './trees/coconut-palm.js';
 
 const CHUNK = TILE / 3;
 const NEAR = 150;
 const FAR = 1050;
-const PALM_TOP = [1.15, 11.6, 0.28];
 const BANANA_TOP = 1.92;
 
 function drawLeaf(ctx, x, y, len, wid, angle, r, g, b, veinTone) {
@@ -238,335 +242,9 @@ const barkTexture = () => createTexture(256, 256, (ctx, random) => {
   }
 });
 
-function paintVertices(geometry, color) {
-  const tint = new THREE.Color(color);
-  const count = geometry.attributes.position.count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    colors[i * 3] = tint.r;
-    colors[i * 3 + 1] = tint.g;
-    colors[i * 3 + 2] = tint.b;
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
-function paintVerticalAO(geometry, minY, maxY, low, high) {
-  const { position } = geometry.attributes;
-  const colors = new Float32Array(position.count * 3);
-  const c = new THREE.Color();
-  const cLow = new THREE.Color(low);
-  const cHigh = new THREE.Color(high);
-  for (let i = 0; i < position.count; i++) {
-    const t = THREE.MathUtils.clamp((position.getY(i) - minY) / Math.max(0.001, maxY - minY), 0, 1);
-    c.copy(cLow).lerp(cHigh, t);
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
-// Parallel-transported tapered tube with optional buttress flare and per-ring vertex shading.
-function taperedLimb(points, radiusAt, segments = 8, sides = 6, { buttress = 0, colorAt = null, vScale = 1 } = {}) {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const count = segments + 1;
-  const verts = count * (sides + 1);
-  const positions = new Float32Array(verts * 3);
-  const normals = new Float32Array(verts * 3);
-  const uvs = new Float32Array(verts * 2);
-  const colors = new Float32Array(verts * 3);
-  const indices = [];
-
-  const tangent = new THREE.Vector3();
-  const prevTangent = new THREE.Vector3();
-  const normal = new THREE.Vector3();
-  const binormal = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  const radial = new THREE.Vector3();
-  const rot = new THREE.Quaternion();
-  const tint = new THREE.Color();
-  const length = curve.getLength();
-
-  for (let i = 0; i < count; i++) {
-    const t = i / segments;
-    curve.getPointAt(t, center);
-    curve.getTangentAt(t, tangent).normalize();
-    if (i === 0) {
-      const ref = Math.abs(tangent.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-      normal.crossVectors(tangent, ref).normalize();
-    } else {
-      rot.setFromUnitVectors(prevTangent, tangent);
-      normal.applyQuaternion(rot).normalize();
-    }
-    binormal.crossVectors(tangent, normal).normalize();
-    prevTangent.copy(tangent);
-
-    const baseR = radiusAt(t);
-    const flare = buttress > 0 ? Math.pow(Math.max(0, 1 - t / 0.24), 2.1) * buttress : 0;
-
-    for (let j = 0; j <= sides; j++) {
-      const u = j / sides;
-      const angle = u * Math.PI * 2;
-      const lobe = flare > 0 ? 1 + flare * (0.55 + 0.45 * Math.cos(angle * 4 + 0.4)) : 1;
-      const r = baseR * lobe;
-      const ca = Math.cos(angle);
-      const sa = Math.sin(angle);
-      radial.set(normal.x * ca + binormal.x * sa, normal.y * ca + binormal.y * sa, normal.z * ca + binormal.z * sa);
-      const idx = i * (sides + 1) + j;
-      positions[idx * 3] = center.x + radial.x * r;
-      positions[idx * 3 + 1] = center.y + radial.y * r;
-      positions[idx * 3 + 2] = center.z + radial.z * r;
-      normals[idx * 3] = radial.x;
-      normals[idx * 3 + 1] = radial.y;
-      normals[idx * 3 + 2] = radial.z;
-      uvs[idx * 2] = u;
-      uvs[idx * 2 + 1] = t * length * vScale * 0.45;
-      if (colorAt) colorAt(tint, t, angle, i);
-      else tint.setRGB(1, 1, 1);
-      colors[idx * 3] = tint.r;
-      colors[idx * 3 + 1] = tint.g;
-      colors[idx * 3 + 2] = tint.b;
-    }
-  }
-  for (let i = 0; i < segments; i++) {
-    for (let j = 0; j < sides; j++) {
-      const a = i * (sides + 1) + j;
-      const b = a + sides + 1;
-      const c = a + 1;
-      const d = b + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.setIndex(indices);
-  return geometry;
-}
-
-const SHADE_LOBES = [
-  [0, 7.9, 0, 3.0], [2.1, 6.8, 0.8, 2.3], [-1.9, 7.1, 1.1, 2.4],
-  [0.4, 6.6, -2.0, 2.3], [-0.8, 5.7, 2.0, 1.9], [1.2, 7.7, -1.3, 2.0], [-1.3, 6.2, -1.2, 1.9],
-];
-const JACKFRUIT_LOBES = [
-  [0, 9.9, 0, 1.85], [0.55, 8.3, 0.45, 2.2], [-0.65, 6.9, -0.35, 2.35],
-  [0.55, 5.4, 0.65, 2.2], [-0.4, 4.4, -0.7, 1.8], [0.1, 7.4, 0.9, 1.8],
-];
 const SHRUB_LOBES = [
   [0, 1.45, 0, 1.12], [0.78, 0.88, 0.34, 0.92], [-0.72, 0.86, -0.32, 0.94], [0.05, 0.72, 0.68, 0.76],
 ];
-const MANGO_LOBES = [
-  [0, 5.8, 0, 2.9], [2.5, 4.8, 0.65, 2.3], [-2.35, 4.9, 0.95, 2.3],
-  [0.55, 4.7, -2.45, 2.3], [-0.45, 4.5, 2.55, 2.2], [1.6, 5.5, -1.4, 1.95],
-];
-
-function canopyGeometry(lobes, cardsPerLobe, { flushChance = 0, core = 0.4, top = 1.14, seed = 991 } = {}) {
-  const random = createRandom(seed);
-  const middle = lobes.reduce((sum, l) => sum + l[1], 0) / lobes.length;
-  const maxY = Math.max(...lobes.map((l) => l[1] + l[3]));
-  const minY = Math.min(...lobes.map((l) => l[1] - l[3]));
-  const spanY = Math.max(0.5, maxY - minY);
-  const cards = lobes.flatMap(([x, y, z, radius]) => Array.from({ length: cardsPerLobe }, (_, idx) => {
-    const isOuter = idx >= Math.floor(cardsPerLobe * 0.32);
-    const up = random() * 1.55 - 0.52;
-    const angle = random() * Math.PI * 2;
-    const flat = Math.sqrt(Math.max(0, 1 - up * up));
-    const outward = new THREE.Vector3(Math.cos(angle) * flat, up, Math.sin(angle) * flat);
-    const size = radius * (isOuter ? 1.48 : 1.32) * (0.9 + random() * 0.22);
-    const card = new THREE.PlaneGeometry(size, size).rotateZ(random() * Math.PI * 2);
-    card.lookAt(outward.clone().add(new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(1.65)));
-    const dist = radius * (isOuter ? (0.48 + random() * 0.55) : (0.14 + random() * 0.36));
-    card.translate(x + outward.x * dist, y + outward.y * dist * 0.85, z + outward.z * dist);
-    const flush = isOuter && up > 0.2 && random() < flushChance;
-    const { normal, position } = card.attributes;
-    const shades = new Float32Array(position.count * 3);
-    for (let i = 0; i < position.count; i++) {
-      const px = position.getX(i);
-      const py = position.getY(i);
-      const pz = position.getZ(i);
-      const spread = new THREE.Vector3(px, (py - middle + 1.0) * 1.35, pz).normalize();
-      normal.setXYZ(i, spread.x, spread.y, spread.z);
-      const h = THREE.MathUtils.clamp((py - minY) / spanY, 0, 1);
-      const rCrown = Math.hypot(px - x, py - y, pz - z) / Math.max(0.1, radius * 1.25);
-      const ao = THREE.MathUtils.clamp(core + (top - core) * (h * 0.62 + Math.min(1, rCrown) * 0.42), core, top);
-      if (flush) {
-        shades[i * 3] = ao * 1.22;
-        shades[i * 3 + 1] = ao * 0.96;
-        shades[i * 3 + 2] = ao * 0.62;
-      } else {
-        // Slightly cooler deep emerald shadows inside, warmer sunlit lime tips above.
-        shades[i * 3] = ao * (0.92 + h * 0.14);
-        shades[i * 3 + 1] = ao * (0.98 + h * 0.06);
-        shades[i * 3 + 2] = ao * (1.04 - h * 0.16);
-      }
-    }
-    card.setAttribute('color', new THREE.BufferAttribute(shades, 3));
-    return card;
-  }));
-  return mergeGeometries(cards);
-}
-
-const barkShade = (base) => {
-  const cBase = new THREE.Color(base);
-  return (out, t) => {
-    const ao = 0.62 + Math.min(1, t * 2.4) * 0.38;
-    out.copy(cBase).multiplyScalar(ao);
-  };
-};
-
-const treeTrunk = () => mergeGeometries([
-  taperedLimb([[0, -0.25, 0], [0.1, 2.2, 0.04], [0.05, 4.9, 0], [0, 7.2, 0]], (t) => 0.34 - t * 0.2, 9, 8, { buttress: 0.48, colorAt: barkShade(0xd8cfc4) }),
-  taperedLimb([[0.06, 3.3, 0], [1.05, 4.9, 0.42], [2.1, 6.5, 0.78]], (t) => 0.17 - t * 0.11, 6, 5, { colorAt: barkShade(0xd2c8bc) }),
-  taperedLimb([[0.06, 3.7, 0], [-0.95, 5.2, 0.55], [-1.9, 6.8, 1.05]], (t) => 0.16 - t * 0.1, 6, 5, { colorAt: barkShade(0xd2c8bc) }),
-  taperedLimb([[0.04, 4.0, -0.04], [0.25, 5.4, -1.05], [0.45, 6.5, -1.95]], (t) => 0.14 - t * 0.09, 5, 5, { colorAt: barkShade(0xc8beb2) }),
-  taperedLimb([[0.02, 4.6, 0.05], [-0.45, 5.3, 1.0], [-0.85, 5.8, 1.85]], (t) => 0.11 - t * 0.07, 4, 4, { colorAt: barkShade(0xc8beb2) }),
-  taperedLimb([[1.05, 4.9, 0.42], [1.2, 6.3, -0.5], [1.25, 7.4, -1.25]], (t) => 0.09 - t * 0.06, 4, 4, { colorAt: barkShade(0xc4bab0) }),
-]);
-
-const fruit = (x, y, z, radius, length, color, segW = 5, segH = 3) => paintVertices(
-  new THREE.SphereGeometry(radius, segW, segH).scale(1, length / radius, 1).translate(x, y, z), color,
-);
-
-const JACKFRUITS = [
-  [0.4, 1.65, 0.1, 0.21, 0.36, 0x8b9438],
-  [-0.36, 2.25, 0.22, 0.19, 0.33, 0x9aa042],
-  [0.12, 2.88, 0.42, 0.22, 0.37, 0x7e8a34],
-  [-0.12, 1.28, -0.38, 0.18, 0.3, 0x8f9440],
-  [0.36, 3.25, -0.22, 0.19, 0.32, 0x989a3e],
-  [-0.28, 3.9, 0.24, 0.16, 0.28, 0x86903a],
-  [0.24, 4.45, 0.35, 0.15, 0.26, 0x7b8836],
-  [-0.34, 4.85, -0.24, 0.17, 0.29, 0x93983e],
-];
-const jackfruitTrunk = () => mergeGeometries([
-  taperedLimb([[0, -0.25, 0], [0.05, 2.5, 0.04], [-0.02, 5.2, 0.02], [0, 8.9, 0]], (t) => 0.33 - t * 0.2, 10, 7, { buttress: 0.42, colorAt: barkShade(0x6d5c4a) }),
-  taperedLimb([[0, 4.6, 0], [0.55, 6.2, 0.42], [0.65, 7.6, 0.55]], (t) => 0.14 - t * 0.09, 5, 5, { colorAt: barkShade(0x655544) }),
-  taperedLimb([[0, 4.1, 0], [-0.45, 5.5, -0.32], [-0.6, 6.8, -0.38]], (t) => 0.13 - t * 0.08, 5, 5, { colorAt: barkShade(0x655544) }),
-  taperedLimb([[0, 3.4, 0], [0.22, 4.4, 0.48], [0.4, 5.1, 0.72]], (t) => 0.1 - t * 0.06, 4, 4, { colorAt: barkShade(0x5f5040) }),
-  ...JACKFRUITS.map(([x, y, z, r, l, c]) => fruit(x, y, z, r, l, c)),
-]);
-
-const MANGOES = [
-  [2.9, 3.25, 1.3], [-2.8, 3.35, 1.7], [1.2, 3.05, -3.05], [-0.8, 2.95, 3.2],
-  [3.3, 3.55, -0.35], [-3.2, 3.5, -0.4], [0.95, 3.05, 3.1], [-1.45, 3.25, -2.8],
-  [2.45, 3.1, 1.85], [-2.15, 3.15, 2.25], [1.8, 3.35, -2.45], [-0.3, 3.15, 3.55],
-];
-const mangoTrunk = () => mergeGeometries([
-  taperedLimb([[0, -0.25, 0], [0.08, 1.1, 0.02], [-0.02, 2.5, 0], [0, 4.8, 0]], (t) => 0.44 - t * 0.25, 8, 8, { buttress: 0.55, colorAt: barkShade(0x594c3f) }),
-  taperedLimb([[0, 1.85, 0], [1.1, 3.1, 0.32], [2.45, 4.6, 0.65]], (t) => 0.22 - t * 0.14, 6, 5, { colorAt: barkShade(0x54473b) }),
-  taperedLimb([[0, 2.0, 0], [-1.05, 3.25, 0.42], [-2.3, 4.7, 0.92]], (t) => 0.21 - t * 0.13, 6, 5, { colorAt: barkShade(0x54473b) }),
-  taperedLimb([[0, 2.15, 0], [0.22, 3.25, -1.05], [0.55, 4.5, -2.35]], (t) => 0.19 - t * 0.12, 6, 5, { colorAt: barkShade(0x504338) }),
-  taperedLimb([[0, 2.35, 0], [-0.25, 3.3, 1.15], [-0.45, 4.35, 2.35]], (t) => 0.17 - t * 0.11, 5, 5, { colorAt: barkShade(0x504338) }),
-  taperedLimb([[1.1, 3.1, 0.32], [1.45, 4.2, -0.65], [1.65, 5.1, -1.4]], (t) => 0.12 - t * 0.08, 4, 4, { colorAt: barkShade(0x4c4036) }),
-  ...MANGOES.map(([x, y, z], i) => fruit(x, y, z, 0.075, 0.115, i % 3 === 0 ? 0xd2a43a : i % 3 === 1 ? 0xb5a638 : 0xc97b32, 5, 3)),
-]);
-
-const palmBarkShade = () => {
-  const ridge = new THREE.Color(0x9b8e7d);
-  const groove = new THREE.Color(0x6e6253);
-  const moss = new THREE.Color(0x555c40);
-  return (out, t, _angle, i) => {
-    const band = (i % 2 === 0) ? 0.94 : 1.07;
-    out.copy(i % 2 === 0 ? groove : ridge).multiplyScalar(band);
-    if (t < 0.16) out.lerp(moss, (1 - t / 0.16) * 0.55);
-  };
-};
-
-const palmTrunk = () => mergeGeometries([
-  // Curved, flared, ringed coconut palm bole.
-  taperedLimb(
-    [[0, -0.25, 0], [0.16, 3.6, 0.04], [0.68, 7.8, 0.16], PALM_TOP],
-    (t) => {
-      const bole = Math.pow(Math.max(0, 1 - t / 0.14), 2.0) * 0.14;
-      const ring = Math.sin(t * Math.PI * 30) * 0.008;
-      return 0.2 - t * 0.075 + bole + ring;
-    },
-    16, 7, { colorAt: palmBarkShade() },
-  ),
-  // Smooth greenish-olive crownshaft wrapping the heart of the palm.
-  taperedLimb(
-    [[PALM_TOP[0] - 0.04, PALM_TOP[1] - 0.55, PALM_TOP[2] - 0.01], [PALM_TOP[0], PALM_TOP[1] + 0.18, PALM_TOP[2]]],
-    (t) => 0.145 + (1 - t) * 0.035,
-    3, 7, { colorAt: (out, t) => out.set(t < 0.35 ? 0x625a3c : 0x6f843a) },
-  ),
-  // Hanging cluster of green, olive, and golden king coconuts.
-  ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => {
-    const a = i * 0.63 + (i > 5 ? 0.3 : 0);
-    const r = 0.26 + (i % 3) * 0.065;
-    const dy = -0.28 - (i % 3) * 0.16;
-    const color = i % 4 === 0 ? 0xc89a38 : i % 4 === 1 ? 0x6d8e36 : i % 4 === 2 ? 0x899a3c : 0x9ea03e;
-    return fruit(PALM_TOP[0] + Math.cos(a) * r, PALM_TOP[1] + dy, PALM_TOP[2] + Math.sin(a) * r, 0.145, 0.19, color, 5, 3);
-  }),
-]);
-
-function buildFrond({ width, length, lift, droop, roll, yaw, color }) {
-  const frond = new THREE.PlaneGeometry(width, length, 2, 5).translate(0, length / 2, 0);
-  const { position } = frond.attributes;
-  for (let v = 0; v < position.count; v++) {
-    const t = position.getY(v) / length;
-    const x = position.getX(v);
-    const angle = lift - t * droop;
-    const arcY = Math.sin((lift + angle) * 0.5) * t * length;
-    const arcZ = Math.cos((lift + angle) * 0.5) * t * length;
-    // Authentic V-channel fold along the central midrib.
-    const fold = Math.abs(x) * (0.42 + t * 0.18);
-    position.setXYZ(v, x, arcY - fold, arcZ);
-  }
-  frond.rotateZ(roll);
-  frond.computeVertexNormals();
-  const { normal } = frond.attributes;
-  for (let v = 0; v < normal.count; v++) normal.setY(v, Math.abs(normal.getY(v)) + 0.45);
-  frond.rotateY(yaw).translate(...PALM_TOP);
-  const tint = new THREE.Color(color);
-  const shades = new Float32Array(position.count * 3);
-  for (let v = 0; v < position.count; v++) {
-    const dist = Math.hypot(position.getX(v) - PALM_TOP[0], position.getZ(v) - PALM_TOP[2]) / length;
-    const shade = 0.85 + Math.sin(Math.min(1, dist) * Math.PI * 0.8) * 0.25;
-    shades[v * 3] = tint.r * shade;
-    shades[v * 3 + 1] = tint.g * shade;
-    shades[v * 3 + 2] = tint.b * shade;
-  }
-  frond.setAttribute('color', new THREE.BufferAttribute(shades, 3));
-  return frond;
-}
-
-function palmCrown() {
-  const random = createRandom(419);
-  const fronds = [];
-  // 15 lush green fronds across 3 natural phyllotaxis tiers.
-  for (let i = 0; i < 15; i++) {
-    const tier = i < 4 ? 0 : i < 10 ? 1 : 2;
-    const lift = tier === 0 ? 1.28 + random() * 0.15 : tier === 1 ? 0.68 + random() * 0.16 : 0.14 + random() * 0.14;
-    const droop = tier === 0 ? 1.05 : tier === 1 ? 1.48 : 1.72;
-    const length = tier === 0 ? 4.2 + random() * 0.3 : tier === 1 ? 5.1 + random() * 0.35 : 4.8 + random() * 0.3;
-    const color = tier === 0 ? 0xffffff : tier === 1 ? 0xf4f6e2 : 0xdce0a0;
-    fronds.push(buildFrond({
-      width: 1.38 + (tier === 1 ? 0.16 : 0),
-      length,
-      lift,
-      droop,
-      roll: (random() - 0.5) * 0.22,
-      yaw: (i * 2.39996 + random() * 0.18) % (Math.PI * 2),
-      color,
-    }));
-  }
-  // 4 dry golden-brown hanging skirt fronds beneath the green crown.
-  for (let i = 0; i < 4; i++) {
-    fronds.push(buildFrond({
-      width: 1.12,
-      length: 3.4 + random() * 0.4,
-      lift: -0.62 - random() * 0.18,
-      droop: 0.72,
-      roll: (random() - 0.5) * 0.25,
-      yaw: i * 1.57 + 0.35 + (random() - 0.5) * 0.35,
-      color: i % 2 === 0 ? 0xab8c52 : 0x967948,
-    }));
-  }
-  return mergeGeometries(fronds);
-}
 
 function bananaStem() {
   const stem = taperedLimb(
@@ -712,24 +390,6 @@ export function createSpecies(uTime) {
   const canopy = swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), color: new THREE.Color(0.76, 0.72, 0.62), ...leaf }), 0.008, uTime, { mode: 'height', sss: 0.36 });
   const solid = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
 
-  const farCanopy = mergeGeometries([
-    paintVerticalAO(new THREE.IcosahedronGeometry(3.15, 1).scale(1.06, 0.76, 1.06).translate(0, 7.1, 0), 4.8, 9.6, 0x768268, 0xffffff),
-    paintVerticalAO(new THREE.IcosahedronGeometry(2.25, 0).scale(1, 0.78, 1).translate(2.0, 6.2, 0.85), 4.2, 8.2, 0x6e7b62, 0xf2f4e8),
-    paintVerticalAO(new THREE.IcosahedronGeometry(2.3, 0).scale(1, 0.8, 1).translate(-1.8, 6.4, -0.8), 4.2, 8.4, 0x6e7b62, 0xf2f4e8),
-    paintVerticalAO(new THREE.IcosahedronGeometry(1.9, 0).scale(1, 0.74, 1).translate(0.1, 6.1, 1.9), 4.4, 7.8, 0x6c7a60, 0xeaece0),
-    paintVertices(new THREE.CylinderGeometry(0.16, 0.3, 6, 5, 1, true).translate(0, 3, 0).toNonIndexed(), 0x8a6a52),
-  ]);
-  const farPalm = mergeGeometries([
-    ...[0, 1, 2, 3, 4, 5].map((i) => paintVertices(
-      new THREE.ConeGeometry(0.56, 4.3, 3).scale(1, 1, 0.55).rotateX(2.02).translate(0, -0.78, 1.85).rotateY(i * 1.0472).translate(...PALM_TOP),
-      i % 2 === 0 ? 0xffffff : 0xdfe4c8,
-    )),
-    paintVerticalAO(
-      new THREE.CylinderGeometry(0.12, 0.24, PALM_TOP[1], 5).rotateZ(-0.095).translate(PALM_TOP[0] / 2, PALM_TOP[1] / 2, 0),
-      0, PALM_TOP[1], 0x6e6858, 0x9c9278,
-    ),
-  ]);
-
   const frond = swaying(new THREE.MeshStandardMaterial({ map: frondTexture(), color: new THREE.Color(0.76, 0.72, 0.72), ...leaf }), 0.016, uTime, { mode: 'radial', pivot: PALM_TOP, sss: 0.42 });
   const paintedBark = groundedBarkMaterial(new THREE.MeshStandardMaterial({
     map: barkMap, color: new THREE.Color(5.6, 7.2, 9.8), normalMap: barkNormal, vertexColors: true, roughness: 0.92,
@@ -741,36 +401,10 @@ export function createSpecies(uTime) {
 
   [bark, canopy, solid, frond, paintedBark, banana, bananaStemMat].forEach((m) => { m.userData.shared = true; });
   return {
-    tree: {
-      near: [[canopyGeometry(SHADE_LOBES, 11, { core: 0.26, top: 1.16 }), canopy, true], [treeTrunk(), bark, false]],
-      far: [[farCanopy, solid, true]],
-      tints: [0xa3b360, 0x869e50, 0xb2b964, 0x76904c, 0x9ea856, 0x698246, 0x8fa356],
-      farTint: 0.36,
-      farSpread: [1, 1],
-    },
-    jackfruit: {
-      near: [[canopyGeometry(JACKFRUIT_LOBES, 10, { core: 0.25, top: 1.14, seed: 713 }), canopy, true], [jackfruitTrunk(), paintedBark, false]],
-      far: [],
-      tints: [0x658740, 0x5c7d39, 0x739148, 0x587634],
-      farForm: 'tree',
-      farTint: 0.34,
-      farSpread: [0.74, 1.08],
-    },
-    mango: {
-      near: [[canopyGeometry(MANGO_LOBES, 11, { flushChance: 0.16, core: 0.26, top: 1.16, seed: 503 }), canopy, true], [mangoTrunk(), paintedBark, false]],
-      far: [],
-      tints: [0x587a38, 0x68863e, 0x506f34, 0x7d8a42, 0x8e8344],
-      farForm: 'tree',
-      farTint: 0.34,
-      farSpread: [1.3, 0.74],
-    },
-    palm: {
-      near: [[palmCrown(), frond, true], [palmTrunk(), paintedBark, false]],
-      far: [[farPalm, solid, true]],
-      tints: [0x9aba56, 0x89ab4d, 0xaec262, 0x92b052],
-      farTint: 0.36,
-      farSpread: [1, 1],
-    },
+    tree: shadeTree(canopy, bark, solid),
+    jackfruit: jackfruitTree(canopy, paintedBark),
+    mango: mangoTree(canopy, paintedBark),
+    palm: coconutPalm(frond, paintedBark, solid),
     shrub: {
       near: [[canopyGeometry(SHRUB_LOBES, 7, { core: 0.44, top: 1.16, seed: 311 }), canopy, true]],
       far: [],
@@ -801,48 +435,26 @@ function groupByChunk(plants, formOf, size) {
 
 const PLAIN = [1, 1];
 
-function palmLean(x, z) {
-  return {
-    angle: 0.03 + hash(x + 31.7, z + 17.3) * 0.11,
-    direction: hash(x - 19.1, z + 43.9) * Math.PI * 2,
-  };
-}
-
-function palmCrownSize(x, z) {
-  return 0.8 + hash(x + 11.3, z - 23.7) * 0.48;
-}
-
-function plantMatrix(dummy, plant, species, isFar, part) {
-  const { x, z, scale } = plant;
-  const [wide, tall] = isFar ? species[plant.species].farSpread : PLAIN;
-  const height = scale * tall * (0.82 + hash(z, x) * 0.42);
-  let width = scale * wide;
-  let leanX = 0;
-  let leanZ = 0;
-  if (plant.species === 'palm') {
-    const lean = palmLean(x, z);
-    leanX = lean.angle * Math.cos(lean.direction);
-    leanZ = lean.angle * Math.sin(lean.direction);
-    if (isFar || part === 0) width = scale * (isFar ? wide : 1) * palmCrownSize(x, z);
-  }
-  dummy.position.set(x, heightAt(x, z), z);
-  dummy.rotation.set(leanX, hash(x, z) * Math.PI * 2, leanZ);
-  dummy.scale.set(width, height, width);
-  dummy.updateMatrix();
-  return dummy.matrix.clone();
-}
-
 function buildChunk(scene, culler, species, chunk, level) {
   const isFar = level === 'far';
+  // Mixed order, so drawing only the first half still leaves an even spread.
   if (isFar) chunk.plants.sort((a, b) => hash(a.z, a.x) - hash(b.z, b.x));
   const dummy = new THREE.Object3D();
+  const matrices = chunk.plants.map((plant) => {
+    const { x, z, scale } = plant;
+    const [wide, tall] = isFar ? species[plant.species].farSpread : PLAIN;
+    dummy.position.set(x, heightAt(x, z), z);
+    dummy.rotation.y = hash(x, z) * Math.PI * 2;
+    dummy.scale.set(scale * wide, scale * tall * (0.82 + hash(z, x) * 0.42), scale * wide);
+    dummy.updateMatrix();
+    return dummy.matrix.clone();
+  });
   const color = new THREE.Color();
   const tintOf = (plant) => {
     const { tints, farTint } = species[plant.species];
     return color.set(tints[Math.floor(hash(plant.z, plant.x + 7) * tints.length)]).multiplyScalar(isFar ? farTint : 1);
   };
-  species[chunk.form][level].forEach(([geometry, material, tinted], part) => {
-    const matrices = chunk.plants.map((plant) => plantMatrix(dummy, plant, species, isFar, part));
+  species[chunk.form][level].forEach(([geometry, material, tinted]) => {
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
     matrices.forEach((matrix, i) => {
       mesh.setMatrixAt(i, matrix);

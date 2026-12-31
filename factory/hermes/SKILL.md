@@ -1,7 +1,7 @@
 ---
 name: kerala-factory
 description: Check, start, stop, pause and explain the Kerala3D game factory and its agents on Spark.
-version: 1.0.1
+version: 1.0.2
 platforms: [linux]
 metadata:
   hermes:
@@ -84,7 +84,7 @@ The first line pauses pushes. The second resumes them.
 
 ## After an automatic stop
 
-The factory pauses itself at 87 °C, under 12 GB of free memory, or after five map failures in a row. The reason is in this file:
+The heat guard holds the model, or stops the factory, when the GPU, chip or disk gets hot, and resumes by itself. The reason is in `~/aswindev/kerala-loop/cooling`. This is normal and needs no action. The factory also stops under 12 GB of free memory or after five map failures in a row, and then it needs the user. The reason is in this file:
 
 ```bash
 cat ~/aswindev/kerala-loop/paused
