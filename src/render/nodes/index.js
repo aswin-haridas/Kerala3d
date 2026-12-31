@@ -5,5 +5,5 @@ export { worldMaterial } from './world.js';
 export { boulderMaterial, wildMaterial } from './wild.js';
 export { fieldMaterial } from './field.js';
 export { riverMirror, waterMaterial } from './water.js';
-export { airMaterial, driftingMist, fallingRain, spritePoints } from './air.js';
+export { airMaterial, driftingMist, spritePoints } from './air.js';
 export { barkMaterial, glassMaterial, rubberMaterial, simpleTreeMaterial, swayingMaterial, townMaterial, upNormalMaterial } from './objects.js';

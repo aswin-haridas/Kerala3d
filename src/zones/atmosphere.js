@@ -98,7 +98,7 @@ const PRESETS = [
     particleMode: 2.0,
     birdOpacity: 0.24,
     birdColor: 0x252c33,
-    rainOpacity: 0.38,
+    rainOpacity: 0.5,
     rainColor: 0xcfe2f3,
   },
 ];
@@ -409,39 +409,52 @@ const PARTICLE_FRAGMENT = `
   }
 `;
 
+// A drop falls 7 to 10 m a second. The eye blurs it into a short streak, along its own path less the camera's.
 const RAIN_VERTEX = `
-  attribute float aSpeed;
-  attribute float aTip;
+  attribute vec4 aDrop;
+  varying vec2 vSpot;
   varying float vAlpha;
   uniform float uTime;
   uniform vec3 uCamPos;
+  uniform vec3 uCamMove;
   uniform float uOpacity;
   uniform float uWind;
   uniform float uTravel;
+  uniform float uPixel;
 
   void main() {
-    vec3 span = vec3(50.0, 26.0, 50.0);
-    vec3 wind = vec3(-0.28, 0.0, 0.1);
-    float fall = uTime * aSpeed;
-    vec3 rel = mod(position + wind * uTravel * aSpeed - vec3(0.0, fall, 0.0) - uCamPos + span * 0.5, span) - span * 0.5;
-    rel.y += 3.0;
-    if (aTip > 0.5) {
-      rel += (wind * uWind - vec3(0.0, 1.0, 0.0)) * 0.85;
-    }
-    vec3 worldPos = uCamPos + rel;
-    float dist = length(rel.xz);
-    float fade = smoothstep(1.2, 4.5, dist) * (1.0 - smoothstep(15.0, 25.0, dist));
-    vAlpha = uOpacity * fade * (aTip > 0.5 ? 0.35 : 1.0);
-    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+    bool isNear = aDrop.w > 0.62;
+    bool isFar = aDrop.w < 0.3;
+    vec3 span = isNear ? vec3(12.0, 8.0, 12.0) : isFar ? vec3(70.0, 26.0, 70.0) : vec3(28.0, 15.0, 28.0);
+    vec3 wind = vec3(-3.4, 0.0, 1.2);
+    float fall = 7.0 + 3.0 * fract(aDrop.w * 17.3);
+    vec3 moved = aDrop.xyz * span + wind * uTravel - vec3(0.0, uTime * fall, 0.0);
+    vec3 rel = mod(moved - uCamPos + span * 0.5, span) - span * 0.5;
+    if (isFar) rel.y += 5.0;
+    vec3 streak = (wind * uWind - vec3(0.0, fall, 0.0) - uCamMove) * 0.03;
+    streak *= min(1.0, 0.9 / length(streak));
+    vec3 spot = rel + streak * position.y;
+    float away = max(length(rel), 0.01);
+    float real = 0.0035 + 0.0025 * fract(aDrop.w * 31.7);
+    float wide = max(real, away * uPixel * 1.3);
+    spot += normalize(cross(streak, rel)) * position.x * wide;
+    float far = isNear ? 6.0 : isFar ? 35.0 : 14.0;
+    float gust = 0.7 + 0.3 * sin((uCamPos.x + rel.x) * 0.13 + uTime * 0.9) * sin((uCamPos.z + rel.z) * 0.11 - uTime * 0.7);
+    vAlpha = uOpacity * gust * smoothstep(0.7, 1.8, away) * (1.0 - smoothstep(far * 0.6, far, away)) * mix(0.45, 1.0, min(1.0, real / wide));
+    vSpot = position.xy;
+    gl_Position = projectionMatrix * viewMatrix * vec4(uCamPos + spot, 1.0);
   }
 `;
 
 const RAIN_FRAGMENT = `
+  varying vec2 vSpot;
   varying float vAlpha;
   uniform vec3 uRainColor;
   void main() {
-    if (vAlpha < 0.005) discard;
-    gl_FragColor = vec4(uRainColor, vAlpha);
+    float ends = smoothstep(0.0, 0.35, vSpot.y) * (1.0 - smoothstep(0.65, 1.0, vSpot.y));
+    float alpha = vAlpha * ends * (1.0 - vSpot.x * vSpot.x);
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(uRainColor, alpha);
   }
 `;
 
@@ -627,56 +640,39 @@ function createLifeParticles() {
   return points;
 }
 
-function createRainSheets() {
-  const COUNT = 3200;
-  const rnd = mulberry32(1903);
-  const pos = new Float32Array(COUNT * 2 * 3);
-  const speeds = new Float32Array(COUNT * 2);
-  const tips = new Float32Array(COUNT * 2);
-  for (let i = 0; i < COUNT; i++) {
-    const rx = (rnd() - 0.5) * 50;
-    const ry = rnd() * 26;
-    const rz = (rnd() - 0.5) * 50;
-    const spd = 23 + rnd() * 15;
-    const v = i * 2;
-    pos[v * 3] = rx;
-    pos[v * 3 + 1] = ry;
-    pos[v * 3 + 2] = rz;
-    pos[(v + 1) * 3] = rx;
-    pos[(v + 1) * 3 + 1] = ry;
-    pos[(v + 1) * 3 + 2] = rz;
-    speeds[v] = spd;
-    speeds[v + 1] = spd;
-    tips[v] = 0;
-    tips[v + 1] = 1;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
-  geo.setAttribute('aTip', new THREE.BufferAttribute(tips, 1));
-
-  const mat = skyMaterial('rain', {
+const RAINDROPS = 14000;
+function createRain() {
+  const random = mulberry32(1903);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('aDrop', new THREE.InstancedBufferAttribute(Float32Array.from({ length: RAINDROPS * 4 }, random), 4));
+  geometry.instanceCount = RAINDROPS;
+  const material = skyMaterial('rain', {
     vertexShader: RAIN_VERTEX,
     fragmentShader: RAIN_FRAGMENT,
     transparent: true,
     depthWrite: false,
-    depthTest: true,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
     fog: false,
     uniforms: {
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3() },
+      uCamMove: { value: new THREE.Vector3() },
       uOpacity: { value: 0 },
       uWind: { value: 0 },
       uTravel: { value: 0 },
-      uRainColor: { value: new THREE.Color(PRESETS[3].rainColor) },
+      uPixel: { value: 0.001 },
+      uRainColor: { value: new THREE.Color() },
     },
   });
-  const lines = nodes ? nodes.fallingRain(geo, mat) : new THREE.LineSegments(geo, mat);
-  lines.frustumCulled = false;
-  lines.visible = false;
-  lines.renderOrder = 4;
-  lines.name = 'atmosphere-rain';
-  return lines;
+  const rain = new THREE.Mesh(geometry, material);
+  rain.frustumCulled = false;
+  rain.visible = false;
+  rain.renderOrder = 4;
+  rain.name = 'atmosphere-rain';
+  return rain;
 }
 
 function createBirdFlock() {
@@ -748,7 +744,9 @@ export function createAtmosphere(scene) {
   const clouds = createCloudDome();
   const mist = createMistWisps();
   const particles = createLifeParticles();
-  const rain = createRainSheets();
+  const rain = createRain();
+  const lastCamera = new THREE.Vector3();
+  const moved = new THREE.Vector3();
   const birds = createBirdFlock();
 
   scene.add(clouds);
@@ -757,6 +755,7 @@ export function createAtmosphere(scene) {
   scene.add(rain);
   scene.add(birds);
 
+  const tint = new THREE.Color();
   let active = PRESETS[0];
   let drift = 0;
   let lastTime = 0;
@@ -803,7 +802,9 @@ export function createAtmosphere(scene) {
       const ru = rain.material.uniforms;
       ru.uOpacity.value = p.rainOpacity;
       ru.uWind.value = weather.wind;
-      ru.uRainColor.value.setHex(p.rainColor);
+      // Water shows the sky it hangs in, so rain is a little brighter than the haze behind it.
+      ru.uRainColor.value.setHex(fogHex).lerp(tint.setHex(p.rainColor), 0.3);
+      rain.geometry.instanceCount = Math.round(RAINDROPS * Math.min(1, 0.2 + 0.8 * weather.rain));
 
       const bu = birds.material.uniforms;
       bu.uColor.value.setHex(p.birdColor);
@@ -854,7 +855,11 @@ export function createAtmosphere(scene) {
         ru.uTime.value = time;
         ru.uTravel.value += dt * ru.uWind.value;
         ru.uCamPos.value.set(cx, cy, cz);
+        ru.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / window.innerHeight;
+        moved.set(cx, cy, cz).sub(lastCamera).divideScalar(Math.max(dt, 1e-3));
+        if (moved.length() < 90) ru.uCamMove.value.lerp(moved, 0.2); // not when the camera jumps
       }
+      lastCamera.set(cx, cy, cz);
 
       if (birds.visible) {
         const bu = birds.material.uniforms;

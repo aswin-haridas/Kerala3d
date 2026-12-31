@@ -14,10 +14,14 @@ import { inCamp, MOUNTAIN_STARTS, onHills, FLATS } from '../offroad/region.js';
 import { AIRPORT_STARTS, createAirport, inAirport, onAirportBuildingClearance, onAirportClearance } from '../airport/index.js';
 import { STADIUM_STARTS, createStadium, inStadium, onStadiumBuildingClearance, onStadiumClearance } from '../stadium/index.js';
 import { FORTKOCHI_STARTS, createFortKochi, inFortKochi, onFortKochiBuildingClearance, onFortKochiClearance } from '../fortkochi/index.js';
+import { createSights } from '../sights/show.js';
+import { isSight, SIGHT_STARTS } from '../sights/sights.js';
+import { createDams } from '../dams/show.js';
+import { crestAt, DAM_STARTS, isDammed } from '../dams/dams.js';
 import { view } from '../render/viewDistance.js';
 import { ATTRACTION_STARTS, createAttractions, isCleared } from '../attractions/attractions.js';
 
-export const starts = { ...index.starts, ...MOUNTAIN_STARTS, ...ATTRACTION_STARTS, ...AIRPORT_STARTS, ...STADIUM_STARTS, ...FORTKOCHI_STARTS };
+export const starts = { ...index.starts, ...MOUNTAIN_STARTS, ...ATTRACTION_STARTS, ...DAM_STARTS, ...SIGHT_STARTS, ...AIRPORT_STARTS, ...STADIUM_STARTS, ...FORTKOCHI_STARTS };
 function standsOnLandmark(ring) {
   for (let i = 0; i + 1 < ring.length; i += 2) {
     const [x, z] = [ring[i] / 10, ring[i + 1] / 10];
@@ -161,12 +165,13 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
       triangle(a, c, d, color);
     }
   }
-  /** A round joint. Given the rise per metre of each road that ends here, it lies along the lowest of them. */
-  function disc(x, z, radius, y, color, rises = []) {
+  /** A round joint. Given the rise per metre of each road that ends here, it lies along the lowest of them, but flat on a dam. */
+  function disc(x, z, level, radius, y, color, rises = []) {
+    const tilted = rises.length > 0 && crestAt(x, z) === null;
     const at = (i) => {
       const [dx, dz] = [Math.cos((i * Math.PI) / 4) * radius, Math.sin((i * Math.PI) / 4) * radius];
-      const rise = rises.length ? Math.min(...rises.map(([east, south]) => east * dx + south * dz)) : 0;
-      return [x + dx, heightAt(x, z) + y + rise, z + dz];
+      const rise = tilted ? Math.min(...rises.map(([east, south]) => east * dx + south * dz)) : 0;
+      return [x + dx, level + y + rise, z + dz];
     };
     for (let i = 1; i < 7; i++) triangle(at(0), at(i + 1), at(i), color);
   }
@@ -194,10 +199,10 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
     // On a slope, a side road would stick out above the wider road it meets, so it stops at the edge.
     const open = cut ? clearRuns([x, z], [dx, dz], length, place, (a, b) => near(a, b).filter((other) => other[4] > width)) : [[0, length]];
     for (const [from, to] of open) strip(road, from, to, 0, width, level, color);
-    if (before === null && open[0]?.[0] === 0) disc(x, z, width / 2, level, color, cut ? [riseOf(cut[0])] : []);
+    if (before === null && open[0]?.[0] === 0) disc(x, z, road.profile[0][1], width / 2, level, color, cut ? [riseOf(cut[0])] : []);
     if (open.at(-1)?.[1] === length) {
       const next = after !== null && cutOf(n + 1);
-      disc(u, v, width / 2, level, color, cut ? [cut.at(-1), ...(next ? [next[0]] : [])].map(riseOf) : []);
+      disc(u, v, road.profile.at(-1)[1], width / 2, level, color, cut ? [cut.at(-1), ...(next ? [next[0]] : [])].map(riseOf) : []);
     }
     if (width < 6) continue;
     const paint = (offset, thickness, height, pieces) => {
@@ -219,8 +224,8 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
     if (removed.has(place) || record[0] > 0) continue;
     if (place % BUILDINGS_AT_ONCE === 0) yield;
     const value = record[0] / 10;
-    if (inOriginal(record[1][0] / 10, record[1][1] / 10) || isCleared(record[1][0] / 10, record[1][1] / 10)) continue;
-    if (standsOnLandmark(record[1])) continue;
+    if (inOriginal(record[1][0] / 10, record[1][1] / 10) || isCleared(record[1][0] / 10, record[1][1] / 10) || isSight(record[1][0] / 10, record[1][1] / 10)) continue;
+    if (standsOnLandmark(record[1]) || (place >= mappedCount && isDammed(record[1][0] / 10, record[1][1] / 10))) continue;
     const mapped = ringsOf(record);
     const outline = clearOutline(mapped, near);
     if (!outline.length) continue;
@@ -275,7 +280,7 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
   mesh.receiveShadow = true;
   const palms = heightAt(originX, originZ) > PALM_LINE ? 0 : style.trees; // coconuts do not grow that high
   const spots = placeTrees(roads, corners, colliders, palms).filter(
-    ([tx, tz]) => !onAirportClearance(tx, tz) && !onStadiumClearance(tx, tz) && !onFortKochiClearance(tx, tz),
+    ([tx, tz]) => !onAirportClearance(tx, tz) && !onStadiumClearance(tx, tz) && !onFortKochiClearance(tx, tz) && !isDammed(tx, tz) && !isSight(tx, tz),
   );
   yield;
   const trees = buildTrees(spots, treeLooks, heightAt, originX, originZ);
@@ -310,63 +315,6 @@ export async function findRoad(x, z) {
   const found = await Promise.all([...names].filter((name) => packs.has(name))
     .map(async (name) => nearestRoad(Object.values(await download(name)).flat(), x, z)));
   return found.reduce((best, hit) => (hit.distance < best.distance ? hit : best), { distance: Infinity });
-}
-
-const KEEP_ROAD_PACKS = 120;
-const ROAD_PACKS_AT_ONCE = 6;
-const MAJOR_ROAD_WIDTH = 55;
-
-function roadPaths(records, originX, originZ) {
-  const major = new Path2D();
-  const minor = new Path2D();
-  for (const record of records) {
-    if (record[0] < 0) continue;
-    const path = record[0] >= MAJOR_ROAD_WIDTH ? major : minor;
-    path.moveTo(record[1] / 10 - originX, record[2] / 10 - originZ);
-    for (let i = 3; i < record.length; i += 2) path.lineTo(record[i] / 10 - originX, record[i + 1] / 10 - originZ);
-  }
-  return { origin: [originX, originZ], major, minor };
-}
-
-export function packRoads(onLoad) {
-  const loaded = new Map();
-  let loading = 0;
-
-  async function load(name) {
-    loading++;
-    loaded.set(name, {});
-    try {
-      const cells = Object.entries(await download(name)).map(([key, records]) => {
-        const [i, j] = key.split('_').map(Number);
-        return roadPaths(records, i * size, j * size);
-      });
-      loaded.set(name, { cells });
-    } catch (error) {
-      console.error(error);
-      loaded.set(name, { retryAt: performance.now() + 15000 });
-    } finally {
-      loading--;
-      onLoad();
-    }
-  }
-
-  return ({ x0, x1, z0, z1 }) => {
-    const visible = [];
-    for (let i = Math.floor(x0 / PACK_SPAN); i <= Math.floor(x1 / PACK_SPAN); i++) {
-      for (let j = Math.floor(z0 / PACK_SPAN); j <= Math.floor(z1 / PACK_SPAN); j++) {
-        const name = `${i}_${j}`;
-        if (!packs.has(name)) continue;
-        const entry = loaded.get(name);
-        if ((!entry || entry.retryAt < performance.now()) && loading < ROAD_PACKS_AT_ONCE) load(name);
-        if (!entry?.cells) continue;
-        loaded.delete(name);
-        loaded.set(name, entry);
-        visible.push(...entry.cells.filter(({ origin: [x, z] }) => x < x1 && x + size > x0 && z < z1 && z + size > z0));
-      }
-    }
-    while (loaded.size > KEEP_ROAD_PACKS) loaded.delete(loaded.keys().next().value);
-    return visible;
-  };
 }
 
 async function readDetail(name, fallback) {
@@ -404,6 +352,8 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   const showSatelliteAround = createSatelliteGround(scene);
   const trees = createKeralaTrees(scene, species, uTime);
   const attractions = createAttractions(scene);
+  const dams = createDams(scene, uTime);
+  const sights = createSights(scene, uTime);
   let pending = false;
   let missing = false;
   let job = null;
@@ -421,7 +371,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   const mountains = createMountainGround(scene, species, {
     uTime,
     isReady: (x, z, span) => heightsReady(x + span / 2, z + span / 2, span / 2) && [0, span].every((dx) => [0, span].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))),
-    isBlocked: (x, z) => inCamp(x, z, 8) || !!active.get(Math.floor(x / size) + '_' + Math.floor(z / size))?.colliders.blocks(x, z, 2.5),
+    isBlocked: (x, z) => inCamp(x, z, 8) || isDammed(x, z) || isSight(x, z) || !!active.get(Math.floor(x / size) + '_' + Math.floor(z / size))?.colliders.blocks(x, z, 2.5),
   });
   const airport = createAirport(scene);
   const stadium = createStadium(scene);
@@ -464,6 +414,8 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     const viewCam = !showAll ? args[0] ?? null : null;
     showSatelliteAround(x, z, viewCam);
     attractions.update(x, z, viewCam);
+    dams.update(x, z);
+    sights.update(x, z);
     const i = Math.floor(x / size),
       j = Math.floor(z / size);
     keep.clear();
@@ -593,6 +545,8 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
       }
       pushAll(results, mountains.near(x, z));
       pushAll(results, attractions.near(x, z));
+      pushAll(results, dams.near(x, z));
+      pushAll(results, sights.near(x, z));
       pushAll(results, airport.near(x, z));
       pushAll(results, stadium.near(x, z));
       pushAll(results, fortKochi.near(x, z));

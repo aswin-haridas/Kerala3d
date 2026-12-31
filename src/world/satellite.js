@@ -2,13 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLATS } from '../offroad/region.js';
 import { view } from '../render/viewDistance.js';
+import { createTileStore, tileUrl } from './tileStore.js';
 import { wildSurface } from '../zones/wildGround.js';
 
-const TILES = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g';
 const SHARPEST = 14;
 const COARSEST = 5;
-const KEEP_IMAGES = 600;
-const RETRY_MS = 15000;
 const ORIGIN = { lat: 10.0795, lon: 76.342, x: 176.77, z: -49.49 };
 const METRES_PER_LAT = 110600;
 const METRES_PER_LON = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
@@ -43,64 +41,53 @@ export const zoomFor = (metresPerPixel) => (
   Math.min(SHARPEST, Math.max(COARSEST, Math.round(mercatorZoom(metresPerPixel))))
 );
 
-const tileUrl = (column, row, zoom) => `${TILES}/${zoom}/${row}/${column}.jpg`;
+const store = createTileStore();
 
-function createImageStore(onChange) {
-  const images = new Map();
+function tilesIn(view, zoom) {
+  const [firstColumn, firstRow] = tileAt(view.x0, view.z0, zoom);
+  const [lastColumn, lastRow] = tileAt(view.x1, view.z1, zoom);
+  const [middleColumn, middleRow] = [(firstColumn + lastColumn) / 2, (firstRow + lastRow) / 2];
+  const tiles = [];
+  for (let column = firstColumn; column <= lastColumn; column++) for (let row = firstRow; row <= lastRow; row++) tiles.push([column, row, zoom]);
+  return tiles.sort((a, b) => Math.hypot(a[0] - middleColumn, a[1] - middleRow) - Math.hypot(b[0] - middleColumn, b[1] - middleRow));
+}
 
-  function request(url) {
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.onload = onChange;
-    image.onerror = () => {
-      image.retryAt = performance.now() + RETRY_MS;
-      onChange();
-    };
-    image.src = url;
-    return image;
+/** The sharpest loaded picture that covers a tile, and which part of it does. */
+export function bestPicture(get, column, row, zoom) {
+  for (let up = 0; zoom - up >= COARSEST; up++) {
+    const picture = get(column >> up, row >> up, zoom - up);
+    if (picture) return { picture, share: 1 / 2 ** up, left: (column % 2 ** up) / 2 ** up, top: (row % 2 ** up) / 2 ** up };
   }
-
-  return (url) => {
-    let image = images.get(url);
-    images.delete(url);
-    if (!image || image.retryAt < performance.now()) image = request(url);
-    images.set(url, image);
-    if (images.size > KEEP_IMAGES) images.delete(images.keys().next().value);
-    return image;
-  };
+  return null;
 }
 
 export function createSatelliteMap(onChange) {
-  const imageFor = createImageStore(onChange);
-
-  function drawLevel(ctx, view, zoom) {
-    let loaded = 0;
-    let pending = 0;
-    const [firstColumn, firstRow] = tileAt(view.x0, view.z0, zoom);
-    const [lastColumn, lastRow] = tileAt(view.x1, view.z1, zoom);
-    for (let column = firstColumn; column <= lastColumn; column++) {
-      for (let row = firstRow; row <= lastRow; row++) {
-        const image = imageFor(tileUrl(column, row, zoom));
-        if (!image.naturalWidth) {
-          if (!image.retryAt) pending++;
-          continue;
-        }
-        loaded++;
-        const { x0, x1, z0, z1 } = tileBounds(column, row, zoom);
-        const left = Math.floor((x0 - view.x0) / view.metresPerPixel);
-        const top = Math.floor((z0 - view.z0) / view.metresPerPixel);
-        const right = Math.ceil((x1 - view.x0) / view.metresPerPixel);
-        const bottom = Math.ceil((z1 - view.z0) / view.metresPerPixel);
-        ctx.drawImage(image, left, top, right - left, bottom - top);
-      }
-    }
-    return { loaded, pending };
-  }
-
+  let lastWanted = '';
   return (ctx, view) => {
     const zoom = zoomFor(view.metresPerPixel);
-    if (zoom - 3 >= COARSEST) drawLevel(ctx, view, zoom - 3);
-    return drawLevel(ctx, view, zoom);
+    const tiles = tilesIn(view, zoom);
+    let loaded = 0;
+    let pending = 0;
+    for (const [column, row] of tiles) {
+      const best = bestPicture(store.get, column, row, zoom);
+      if (best?.share !== 1 && !store.hasFailed(column, row, zoom)) pending++;
+      if (!best) continue;
+      loaded++;
+      const { picture, share, left, top } = best;
+      const { x0, x1, z0, z1 } = tileBounds(column, row, zoom);
+      const [x, y] = [Math.floor((x0 - view.x0) / view.metresPerPixel), Math.floor((z0 - view.z0) / view.metresPerPixel)];
+      const [right, bottom] = [Math.ceil((x1 - view.x0) / view.metresPerPixel), Math.ceil((z1 - view.z0) / view.metresPerPixel)];
+      const { width, height } = picture;
+      ctx.drawImage(picture, left * width, top * height, share * width, share * height, x, y, right - x, bottom - y);
+    }
+    const wanted = [zoom, ...tiles[0], tiles.length].join();
+    if (wanted !== lastWanted) {
+      lastWanted = wanted;
+      // A few wide pictures first, so that the whole view fills at once and then sharpens.
+      const wide = Math.max(COARSEST, zoom - 3);
+      store.want(onChange, wide < zoom ? [...tilesIn(view, wide), ...tiles] : tiles);
+    }
+    return { loaded, pending };
   };
 }
 

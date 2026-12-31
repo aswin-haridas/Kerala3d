@@ -67,6 +67,27 @@ export function createKit(roads = []) {
       const { radius, height = radius, sides = 16 } = part;
       place(new THREE.SphereGeometry(radius, sides, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, height / radius, 1), part);
     },
+    /** An egg shape, x y z being its middle. */
+    ball(part) {
+      place(new THREE.SphereGeometry(1, 12, 8).scale(part.width / 2, part.height / 2, part.depth / 2), part);
+    },
+    /** A round limb through points of [x, y, z, radius], deep being its thickness along z. */
+    limb({ points, sides = 12, deep = 1, ...part }) {
+      const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+      const steps = (points.length - 1) * 5;
+      const tube = new THREE.TubeGeometry(curve, steps, 1, sides);
+      const { position } = tube.attributes;
+      for (let i = 0; i <= steps; i++) {
+        const middle = curve.getPointAt(i / steps);
+        const along = curve.getUtoTmapping(i / steps) * (points.length - 1);
+        const from = Math.min(points.length - 2, Math.floor(along));
+        const radius = THREE.MathUtils.lerp(points[from][3], points[from + 1][3], along - from);
+        for (let k = i * (sides + 1); k < (i + 1) * (sides + 1); k++) {
+          position.setXYZ(k, middle.x + (position.getX(k) - middle.x) * radius, middle.y + (position.getY(k) - middle.y) * radius, middle.z + (position.getZ(k) - middle.z) * radius * deep);
+        }
+      }
+      place(tube, part);
+    },
     gableRoof(part) {
       place(gable(part.width, part.height, part.depth), part);
     },
