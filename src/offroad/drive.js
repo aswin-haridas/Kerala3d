@@ -3,7 +3,6 @@ import { collide } from '../drive/car.js';
 import { surfaceName } from './mountains.js';
 import { createVehicle, MASS_CENTRE, STATIC_LENGTH, STEP } from './vehicle.js';
 
-export const wheelCorner = (name = '') => /(?:^|_)wheel_(fl|fr|rl|rr)/.exec(name)?.[1];
 const PARKED_SPEED = 0.6; // below this, with no pedal pressed, the car holds itself on a slope
 const TIPPED = 0.4; // how upright the roof still points when the car counts as turned over
 
@@ -64,24 +63,22 @@ export function createMountainDrive(terrain) {
     car.accel = dt > 0 ? (car.speed - speedBefore) / dt : 0;
   }
 
-  /** Place the car's body, and each wheel that says which corner it belongs to. */
+  /** Place the car's body, and each wheel on the suspension of its own corner. */
   function pose(body, wheels) {
     body.quaternion.copy(vehicle.quaternion);
     body.position.copy(origin);
     for (const pivot of wheels) {
-      const wheel = wheelFor(pivot);
+      const wheel = wheelAt(pivot.position);
       if (!wheel) continue;
       pivot.userData.restY ??= pivot.position.y;
       posed.add(pivot);
       pivot.position.y = pivot.userData.restY + STATIC_LENGTH - wheel.length;
-      pivot.rotation.set(wheel.angle, wheel.front ? vehicle.steer : 0, 0, 'YXZ');
+      pivot.rotation.set(0, wheel.front ? vehicle.steer : 0, 0, 'YXZ');
+      (pivot.userData.spinning ?? pivot).rotation.x = wheel.angle * vehicle.wheelRadius / pivot.userData.radius;
     }
   }
 
-  const wheelFor = (pivot) => {
-    const corner = wheelCorner(pivot.children[0]?.name);
-    return vehicle.wheels.find(({ id }) => id === corner);
-  };
+  const wheelAt = ({ x, z }) => vehicle.wheels.find(({ at }) => at.x * x > 0 && at.z * z > 0);
 
   function leave() {
     active = false;
