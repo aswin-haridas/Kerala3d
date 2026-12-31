@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { UNREFLECTED_LAYER } from '../render/batch.js';
 import { createContactShadows } from '../render/contactShadows.js';
+import { nodes } from '../render/nodes.js';
 
 const FOLDER = 'models/people/';
 const MOST = 48; // people of one look drawn at once
@@ -36,6 +37,7 @@ const POSE = `
 
 // The walk is stored as finished poses, so a whole street of people is one draw per look.
 function usePoses(material, poses, frames) {
+  if (nodes) return nodes.posedMaterial(material, { poses, frames });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPoses = { value: poses };
     shader.vertexShader = shader.vertexShader
@@ -55,6 +57,15 @@ function usePoses(material, poses, frames) {
   return material;
 }
 
+function poseTable(values, vertices, rows) {
+  const table = nodes
+    ? new THREE.DataTexture(Int32Array.from(values), vertices, rows, THREE.RGBAIntegerFormat, THREE.IntType)
+    : new THREE.DataTexture(values, vertices, rows, THREE.RGBAIntegerFormat, THREE.ShortType);
+  if (!nodes) table.internalFormat = 'RGBA16I';
+  table.needsUpdate = true;
+  return table;
+}
+
 async function loadLooks() {
   const read = async (name, kind) => {
     const response = await fetch(FOLDER + name);
@@ -63,9 +74,7 @@ async function loadLooks() {
   };
   const [list, buffer] = await Promise.all([read('people.json', 'json'), read('people.bin', 'arrayBuffer')]);
   return list.map(({ id, vertices, indices, frames, seconds, speed, poses, uv, index }) => {
-    const table = new THREE.DataTexture(new Int16Array(buffer, poses, vertices * (frames + 1) * 4), vertices, frames + 1, THREE.RGBAIntegerFormat, THREE.ShortType);
-    table.internalFormat = 'RGBA16I';
-    table.needsUpdate = true;
+    const table = poseTable(new Int16Array(buffer, poses, vertices * (frames + 1) * 4), vertices, frames + 1);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices * 3), 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vertices * 3), 3));
@@ -75,7 +84,7 @@ async function loadLooks() {
     geometry.setAttribute('aStep', step);
     const material = usePoses(new THREE.MeshStandardMaterial({ map: personTexture(id), alphaTest: 0.5, roughness: 0.85, side: THREE.DoubleSide }), table, frames);
     const mesh = new THREE.InstancedMesh(geometry, material, MOST);
-    mesh.customDepthMaterial = usePoses(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), table, frames);
+    if (!nodes) mesh.customDepthMaterial = usePoses(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), table, frames);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.layers.set(UNREFLECTED_LAYER);

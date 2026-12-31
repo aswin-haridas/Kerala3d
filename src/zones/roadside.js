@@ -10,6 +10,7 @@ import { createTexture } from './materials.js';
 import { metroJuiceModel } from './metroJuice.js';
 import { ROAD_POLES, roadClearance, ROAD_POLE_LINKS, spanWires, wireMesh } from './roads.js';
 import { containerModel, propertyBoardModel, teaShopBoardModel, travellerVanModel, yardGateModel } from './yardProps.js';
+import { nodes } from '../render/nodes.js';
 
 const { oldWall, vines, bushes, kerb, parapets, stripedGuard, noticeBoard, banner, creepers, shopPaving, yardMouth, ...spots } = geo.roadside;
 
@@ -318,6 +319,7 @@ function buildGreenery(scene, { culler, species }) {
 
   const makeFoliageMaterial = (roughness, key) => {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness });
+    if (nodes) return nodes.upNormalMaterial(mat);
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',

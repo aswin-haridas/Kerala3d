@@ -28,10 +28,11 @@ const LOOKUPS = `
   uniform sampler2D uRoads;
   uniform vec3 uRoadBox;
 `;
+const DETAIL_RADIUS = CHUNK * (VIEW - 1.6);
 const DUCK = `
   #ifdef DISTANT_HILLS
     // Detailed ground covers the area around the car, so the coarse hills duck under it.
-    if (distance(vWildXZ, uDetailCentre) < ${(CHUNK * (VIEW - 1.6)).toFixed(1)}) transformed.y -= 60.0;
+    if (distance(vWildXZ, uDetailCentre) < ${DETAIL_RADIUS.toFixed(1)}) transformed.y -= 60.0;
   #endif`;
 
 function gridIndex(cells) {
@@ -117,11 +118,15 @@ export function createMountainGround(scene, species, surroundings) {
     uRoadBox: { value: roadBox },
   };
   const surface = {
-    photo: 'texture2D(uPhoto, (vWildXZ - uPhotoBox.xy) / uPhotoBox.zw).rgb', uniforms, declarations: LOOKUPS, vertex: DUCK, zones: true,
+    photo: 'texture2D(uPhoto, (vWildXZ - uPhotoBox.xy) / uPhotoBox.zw).rgb', uniforms, declarations: LOOKUPS, vertex: DUCK, zones: true, maps: { photo: { map: photo, box: uniforms.uPhotoBox } },
+  };
+  const distantSurface = {
+    ...surface,
+    maps: { ...surface.maps, roads: { map: roadMap, box: uniforms.uRoadBox }, detail: { centre: uniforms.uDetailCentre, radius: DETAIL_RADIUS } },
   };
   const material = wildSurface(new THREE.MeshStandardMaterial(), surface);
-  const distantMaterial = wildSurface(new THREE.MeshStandardMaterial(), surface);
-  distantMaterial.defines.DISTANT_HILLS = '';
+  const distantMaterial = wildSurface(new THREE.MeshStandardMaterial(), distantSurface);
+  if (distantMaterial.defines) distantMaterial.defines.DISTANT_HILLS = '';
 
   const hills = [];
   function buildHills() {
