@@ -409,7 +409,7 @@ export function createMaterials() {
   const [sheet, pavers] = [sheetTexture(), paverTexture()];
   const [sheetNormal, paverNormal] = [normalMapFromCanvas(sheet.image, 4.0), normalMapFromCanvas(pavers.image, 5.0)];
   const materials = {
-    facade: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.85 }), paintedWindows, { look: ['windows'], ...ON_WALLS }),
+    facade: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 0.85 }), paintedWindows, { look: ['windows'], ...ON_WALLS, relief: 'float relief = 0.0; roughnessFactor = mix(roughnessFactor, 0.1, opening);' }),
     plaster: weatheredPlaster,
     oldWall,
     concrete,

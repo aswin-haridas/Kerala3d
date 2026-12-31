@@ -1017,7 +1017,7 @@ function scatterWrapped(tuft, material, count, seed) {
     mesh.setMatrixAt(i, dummy.matrix);
   }
   mesh.frustumCulled = false;
-  mesh.receiveShadow = false;
+  mesh.receiveShadow = true;
   return mesh;
 }
 

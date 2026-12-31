@@ -34,7 +34,7 @@ class LeafLighting extends PhysicalLightingModel {
     const sun = sunOf(builder);
     if (sun) {
       const backLit = max(dot(positionViewDirection, sun.direction.negate()), 1e-4).pow(2.5);
-      const underside = select(frontFacing, 0, 0.16);
+      const underside = select(frontFacing, 0.05, 0.11);
       reflectedLight.directDiffuse.addAssign(rgb.mul(sun.color).mul(
         vec3(1.1, 1.12, 0.4).mul(backLit).mul(leafExposure).mul(this.translucency).add(vec3(0.95, 1.08, 0.62).mul(underside)),
       ));

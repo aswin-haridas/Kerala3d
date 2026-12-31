@@ -349,7 +349,7 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if ( NUM_DIR_LIGHTS > 0 )
           float backLit = pow(max(dot(geometryViewDir, -directionalLights[0].direction), 1e-4), 2.5);
-          float underside = gl_FrontFacing ? 0.0 : 0.16;
+          float underside = gl_FrontFacing ? 0.05 : 0.11; // sunlight scattered through the crown keeps the shaded side green
           reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * (vec3(1.1, 1.12, 0.4) * backLit * vLeafExposure * ${sss.toFixed(2)} + vec3(0.95, 1.08, 0.62) * underside);
         #endif
         ${isCards ? MATTE_LEAVES : ''}`);

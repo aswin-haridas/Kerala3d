@@ -54,6 +54,7 @@ import { assembleBmw } from './models/bmwE30.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { createSharpness } from './render/sharpness.js';
+import { createSurroundings } from './render/surroundings.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
 
@@ -126,7 +127,8 @@ const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x8a7a55, 0.95);
 scene.add(hemiLight);
 
 const sunDirVec = new THREE.Vector3();
-const SHADOW_HALF = 105;
+const SHADOW_HALF = 80;
+const SHADOW_AHEAD = 50;
 const SHADOW_MAP_SIZE = 2048;
 const SUN_DISTANCE = 220;
 const SHADOW_HEIGHT_STEP = 8;
@@ -155,6 +157,7 @@ sky.renderOrder = -2;
 softenSkyGlare(sky.material);
 scene.add(sky);
 const atmosphere = createAtmosphere(scene);
+const surroundings = createSurroundings();
 const pmrem = softwareRendering ? null : new PMREMGenerator(renderer);
 let envRT = null;
 
@@ -201,9 +204,9 @@ const TIMES = [
     balance: [1.03, 1, 0.94],
     hazeStrength: 0.09,
     contrast: 1.13,
-    sunColor: 0xffe9c4,
-    sunIntensity: 5.0,
-    hemiIntensity: 0.5,
+    sunColor: 0xffefd6,
+    sunIntensity: 15,
+    hemiIntensity: 0.3,
     lampGlow: 0.15,
     signGlow: 0.25,
     areaLightScale: 0.0,
@@ -224,8 +227,8 @@ const TIMES = [
     hazeStrength: 0.12,
     contrast: 1.05,
     sunColor: 0xffa65c,
-    sunIntensity: 3.2,
-    hemiIntensity: 0.8,
+    sunIntensity: 9,
+    hemiIntensity: 0.6,
     lampGlow: 0.95,
     signGlow: 1.0,
     areaLightScale: 0.85,
@@ -282,7 +285,7 @@ const TIMES = [
 ];
 TIMES.forEach((p, i) => {
   p.hemiSky ??= 0xfff1dc;
-  p.environment = [0.32, 0.44, 0.24, 0.26][i];
+  p.environment = [0.12, 0.26, 0.24, 0.26][i];
   p.bloom = [0, 0.09, 0.16, 0.1][i];
   p.halo = [0.04, 0.16, 0.04, 0.03][i];
   p.shafts = [0.16, 0.52, 0, 0.34][i];
@@ -429,7 +432,8 @@ function applyTime(refresh = false) {
     Object.keys(envSky.material.uniforms).forEach((k) => {
       envSky.material.uniforms[k].value = u[k].value;
     });
-    envScene.add(envSky);
+    surroundings.light(sunLight.color, t.sunIntensity, sunDirVec.y, t.hemiIntensity);
+    envScene.add(envSky, surroundings.group);
     if (envRT && !nodes) envRT.dispose();
     envRT = pmrem.fromScene(envScene, 0.02, 0.1, 100, { renderTarget: nodes ? envRT : null });
     scene.environment = envRT.texture;
@@ -642,6 +646,7 @@ const carContactShadow = new THREE.Mesh(
     map: createCarShadowTexture(),
     transparent: true,
     depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -32, // roads are drawn nearer than they are
   })
 );
 carContactShadow.rotation.x = -Math.PI / 2;
@@ -2390,6 +2395,7 @@ function stepDrive(dt) {
   runEngine(throttle, dt);
 }
 
+const ahead = new THREE.Vector3();
 const MISSING_NOTICE_SECONDS = 6;
 let sinceMissingNotice = Infinity;
 function noticeMissingScenery(dt) {
@@ -2435,8 +2441,9 @@ function presentWorld(dt, t) {
   updateDrivingHud(car, engine, { mapView: state.mapView, starting: starterTime > 0, handbrake: carInput.handbrake });
 
   if (!state.mapView) {
-    const snapX = Math.round(state.x / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
-    const snapZ = Math.round(state.z / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
+    camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(SHADOW_AHEAD);
+    const snapX = Math.round((state.x + ahead.x) / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
+    const snapZ = Math.round((state.z + ahead.z) / SHADOW_TEXEL_WORLD) * SHADOW_TEXEL_WORLD;
     const snapY = Math.round(heightAt(state.x, state.z) / SHADOW_HEIGHT_STEP) * SHADOW_HEIGHT_STEP;
     sunLight.target.position.set(snapX, snapY, snapZ);
     sunLight.position.set(
