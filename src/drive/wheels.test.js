@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './wheels.js';
 import { groupHunterWheels } from '../models/hunter350.js';
@@ -46,7 +47,7 @@ async function loadShape(id) {
   delete model.textures;
   delete model.images;
   file.write(JSON.stringify(model).padEnd(jsonLength), 20);
-  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, '');
+  const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(file).buffer, '');
   return scene;
 }
 

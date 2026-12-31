@@ -17,6 +17,7 @@ import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
 import { Sky as ShaderSky } from 'three/addons/objects/Sky.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { groupHunterWheels, loadHunter350 } from './models/hunter350.js';
 import { buildAmbattukavuWorld } from './world/world.js';
@@ -677,7 +678,7 @@ let activeVehicleIdx = 0;
 let ridingBike = false;
 const loadingVehicles = new Set();
 const altVehicleCache = new Map();
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const VEHICLE_SPECS = [
   { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], wheelRadius: 0.32 },
   { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [-0.3, 1.12, -0.2], wheelRadius: 0.28 },

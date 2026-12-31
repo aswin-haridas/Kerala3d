@@ -35,7 +35,8 @@ Options considered:
 
 - [x] glTF 2.0 / `.glb` for most vehicles and traffic
 - [ ] Convert the BMW E30 from `.obj` to `.glb`
-- [ ] Draco or Meshopt geometry compression (cuts mesh size 70–90%). Start with `eeco.glb` (18 MB) and `zen.glb` (15 MB)
+- [x] Meshopt geometry compression for the drivable `.glb` cars (57 MB to 19 MB)
+- [ ] Meshopt compression for the traffic, people and camp models (about 5 MB)
 - [ ] KTX2 / Basis Universal textures, which stay small in video memory and download fast
 - [x] Streaming: load low-resolution assets first, then sharper pictures and nearby map squares as players move
 - [x] Simpler far-away copies (LOD) of traffic vehicles
