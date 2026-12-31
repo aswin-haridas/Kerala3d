@@ -1,6 +1,6 @@
 import { carReach } from './car.js';
 import { follow } from '../world/roadPaths.js';
-import { followSpeed } from './trafficFlow.js';
+import { calmOf, followSpeed } from './trafficFlow.js';
 
 const MOST = 14;
 const REACH = 240;
@@ -97,7 +97,7 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
     for (const v of order) {
       const { street } = v;
       const [gap, leaderSpeed] = lookOut(v, order, player);
-      street.speed = followSpeed(street.speed, v.hornYield > 0 ? street.cruise * 0.35 : street.cruise, gap, leaderSpeed, dt);
+      street.speed = followSpeed(street.speed, v.hornYield > 0 ? street.cruise * 0.35 : street.cruise, gap, leaderSpeed, dt, calmOf(v));
       v.blocked = street.speed < 0.5;
       street.waited = v.blocked ? street.waited + dt : 0;
       const at = follow(street, street.speed * dt, paths, suitsOf(v));

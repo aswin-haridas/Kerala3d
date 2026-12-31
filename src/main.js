@@ -43,7 +43,8 @@ import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
 import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
 import { createStreetTraffic } from './drive/streetTraffic.js';
-import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
+import { driveTrain } from './drive/trains.js';
+import { calmOf, createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './drive/wheels.js';
@@ -1177,7 +1178,7 @@ function hearSurroundings(dt) {
     const entry = metroAudio[i];
     fillVisibleCars(m.train, entry.cars);
     entry.waiting = m.wait > 0;
-    entry.speed = entry.waiting ? 0 : METRO_SPEED;
+    entry.speed = entry.waiting ? 0 : m.speed ?? METRO_SPEED;
   }
   const rails = animatables.railTrains;
   for (let i = 0; i < rails.length; i++) {
@@ -2135,6 +2136,8 @@ function showNeighbourhood() {
 let lastMinimapTime = -1;
 const metroLen = metroCurve ? metroCurve.getLength() || 1 : 1;
 const railLen = railCurve ? railCurve.getLength() || 1 : 1;
+const metroLine = { stops: METRO_STOPS, length: metroLen, cruise: METRO_SPEED, wait: 3.2 };
+const railLine = { stops: [], length: railLen, cruise: RAIL_SPEED, wait: 0 };
 animatables.traffic.forEach((v) => {
   if (v.curve) v.curveLen = v.curve.getLength() || 1;
 });
@@ -2260,27 +2263,14 @@ function stepTraffic(dt) {
   const metroList = animatables.metroTrains;
   for (let m = 0; m < metroList.length; m++) {
     const metro = metroList[m];
-    metro.wait -= dt;
-    if (metro.wait <= 0) {
-      const before = metro.t;
-      metro.t += (METRO_SPEED * dt) / metroLen;
-      for (let s = 0; s < METRO_STOPS.length; s++) {
-        const at = METRO_STOPS[s];
-        if (before < at && metro.t >= at) {
-          metro.t = at;
-          metro.wait = 3.2;
-          break;
-        }
-      }
-      if (metro.t > 1) metro.t -= 1;
-    }
+    driveTrain(metro, metroLine, dt);
     placeTrain(metro.train, metroCurve, metroLen, metro.t * metroLen, state);
   }
 
   const railList = animatables.railTrains;
   for (let r = 0; r < railList.length; r++) {
     const rail = railList[r];
-    rail.t = (rail.t + (RAIL_SPEED * dt) / railLen) % 1;
+    driveTrain(rail, railLine, dt);
     placeTrain(rail.train, railCurve, railLen, rail.t * railLen, state);
   }
 
@@ -2308,7 +2298,7 @@ function stepTraffic(dt) {
 
     if (v.hornYield > 0) v.hornYield = Math.max(0, v.hornYield - dt);
     if (v.placed && !v.street) noticePlayer(v, tmpTan.x, tmpTan.z);
-    const curSpeed = followSpeed(v.rolling, v.hornYield > 0 ? v.speed * 0.35 : v.speed, v.gap, v.leaderSpeed, dt);
+    const curSpeed = followSpeed(v.rolling, v.hornYield > 0 ? v.speed * 0.35 : v.speed, v.gap, v.leaderSpeed, dt, calmOf(v));
     v.rolling = curSpeed;
     if (!v.street) v.blocked = curSpeed < 0.5;
     if (curSpeed === 0 && v.placed && !v.street) {

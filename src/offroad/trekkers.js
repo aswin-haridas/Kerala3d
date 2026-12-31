@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { carReach } from '../drive/car.js';
+import { followSpeed } from '../drive/trafficFlow.js';
 import { follow } from '../world/roadPaths.js';
 import { vehicleCopy } from '../zones/trafficModels.js';
 import { height, heightsReady } from './mountains.js';
@@ -11,6 +13,8 @@ const LEAVE = 380;
 const AXLE = 1.15;
 const TRACK = 0.78;
 const AWAY = 1e7;
+const PACE = 5;
+const SIDE_ROOM = 0.3;
 const isTrack = ({ half }) => half < 2.5;
 
 /** Other people out driving the jeep tracks around the player. */
@@ -37,16 +41,18 @@ export function createTrekkers(scene, paths) {
     Object.assign(jeep.box, { x: AWAY, z: AWAY, vx: 0, vz: 0 });
   }
 
-  const ahead = (jeep, x, z, reach) => {
-    const [dx, dz] = [x - jeep.box.x, z - jeep.box.z];
-    const forward = dx * Math.sin(jeep.yaw) + dz * Math.cos(jeep.yaw);
-    return forward > 0 && forward < reach && Math.abs(dx * Math.cos(jeep.yaw) - dz * Math.sin(jeep.yaw)) < 2.2;
+  /** The gap to the player's car when it is in the way, and how fast it is moving off. */
+  const lookOut = ({ box, yaw }, car) => {
+    const [dx, dz, sin, cos] = [car.x - box.x, car.z - box.z, Math.sin(yaw), Math.cos(yaw)];
+    const { across, along } = carReach(car, yaw);
+    const forward = dx * sin + dz * cos;
+    if (forward <= 0 || Math.abs(dx * cos - dz * sin) > box.hw + across + SIDE_ROOM) return [Infinity, 0];
+    return [forward - box.hd - along, car.vx * sin + car.vz * cos];
   };
 
   function drive(jeep, car, dt) {
     const meeting = jeeps.some((other) => other !== jeep && other.route && Math.hypot(other.box.x - jeep.box.x, other.box.z - jeep.box.z) < 20);
-    const stopped = ahead(jeep, car.x, car.z, 9);
-    jeep.speed += ((stopped ? 0 : 5) - jeep.speed) * Math.min(1, dt * (stopped ? 4 : 0.8));
+    jeep.speed = followSpeed(jeep.speed, PACE, ...lookOut(jeep, car), dt);
     jeep.aside += ((meeting ? 1.3 : 0) - jeep.aside) * Math.min(1, dt * 1.5);
     const at = follow(jeep.route, jeep.speed * dt, paths, isTrack);
     if (!at) return park(jeep);
@@ -83,7 +89,7 @@ export function createTrekkers(scene, paths) {
           if (!found) continue;
           const [x, z] = found.path.points[found.i];
           if (Math.hypot(x - car.x, z - car.z) < NEAREST || inCamp(x, z)) continue;
-          Object.assign(jeep, { route: { ...found, dir: Math.random() < 0.5 ? 1 : -1 }, placed: false, speed: 5, aside: 0 });
+          Object.assign(jeep, { route: { ...found, dir: Math.random() < 0.5 ? 1 : -1 }, placed: false, speed: PACE, aside: 0 });
         }
         drive(jeep, car, dt);
       }
