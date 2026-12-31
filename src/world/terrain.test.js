@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HIGHWAY, METRO_LINE, geo, heightAt, landmark, terrain } from './mapData.js';
 import { resample } from '../geometry/polyline.js';
-import { drapeArea, polygonGeometry } from '../geometry/shapes.js';
+import { polygonGeometry } from '../geometry/shapes.js';
+import { drapeArea } from './onGround.js';
 
 const steepestAlong = (line) => {
   const points = resample(line, 10);

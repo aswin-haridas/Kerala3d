@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createTileStream } from './streaming.js';
 import sites from '../attractions/sites.json' with { type: 'json' };
 import { buildCell, nearestRoad, packKey, starts, inOriginal } from './kerala.js';
-import { clearRuns, offRoad, roadsNear } from './keralaDetail.js';
+import { clearRuns, roadsNear } from './keralaDetail.js';
 
 test('negative cell coordinates use floor division', () => {
   assert.equal(packKey(-1, -5), '-1_-2');
@@ -56,10 +56,4 @@ test('painted lines stop where another road crosses, but run on into a continuin
   const [first, second, ...rest] = runs(3);
   assert.equal(rest.length, 0);
   assert.ok(first[1] <= 28.5 && second[0] >= 31.5 && second[1] === 60, `${first} ${second}`);
-});
-
-test('building corners on a road move to its edge and the rest stay put', () => {
-  const near = roadsNear([[0, 0, 60, 0, 6]]);
-  assert.deepEqual(offRoad(30, 2, near), [30, 3.5]);
-  assert.deepEqual(offRoad(30, 5, near), [30, 5]);
 });

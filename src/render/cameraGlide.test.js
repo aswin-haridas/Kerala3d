@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { blendOrbits, easeInOut, orbitAround } from './cameraGlide.js';
+import { blendOrbits, createBoom, easeInOut, orbitAround } from './cameraGlide.js';
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
 const front = { turn: 0.7, distance: 5, height: 1.3 };
@@ -27,4 +27,13 @@ test('an orbit is measured from the way the car faces', () => {
   near(orbit.turn, 0);
   near(orbit.distance, 5);
   near(orbit.height, 1);
+});
+
+test('the camera does not shake when buildings flicker in and out of its way', () => {
+  const boom = createBoom();
+  const reaches = Array.from({ length: 120 }, (_, i) => boom(7, i % 2 ? 7 : 3, 1 / 60));
+  reaches.slice(1).forEach((reach, i) => assert.ok(reach <= reaches[i] + 1e-9));
+  assert.ok(Math.abs(reaches.at(-1) - 3) < 0.01);
+  for (let i = 0; i < 180; i++) boom(7, 7, 1 / 60);
+  assert.equal(boom(7, 7, 1 / 60), 7);
 });

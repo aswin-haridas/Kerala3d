@@ -12,7 +12,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import osmData from './osmData.json' with { type: 'json' };
-import { AIRPORT_ANGLE, AIRPORT_STARTS, toLocal, toWorld as layoutToWorld } from './layout.js';
+import { createRoadClearance, roadPieces } from '../attractions/roadClearance.js';
+import { AIRPORT_ANGLE, AIRPORT_STARTS, onAirportClearance, toLocal, toWorld as layoutToWorld } from './layout.js';
 import { makeSignTexture } from './materials.js';
 
 function signedAreaXZ(ring) {
@@ -215,6 +216,19 @@ const ADJACENT_PALETTE = [
   0xe7dfd0, 0xd8d0c0, 0xcabfaa, 0xe4ccb4, 0xd4c4b0, 0xc8d2d8, 0xd5dad2,
 ];
 
+const roads = createRoadClearance(roadPieces(osmData.highways, (lx, lz) => {
+  const { x, z } = layoutToWorld(lx, lz);
+  return onAirportClearance(x, z);
+}));
+
+const CANOPY_HEADROOM = 5;
+const POST = 0.3;
+/** Porches, covered walks and link bridges that vehicles pass under. */
+const isOverhead = ({ tags }) => tags?.building === 'roof' || tags?.layer >= 1;
+const canopyPosts = (ring) => ring
+  .map(([x, z]) => [[x - POST, z - POST], [x - POST, z + POST], [x + POST, z + POST], [x + POST, z - POST]])
+  .filter((post) => !roads.blocked(post));
+
 export function buildAirportOsmTwin({
   group,
   addCollider,
@@ -238,7 +252,7 @@ export function buildAirportOsmTwin({
     const dx = x1 - x0;
     const dz = z1 - z0;
     const len = Math.hypot(dx, dz);
-    if (len < 0.8) return;
+    if (len < 0.5) return;
     const cx = (x0 + x1) / 2;
     const cz = (z0 + z1) / 2;
     if (nearStart(cx, cz, 8)) return;
@@ -386,7 +400,8 @@ export function buildAirportOsmTwin({
   const solarTopGeos = [];
   const solarWallGeos = [];
   for (const s of osmData.solar) {
-    const ring = normalizeRing(s.ring);
+    const mapped = normalizeRing(s.ring);
+    const ring = mapped && roads.trim(mapped)?.[0];
     if (!ring) continue;
     solarTopGeos.push(buildFlatPolyGeo(ring, 1.25, [], 8));
     solarWallGeos.push(buildWallGeo(ring, 0, 1.25));
@@ -425,25 +440,29 @@ export function buildAirportOsmTwin({
 
   for (let i = 0; i < osmData.buildings.length; i++) {
     const b = osmData.buildings[i];
-    const ring = normalizeRing(b.ring);
-    if (!ring) continue;
-    const h = Math.max(3.5, Math.min(55, b.h || 6));
+    const mapped = normalizeRing(b.ring);
+    const overhead = isOverhead(b);
+    const outline = mapped && (overhead ? [mapped, ...(b.holes ?? [])] : roads.trim(mapped, b.holes));
+    if (!outline) continue;
+    const [ring, ...holes] = outline;
+    const h = Math.max(overhead ? CANOPY_HEADROOM + 0.6 : 3.5, Math.min(55, b.h || 6));
+    const posts = overhead ? canopyPosts(ring) : [];
     const aeroway = b.tags?.aeroway;
     const [cx, cz] = ringCentroid(ring);
     extrudedBuildings++;
 
     if (aeroway === 'terminal') {
       termWallGeos.push(buildWallGeo(ring, 0, h));
-      termRoofGeos.push(buildFlatPolyGeo(ring, h, b.holes || [], 18));
+      termRoofGeos.push(buildFlatPolyGeo(ring, h, holes, 18));
       if (b.name?.includes('Terminal-3')) terminal3Center = [cx, cz, h];
       if (b.name) poiSignTargets.push({ name: b.name, cx, cz, y: h + 3.2, accent: '#eab308', bg: '#0b2f5c' });
     } else if (aeroway === 'hangar') {
       hangarWallGeos.push(buildWallGeo(ring, 0, h));
-      hangarRoofGeos.push(buildFlatPolyGeo(ring, h, b.holes || [], 16));
+      hangarRoofGeos.push(buildFlatPolyGeo(ring, h, holes, 16));
       if (b.name) poiSignTargets.push({ name: b.name, cx, cz, y: h + 2.8, accent: '#38bdf8', bg: '#1e293b' });
     } else if (aeroway === 'tower') {
       towerWallGeos.push(buildWallGeo(ring, 0, h));
-      towerRoofGeos.push(buildFlatPolyGeo(ring, h, b.holes || [], 10));
+      towerRoofGeos.push(buildFlatPolyGeo(ring, h, holes, 10));
       // Glass observation cab collar + pulsing aviation beacon on top
       const cabRing = ring.map(([x, z]) => [cx + (x - cx) * 1.18, cz + (z - cz) * 1.18]);
       termWallGeos.push(buildWallGeo(cabRing, h - 5.5, h));
@@ -456,18 +475,17 @@ export function buildAirportOsmTwin({
       poiSignTargets.push({ name: 'COK ATC TOWER', cx, cz, y: h + 7.2, accent: '#ef4444', bg: '#111827' });
     } else {
       const col = ADJACENT_PALETTE[i % ADJACENT_PALETTE.length];
-      otherWallGeos.push(buildWallGeo(ring, 0, h, col));
-      otherRoofGeos.push(buildFlatPolyGeo(ring, h, b.holes || [], 14));
+      otherWallGeos.push(buildWallGeo(ring, overhead ? CANOPY_HEADROOM : 0, h, col));
+      posts.forEach((post) => otherWallGeos.push(buildWallGeo(post, 0, CANOPY_HEADROOM, col)));
+      otherRoofGeos.push(buildFlatPolyGeo(ring, h, holes, 14));
       if (b.name && /CIAL|Convention|Fire Station|Flight Kitchen/i.test(b.name)) {
         poiSignTargets.push({ name: b.name, cx, cz, y: h + 3.0, accent: '#eab308', bg: '#0b2f5c' });
       }
     }
 
     // Solid edge colliders around real OSM footprint (skipping any point near AIRPORT_STARTS)
-    for (let e = 0; e < ring.length; e++) {
-      const [x0, z0] = ring[e];
-      const [x1, z1] = ring[(e + 1) % ring.length];
-      registerEdgeCollider(x0, z0, x1, z1);
+    for (const outline of overhead ? posts : [ring]) {
+      for (let e = 0; e < outline.length; e++) registerEdgeCollider(...outline[e], ...outline[(e + 1) % outline.length]);
     }
   }
 

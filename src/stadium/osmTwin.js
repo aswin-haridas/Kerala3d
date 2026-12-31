@@ -16,14 +16,25 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import osmData from './osmData.json' with { type: 'json' };
+import { createRoadClearance, roadPieces } from '../attractions/roadClearance.js';
 import {
   PLAZA,
   STADIUM_ANGLE,
   STADIUM_STARTS,
+  onStadiumClearance,
   toLocal,
   toWorld as defaultToWorld,
 } from './layout.js';
 import { makeSignTexture } from './materials.js';
+
+/** The mapped roads that are drawn here, and the stadium's own approach roads. */
+export const roads = createRoadClearance([
+  ...roadPieces(osmData.highways, (lx, lz) => {
+    const { x, z } = defaultToWorld(lx, lz);
+    return onStadiumClearance(x, z);
+  }),
+  ...Object.values(PLAZA.approachRoads).map(({ from, to, width }) => [...from, ...to, width]),
+]);
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -199,7 +210,7 @@ function hashStr(s) {
   return h >>> 0;
 }
 
-/** Fit minimal OBB along building's longest edge for accurate collider placement. */
+/** Fit minimal OBB along building's longest edge, or thin boxes along the walls where that would reach onto a road. */
 function registerPolygonCollider(ring, addWorldBox) {
   let bestLen = 0;
   let bestDx = 1;
@@ -230,6 +241,15 @@ function registerPolygonCollider(ring, addWorldBox) {
   const hw = (u1 - u0) * 0.5;
   const hd = (v1 - v0) * 0.5;
   if (hw < 0.8 || hd < 0.8) return false;
+  const corner = (u, v) => [u * bestDx - v * bestDz, u * bestDz + v * bestDx];
+  if (roads.blocked([corner(u0, v0), corner(u1, v0), corner(u1, v1), corner(u0, v1)])) {
+    ring.forEach(([ax, az], i) => {
+      const [bx, bz] = ring[(i + 1) % ring.length];
+      const [mx, mz, half] = [(ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) / 2];
+      addWorldBox({ x0: mx - half, x1: mx + half, z0: mz - 0.2, z1: mz + 0.2 }, -Math.atan2(bz - az, bx - ax));
+    });
+    return true;
+  }
   const rot = -Math.atan2(bestDz, bestDx);
   addWorldBox({ x0: cx - hw, x1: cx + hw, z0: cz - hd, z1: cz + hd }, rot);
   return true;
@@ -351,8 +371,10 @@ export function buildStadiumOsmTwin({
   const poiSignTargets = [];
   for (const b of osmData.buildings ?? []) {
     if (b.id === 'r5400182') continue; // stadium itself rendered by bowl.js + exact plinth above
-    const ring = normalizeRing(b.ring);
-    if (!ring) continue;
+    const mapped = normalizeRing(b.ring);
+    const outline = mapped && roads.trim(mapped, b.holes);
+    if (!outline) continue;
+    const [ring, ...holes] = outline;
     const [bcx, bcz] = ringCentroid(ring);
     // Double-safety: skip any building whose vertices poke into stadium ring road + 5m kerb!
     const rxClear = PLAZA.ringRoad.outerRx + 5;
@@ -368,7 +390,7 @@ export function buildStadiumOsmTwin({
 
     const wGeo = buildWallGeo(ring, 0, h, wallHex, 14, 12);
     if (wGeo) wallGeos.push(wGeo);
-    const rGeo = buildCapGeo(ring, h + 0.02, b.holes ?? [], roofHex, 14);
+    const rGeo = buildCapGeo(ring, h + 0.02, holes, roofHex, 14);
     roofGeos.push(rGeo);
     stats.buildings++;
 
@@ -411,7 +433,9 @@ export function buildStadiumOsmTwin({
   for (const st of osmData.stations ?? []) {
     stats.stations++;
     const stGrp = new THREE.Group();
-    stGrp.position.set(st.x, 0, st.z);
+    // The mapped point lies on one carriageway: the piers stand between the two, in line with them.
+    stGrp.position.set(st.x, 0, st.z - 9.7);
+    stGrp.rotation.y = 0.149;
     root.add(stGrp);
 
     // Elevated Kochi Metro teal-and-white viaduct station canopy (clear headroom over road!)

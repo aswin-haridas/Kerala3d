@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
+import { createBatch } from '../world/onGround.js';
 import { geo, heightAt } from '../world/mapData.js';
 import { createSignTexture } from '../render/textures.js';
 import { clearsRoads, roadClearance } from './roads.js';

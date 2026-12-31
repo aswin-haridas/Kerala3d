@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { geo, heightAt } from '../world/mapData.js';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
+import { createBatch } from '../world/onGround.js';
 import { closestOnLine } from '../geometry/polyline.js';
 import { addMerged } from '../geometry/shapes.js';
 import { createSignTexture } from '../render/textures.js';
 import { buildAdvaitaAshram, buildMahadevaTemple, buildManappuramFootbridge, buildManappuramProps } from './aluvaTemple.js';
 import { buildAluvaRailwayBridge, buildMangalapuzhaBridge, buildMarthandaVarmaTwinBridges, buildRiverJetty } from './aluvaBridges.js';
 import { buildPumpJunction } from './pumpJunction.js';
+import { roadClearance } from './roads.js';
 
 const FALLBACKS = {
   'aluva-mahadeva-temple': { x: 1555.0, z: -4161.6, yaw: 0 },
@@ -661,6 +663,7 @@ function buildSubashMaidan(scene, context, spot, warmLamp) {
     [-12, 12].forEach((dz) => {
       const px = cx + i * 8.5;
       const pz = cz + dz;
+      if (roadClearance(px, pz) < 0.3) return;
       const py = heightAt(px, pz);
       poles.place(px, py + 2.4, pz, 0.14, 4.8, 0.14, 0, 0x3b4956);
       glow.place(px, py + 4.9, pz, 0.3, 0.3, 0.3, 0, 0xffe4a0);

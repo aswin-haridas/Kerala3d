@@ -21,6 +21,9 @@ import {
   localBoxToCollider,
   inscribedOctagonColliders,
 } from './layout.js';
+import * as THREE from 'three';
+import { collidersAlong, drawnRoads, standingOnRoads } from '../attractions/roadCheck.js';
+import { createStadium } from './index.js';
 import { overlapsBox } from '../geometry/grid.js';
 
 const boxesOverlap = (a, b) => (
@@ -164,4 +167,19 @@ test('Pitch, bowl, floodlights, ring road, and parking clearances do not overlap
   // Outside area (e.g. Aluva Metro) is outside stadium clearance
   assert.equal(inStadium(1000.5, -3433.3), false);
   assert.equal(onStadiumClearance(1000.5, -3433.3), false);
+});
+
+test('no building or collider stands on a drawn road or an approach road', () => {
+  const scene = new THREE.Scene();
+  const stadium = createStadium(scene);
+  const { x, z } = STADIUM_ORIGIN;
+  stadium.update(x, z);
+  const approaches = Object.values(PLAZA.approachRoads).map(({ from, to, width }) => {
+    const [a, b] = [toWorld(...from), toWorld(...to)];
+    return [a.x, a.z, b.x, b.z, width];
+  });
+  const roads = [...drawnRoads({ x0: x - 1100, x1: x + 1100, z0: z - 1100, z1: z + 1100 }), ...approaches];
+  assert.ok(roads.length > 1000);
+  assert.deepEqual(standingOnRoads(scene, collidersAlong(roads, stadium.near), roads), []);
+  for (const [name, [sx, sz]] of Object.entries(STADIUM_STARTS)) assert.ok(!stadium.near(sx, sz).some((box) => overlapsBox(sx, sz, 2, box)), name);
 });

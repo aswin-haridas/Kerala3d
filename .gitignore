@@ -14,3 +14,6 @@ scripts/extract_from_satellite.py
 .kerala-cache/
 
 .env.local
+
+# Large snapshot with paths from the computer that made it
+docs/architecture/diagnosis.html

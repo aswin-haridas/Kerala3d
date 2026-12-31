@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt, HIGHWAY } from '../world/mapData.js';
-import { createBatch, localFrame } from '../render/batch.js';
+import { localFrame } from '../render/batch.js';
+import { createBatch } from '../world/onGround.js';
 import { closestOnLine } from '../geometry/polyline.js';
 import { addMerged } from '../geometry/shapes.js';
 import { createSignTexture } from '../render/textures.js';
