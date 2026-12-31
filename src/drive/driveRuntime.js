@@ -18,16 +18,18 @@ export function createDriveRuntime({ paused, drive, traffic, present, garage }) 
     const first = previous === undefined;
     const elapsed = first ? 0 : Math.max(0, now - previous) / 1000;
     previous = now;
-    remainder += Math.min(elapsed, MAX_STEPS * STEP);
+    const displayStep = Math.min(elapsed, MAX_STEPS * STEP);
+    displayTime += displayStep;
+    if (paused()) {
+      remainder = 0;
+      garage(displayTime, displayStep);
+      return;
+    }
+    remainder += displayStep;
     const steps = Math.floor((remainder + 1e-9) / STEP);
     if (!first && !steps) return;
     const dt = steps * STEP;
     remainder = Math.max(0, remainder - dt);
-    displayTime += dt;
-    if (paused()) {
-      garage(displayTime);
-      return;
-    }
     for (let i = 0; i < steps; i++) {
       drive(STEP);
       traffic(STEP);

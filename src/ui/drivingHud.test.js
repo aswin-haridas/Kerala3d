@@ -3,14 +3,15 @@ import test from 'node:test';
 import { gearName, nextSway, revShare } from './drivingHud.js';
 
 test('the speedometer shows neutral and no revs with the engine off, and reverse when rolling back', () => {
-  const engine = { gear: 2, rpm: 3500 };
+  const profile = { redline: 7000 };
+  const engine = { gear: 2, rpm: 3500, profile };
   assert.equal(gearName({ engineOn: false, speed: 9 }, engine), 'N');
   assert.equal(gearName({ engineOn: true, speed: -2 }, engine), 'R');
   assert.equal(gearName({ engineOn: true, speed: 9 }, engine), '3');
   assert.equal(gearName({ engineOn: true, speed: 9 }, engine, true), 'P');
   assert.equal(revShare({ engineOn: false }, engine, false), 0);
   assert.equal(revShare({ engineOn: true }, engine, false), 0.5);
-  assert.equal(revShare({ engineOn: true }, { rpm: 9000 }, false), 1);
+  assert.equal(revShare({ engineOn: true }, { rpm: 9000, profile }, false), 1);
 });
 
 test('the HUD leans with the car, stays within reach and settles when the car is still', () => {

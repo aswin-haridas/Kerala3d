@@ -55,14 +55,14 @@ export function createAutoMesh(bodyColor = 0xf5be14) {
   g.add(ws);
 
   [[0, 0.26, 1.08], [-0.66, 0.26, -0.82], [0.66, 0.26, -0.82]].forEach(([wx, wy, wz]) => {
+    const wheel = new THREE.Group();
+    wheel.name = 'wheel_auto';
+    wheel.position.set(wx, wy, wz);
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.17, 16), tireMat);
-    tire.rotation.z = Math.PI / 2;
-    tire.position.set(wx, wy, wz);
-    g.add(tire);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.19, 12), chromeMat);
-    rim.rotation.z = Math.PI / 2;
-    rim.position.set(wx, wy, wz);
-    g.add(rim);
+    tire.rotation.z = rim.rotation.z = Math.PI / 2;
+    wheel.add(tire, rim);
+    g.add(wheel);
   });
 
   [-0.46, 0.46].forEach((tx) => {
@@ -274,9 +274,13 @@ function getWheelAssets(radius) {
 function addWheels(group, radius, places, { arches = true } = {}) {
   const { rubber, metal, shade, tyre, hub, cap, arch } = getWheelAssets(radius);
   places.forEach(([x, z]) => {
-    part(group, tyre, rubber, x, radius, z);
-    part(group, hub, metal, x, radius, z);
-    part(group, cap, shade, x, radius, z);
+    const wheel = new THREE.Group();
+    wheel.name = 'wheel_procedural';
+    wheel.position.set(x, radius, z);
+    part(wheel, tyre, rubber, 0, 0, 0);
+    part(wheel, hub, metal, 0, 0, 0);
+    part(wheel, cap, shade, 0, 0, 0);
+    group.add(wheel);
     if (arches) part(group, arch, shade, x, radius, z);
   });
 }
@@ -358,7 +362,7 @@ function buildBike(color) {
   limb(bike, metal, 0.04, [0.15, 0.36, 0.1], [0.15, 0.4, -0.72]);
   addRider(bike, 0x9fb4c9, 0x1c1f24, { hands: [0.3, 1.07, 0.4], feet: 0.42 });
   addWheels(bike, 0.3, [[0, 0.66], [0, -0.62]], { arches: false });
-  bike.children.slice(-6).forEach((wheel) => wheel.scale.set(0.45, 1, 1));
+  bike.children.slice(-2).forEach((wheel) => wheel.scale.x = 0.45);
   return bike;
 }
 
@@ -371,9 +375,16 @@ const VEHICLES = {
 };
 
 const vehicleCache = new Map();
-export const createParkedVehicle = (kind, color) => {
-  const key = `${kind}:${color}`;
-  if (!vehicleCache.has(key)) vehicleCache.set(key, flatten(VEHICLES[kind].build(color)));
+export const createParkedVehicle = (kind, color, keepWheels = false) => {
+  const key = `${kind}:${color}:${keepWheels}`;
+  if (!vehicleCache.has(key)) {
+    const body = VEHICLES[kind].build(color);
+    const wheels = keepWheels ? body.children.filter((child) => child.name.startsWith('wheel_')) : [];
+    wheels.forEach((wheel) => wheel.removeFromParent());
+    const flat = flatten(body);
+    wheels.forEach((wheel) => flat.add(wheel));
+    vehicleCache.set(key, flat);
+  }
   return vehicleCache.get(key).clone();
 };
 
@@ -488,13 +499,14 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
     const entry = {
       mesh,
       kind,
-      wheels: [],
       hornYield: 0,
-      wheelRadius: kind === 'bus' ? 0.5 : kind === 'truck' ? 0.5 : 0.32,
       ...route,
       box: { x: 0, z: 0, hw, hd, vx: 0, vz: 0 },
     };
-    fitBody(entry, createParkedVehicle(kind, paint));
+    const body = createParkedVehicle(kind, paint, true);
+    entry.wheels = body.children.filter((child) => child.name.startsWith('wheel_'));
+    entry.wheelRadius = entry.wheels[0].position.y;
+    fitBody(entry, body);
     byKind[kind].push(entry);
     scene.add(mesh);
     traffic.push(entry);

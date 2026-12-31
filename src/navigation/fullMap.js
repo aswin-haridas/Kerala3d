@@ -1,4 +1,8 @@
 import { mapBounds, packRoads } from '../world/kerala.js';
+import { drawAirportMap } from '../airport/index.js';
+import { drawStadiumMap } from '../stadium/index.js';
+import { drawFortKochiMap } from '../fortkochi/index.js';
+import { createGoogleMap } from './googleMap.js';
 import { drawShapes, RAILWAYS } from './minimap.js';
 import { createSatelliteMap } from '../world/satellite.js';
 
@@ -19,13 +23,8 @@ export function createFullMap(canvas) {
   let drawn = '';
   const markChanged = () => { changed = true; };
   const status = document.getElementById('map-status');
-  const credit = document.getElementById('mapbox-credit');
-  const token = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN?.trim();
-  const drawSatellite = token && createSatelliteMap(markChanged, {
-    maxZoom: 22,
-    coarse: false,
-    url: (x, y, z) => `https://api.mapbox.com/v4/mapbox.satellite/${z}/${x}/${y}.jpg90?access_token=${encodeURIComponent(token)}`,
-  });
+  const google = createGoogleMap(document.getElementById('google-map'), markChanged);
+  const drawSentinel = createSatelliteMap(markChanged);
   const roadsIn = packRoads(markChanged);
 
   function strokeRoads(view, name, narrowest) {
@@ -41,11 +40,19 @@ export function createFullMap(canvas) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  function drawFallback(view, width, height) {
+    ctx.fillStyle = SEA;
+    ctx.fillRect(0, 0, width, height);
+    const { loaded, pending } = drawSentinel(ctx, view);
+    if (loaded) return '';
+    return pending ? 'Loading satellite imagery…' : 'Satellite imagery is unavailable.';
+  }
+
   return {
     hide() {
       canvas.hidden = true;
       status.hidden = true;
-      credit.hidden = true;
+      google.hide();
       changed = true;
     },
     draw(x, z, metresPerCssPixel) {
@@ -66,19 +73,18 @@ export function createFullMap(canvas) {
         z0: z - (height / 2) * metresPerPixel,
         z1: z + (height / 2) * metresPerPixel,
       };
-      ctx.fillStyle = SEA;
-      ctx.fillRect(0, 0, width, height);
-      const tiles = drawSatellite && drawSatellite(ctx, view);
-      const message = !tiles ? 'Set a Mapbox access token to load satellite imagery.'
-        : tiles.loaded ? '' : tiles.pending ? 'Loading satellite imagery…' : 'Mapbox satellite imagery is unavailable.';
+      ctx.clearRect(0, 0, width, height);
+      const message = google.show(x, z, metresPerCssPixel) ? '' : drawFallback(view, width, height);
       status.textContent = message;
       status.hidden = !message;
-      credit.hidden = !tiles?.loaded;
       if (metresPerCssPixel < MINOR_ROADS_BELOW) strokeRoads(view, 'minor', ratio);
       if (metresPerCssPixel < MAJOR_ROADS_BELOW) strokeRoads(view, 'major', 2 * ratio);
       const toX = (px) => (px - view.x0) / metresPerPixel;
       const toY = (pz) => (pz - view.z0) / metresPerPixel;
       if (metresPerCssPixel < MAJOR_ROADS_BELOW) drawShapes(ctx, RAILWAYS, toX, toY, 1 / metresPerPixel);
+      if (metresPerCssPixel < MAJOR_ROADS_BELOW) drawAirportMap(ctx, toX, toY, 1 / metresPerPixel);
+      if (metresPerCssPixel < MAJOR_ROADS_BELOW) drawStadiumMap(ctx, toX, toY, 1 / metresPerPixel);
+      if (metresPerCssPixel < MAJOR_ROADS_BELOW) drawFortKochiMap(ctx, toX, toY, 1 / metresPerPixel);
     },
   };
 }

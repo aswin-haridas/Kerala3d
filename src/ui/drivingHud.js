@@ -1,6 +1,4 @@
-import { REDLINE_RPM } from '../drive/engine.js';
-
-const SHIFT_SHARE = 5500 / REDLINE_RPM;
+const SHIFT_SHARE = 0.786;
 
 export function gearName(car, engine, handbrake) {
   if (handbrake) return 'P';
@@ -9,7 +7,7 @@ export function gearName(car, engine, handbrake) {
 }
 
 export const revShare = (car, engine, starting) => (
-  car.engineOn || starting ? Math.max(0, Math.min(1, engine.rpm / REDLINE_RPM)) : 0
+  car.engineOn || starting ? Math.max(0, Math.min(1, engine.rpm / engine.profile.redline)) : 0
 );
 
 const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));

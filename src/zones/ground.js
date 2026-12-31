@@ -1,3 +1,6 @@
+import * as airport from '../airport/layout.js';
+import * as fortKochi from '../fortkochi/layout.js';
+import * as stadium from '../stadium/layout.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { UNREFLECTED_LAYER } from '../render/batch.js';
@@ -672,6 +675,15 @@ function boundsOfPoly(poly) {
   return { poly, x0, x1, z0, z1 };
 }
 
+export function landmarkGrounds() {
+  return [airport, stadium, fortKochi].flatMap(({ CLEARANCE_ZONES, toWorld }) => (
+    CLEARANCE_ZONES.map(({ x0, x1, z0, z1 }) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => {
+      const corner = toWorld(x, z);
+      return [corner.x, corner.z];
+    }))
+  ));
+}
+
 function collectMaskPolygons() {
   const paved = [
     geo.yard,
@@ -681,6 +693,7 @@ function collectMaskPolygons() {
     geo.roadside?.shopPaving,
     geo.roadside?.forecourt,
     ...(geo.sandbanks ?? []),
+    ...landmarkGrounds(),
   ].filter((poly) => Array.isArray(poly) && poly.length >= 3).map(boundsOfPoly);
   const waterPolys = (geo.water ?? []).filter((poly) => Array.isArray(poly) && poly.length >= 3).map(boundsOfPoly);
   const streams = (geo.streams ?? []).filter((line) => Array.isArray(line) && line.length >= 2).map(boundsOfPoly);
