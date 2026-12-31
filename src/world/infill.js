@@ -1,7 +1,7 @@
 import { createGrid } from '../geometry/grid.js';
 import { insidePolygon } from '../geometry/polyline.js';
 import { createRandom } from '../geometry/shapes.js';
-import { inMountains } from '../offroad/region.js';
+import { inHighRanges } from '../offroad/region.js';
 
 // All lengths are decimetres, as in the packs. An offline audit names buildings by their place in the
 // list, so every browser must agree on it: only exact arithmetic and Math.sqrt here, no Math.sin, Math.hypot or powers.
@@ -192,7 +192,7 @@ export function infillBuildings(records, cellKey) {
     if (added.length === limit) break;
     const { box, record } = placeOn(plot, random);
     const ring = record[1];
-    if (inMountains(box.x / 10, box.z / 10) || !ring.every((_, i) => i % 2 || isInside(ring[i], ring[i + 1]))) continue;
+    if (inHighRanges(box.x / 10, box.z / 10) || !ring.every((_, i) => i % 2 || isInside(ring[i], ring[i + 1]))) continue;
     if (isBlocked(box, obstacles)) continue;
     obstacles.addRing(ring);
     added.push(record);

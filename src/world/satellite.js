@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { FLATS } from '../offroad/region.js';
 import { view } from '../render/viewDistance.js';
 import { wildSurface } from '../zones/wildGround.js';
 
@@ -11,6 +13,7 @@ const ORIGIN = { lat: 10.0795, lon: 76.342, x: 176.77, z: -49.49 };
 const METRES_PER_LAT = 110600;
 const METRES_PER_LON = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 const GROUND_LEVEL = -0.06;
+const UNDERLAP = 60; // the hills are level this far around a hand-built place
 
 export const longitudeAt = (x) => ORIGIN.lon + (x - ORIGIN.x) / METRES_PER_LON;
 export const latitudeAt = (z) => ORIGIN.lat - (z - ORIGIN.z) / METRES_PER_LAT;
@@ -101,6 +104,22 @@ export function createSatelliteMap(onChange) {
   };
 }
 
+/** The parts of a satellite tile that lie under the hand-built places, as boxes. */
+export function flatParts(tile) {
+  return FLATS.map((flat) => ({
+    x0: Math.max(tile.x0, flat.x0 - UNDERLAP), x1: Math.min(tile.x1, flat.x1 + UNDERLAP), z0: Math.max(tile.z0, flat.z0 - UNDERLAP), z1: Math.min(tile.z1, flat.z1 + UNDERLAP),
+  })).filter((part) => part.x0 < part.x1 && part.z0 < part.z1);
+}
+
+function flatGeometry(tile, parts) {
+  const geometry = mergeGeometries(parts.map(({ x0, x1, z0, z1 }) => (
+    new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2 - tile.x0, 0, (z0 + z1) / 2 - tile.z0)
+  )));
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / (tile.x1 - tile.x0), 1 - position.getZ(i) / (tile.z1 - tile.z0));
+  return geometry;
+}
+
 export function createSatelliteGround(scene) {
   const loader = new THREE.TextureLoader().setCrossOrigin('anonymous');
   const shown = new Map();
@@ -109,18 +128,16 @@ export function createSatelliteGround(scene) {
   let lastReach = -1;
 
   function add(key, column, row) {
-    const { x0, x1, z0, z1 } = tileBounds(column, row, SHARPEST);
-    const w = x1 - x0;
-    const d = z1 - z0;
-    const cx = (x0 + x1) / 2;
-    const cz = (z0 + z1) / 2;
-    const geometry = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2);
+    const tile = tileBounds(column, row, SHARPEST);
+    const parts = flatParts(tile);
+    if (!parts.length) return;
+    const geometry = flatGeometry(tile, parts);
     const material = wildSurface(new THREE.MeshStandardMaterial(), { photo: 'diffuseColor.rgb' });
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(cx, GROUND_LEVEL, cz);
-    mesh.userData.cx = cx;
-    mesh.userData.cz = cz;
-    mesh.userData.radius = Math.sqrt(w * w + d * d) * 0.5 + 80;
+    mesh.position.set(tile.x0, GROUND_LEVEL, tile.z0);
+    mesh.userData.cx = (tile.x0 + tile.x1) / 2;
+    mesh.userData.cz = (tile.z0 + tile.z1) / 2;
+    mesh.userData.radius = Math.hypot(tile.x1 - tile.x0, tile.z1 - tile.z0) / 2 + 80;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     mesh.receiveShadow = true;

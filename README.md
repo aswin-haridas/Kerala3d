@@ -44,9 +44,9 @@ One minute of driving advances the clock by one hour. Each game day brings the n
 
 The lowlands, urban areas and Periyar river corridor have separate forecasts. Crossing a boundary changes the forecast immediately while the sky and rainfall continue from their current levels. Roads dry gradually after rain. Pausing freezes the clock, and the car autosave includes the current weather.
 
-## Off-road in the Munnar mountains
+## Hills, beaches and off-road driving
 
-Choose **Kolukkumalai**, **Munnar Basecamp** or **Munnar** from the full map's destination list, then **Fast travel**. The hills there use real surveyed heights, and the Mahindra Thar gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `node scripts/build-mountains.mjs` rebuilds `public/mountains.bin`.
+Choose **Kolukkumalai**, **Munnar Basecamp** or **Munnar** from the full map's destination list, then **Fast travel**. The land everywhere in Kerala uses real surveyed heights, from the beaches to the high ranges. In steep or high country every car gets raycast suspension on each wheel. Around Kolukkumalai the mapped lanes are rutted dirt tracks with patches of deep mud. Asphalt, dirt and mud each change grip, rolling resistance and how far the wheels sink; the values are in `SURFACES` in `src/offroad/mountains.js`. `python scripts/build-heights.py <folder>` rebuilds `public/heights` and `src/offroad/hills.json`; its first lines say which files the folder needs. Rebuild it after changing the edges of a hand-built place in `src/offroad/flats.json`.
 
 The hills carry grass that moves in the wind, trees, boulders and bare rock on the steepest slopes. Where these stand is invented; the ground colour comes from the satellite picture.
 
@@ -72,7 +72,7 @@ node scripts/build-elevation.mjs
 
 Roads, railway, metro line, river and many building footprints come from OpenStreetMap. Houses that fill the gaps, building looks and trees are invented.
 
-Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap, on flat land. The exception is the 27 by 21 km around Munnar, which follows satellite elevation and eases down to flat at its border. Small bumps, ruts, mud and which lanes are unpaved there are invented. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
+Outside the detailed Kochi and Aluva area, the rest of Kerala has only the roads and building footprints mapped in OpenStreetMap. The land follows satellite elevation with a height every 50 m, and eases to level around the hand-built places. On the coastal plain, palms hide the ground from the satellite, so heights there are lowered by an estimate. The shoreline comes from the same survey, kept clear of mapped roads and buildings; every open shore is drawn as a sandy beach. Small bumps, ruts, mud and which lanes are unpaved are invented. `scripts/kerala/build.sh` rebuilds that data; it needs Linux, `osmium-tool` and Python 3. `node scripts/kerala/check.mjs` checks every pack.
 
 In the detailed area, hills and valleys follow satellite elevation, sampled about every 30 m, with treetops and roofs filtered out. The land is levelled under the metro stations, the metro yard and the railway station, and eased along the highway and railway. `scripts/build-elevation.mjs` rebuilds `src/world/elevation.json`.
 
@@ -83,7 +83,7 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. This covers `references/osm*.json`, `src/world/geo.json`, `public/tiles/`, `src/world/kerala.json` and `public/kerala/`.
 - The full map uses satellite imagery from the [Google Maps JavaScript API](https://developers.google.com/maps/documentation/javascript). The key is in `src/navigation/googleMap.js`. If Google can't be reached or refuses the key, the map uses the less detailed Sentinel-2 imagery below.
 - Driving terrain, and the full map when Google is unavailable, use satellite imagery from [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2016), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It loads from EOX's tile service as you play.
-- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/world/elevation.json` and `public/mountains.bin`.
+- Elevation from NASA/USGS SRTM, public domain, through [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/). This covers `src/world/elevation.json` and `public/heights`.
 - Surface textures from [Poly Haven](https://polyhaven.com), CC0.
 - Engine start cut from [Car, BMW M6, Start, Idle, Accelerate](https://freesound.org/s/478597/) by Kinoton on Freesound, CC0.
 - [BMW M3 Coupe (E30) 1986](https://sketchfab.com/3d-models/bmw-m3-coupe-e30-1986-8fa21fe97a6042a2a09e0b09fd546b91) by Lexyc16, licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Non-commercial use only. The file is converted to `.glb` and compressed, and the game recolours it and turns its wheels and steering wheel. This covers `public/models/bmw-e30/`.

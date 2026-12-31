@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { createRandom } from '../src/geometry/shapes.js';
-import { inMountains } from '../src/offroad/region.js';
+import { inHighRanges } from '../src/offroad/region.js';
 import { seedFrom } from '../src/world/infill.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -59,9 +59,9 @@ export function makeShopfront(key) {
 
 function palmDensity(key, roadKm) {
   const [x, z] = key.split('_').map((n) => (Number(n) + 0.5) * 4160);
-  if (inMountains(x, z)) return 0;
+  if (inHighRanges(x, z)) return 0;
   const palms = roadKm > 14 ? 0 : roadKm > 8 ? 1 : roadKm > 4 ? 2 : 3;
-  return inMountains(x, z, 8000) ? Math.min(palms, 1) : palms;
+  return inHighRanges(x, z, 8000) ? Math.min(palms, 1) : palms;
 }
 
 /** `roadKm` is the length of road in an average square kilometre of the area, which shows how built up it is. */

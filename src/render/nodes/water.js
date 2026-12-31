@@ -1,8 +1,8 @@
 import { Mesh, MeshBasicNodeMaterial } from 'three/webgpu';
 import {
-  cameraPosition, clamp, cos, diffuseColor, dot, Fn, length, max, mix, normalize, output, positionWorld, reflector, screenUV, sin, smoothstep, vec2, vec3, vec4,
+  attribute, cameraPosition, clamp, cos, diffuseColor, dot, fract, Fn, length, max, mix, normalize, output, positionWorld, reflector, screenUV, sin, smoothstep, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { dress, live } from './surface.js';
+import { dress, live, worldNoise } from './surface.js';
 
 const WATER_GLOSS = 0.9;
 
@@ -17,12 +17,29 @@ const swell = (now) => {
   };
 };
 
-export const waterMaterial = (material, { time }) => dress(material, {
-  key: 'water',
-  slots: { outputNode: vec4(output.rgb, 1 - WATER_GLOSS) },
+/** Foam rolling in over the shallows, matching SURF in zones/water.js. */
+function paintSurf(now, ripple) {
+  const depth = varying(attribute('depth', 'float'));
+  const swash = positionWorld.xz.mod(1024).toVar();
+  const ragged = worldNoise(swash.mul(0.09)).mul(0.8).add(worldNoise(swash.mul(0.6)).mul(0.35)).toVar();
+  const roller = fract(depth.mul(0.45).add(ragged.mul(0.6)).add(now.mul(0.09))).toVar();
+  const crest = smoothstep(0.72, 0.97, roller).mul(smoothstep(0.97, 1, roller).oneMinus()).mul(smoothstep(0.9, 2.6, depth).oneMinus());
+  const lace = smoothstep(0.05, 0.22, depth.add(ragged.sub(0.6).mul(0.18))).oneMinus();
+  const foam = clamp(max(crest, lace).mul(worldNoise(swash.mul(2.3).add(now.mul(0.15))).mul(0.75).add(0.45)), 0, 1).toVar();
+  const water = mix(vec3(0.1, 0.3, 0.29), vec3(0.018, 0.1, 0.14), smoothstep(0.3, 6, depth)).mul(ripple.mul(0.15).add(0.85));
+  diffuseColor.assign(vec4(mix(water, vec3(0.9), foam), max(foam, smoothstep(0, 1.6, depth).mul(0.55).add(smoothstep(1, 5, depth).mul(0.45)))));
+}
+
+export const waterMaterial = (material, { time, shore }) => dress(material, {
+  key: `water:${shore}`,
+  slots: shore ? {} : { outputNode: vec4(output.rgb, 1 - WATER_GLOSS) },
   paint() {
     const { first, second } = swell(live(time));
     const ripple = first.add(second).mul(0.5);
+    if (shore) {
+      paintSurf(live(time), ripple);
+      return;
+    }
     diffuseColor.rgb.assign(mix(diffuseColor.rgb.mul(0.88), vec3(0.22, 0.44, 0.46), ripple.mul(0.5).add(0.5)));
   },
 });

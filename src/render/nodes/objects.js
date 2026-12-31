@@ -126,8 +126,14 @@ function townWall(height, plaster, blotch) {
   return stained.mul(smoothstep(0.05, fwidth(height).add(0.1), ledge).oneMinus().mul(step(1.6, height)).mul(0.22).oneMinus());
 }
 
-export const townMaterial = (material) => dress(material, {
+export const townMaterial = (material, { centre, radius }) => dress(material, {
   key: 'town',
+  slots: {
+    positionNode: Fn(() => {
+      const near = positionGeometry.xz.add(modelWorldMatrix.element(3).xz).distance(live(centre)).lessThan(radius);
+      return positionLocal.sub(vec3(0, select(attribute('part', 'vec2').x.lessThan(-0.5).and(near.not()), 60, 0), 0));
+    })(),
+  },
   paint() {
     const part = attribute('part', 'vec2');
     const spot = positionGeometry;

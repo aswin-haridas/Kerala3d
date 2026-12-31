@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
-import { greyTyres, standOnWheels } from './trafficModels.js';
+import { greyTyres, standOnWheels, steelRims } from './trafficModels.js';
 
 function wheelAt(y, z, r) {
   const wheel = new THREE.Object3D();
@@ -28,6 +28,15 @@ test('black tyres become dark grey and rims keep their colour', () => {
   greyTyres(colors);
   assert.ok(Math.abs(colors.getX(0) - 0.02) < 0.001);
   assert.equal(colors.array[3], 30000);
+});
+
+test('a wheel that is black all over gets a steel rim and keeps its black tyre', () => {
+  const wheel = (shade) => new THREE.BufferGeometry()
+    .setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 1], 3))
+    .setAttribute('color', new THREE.Float32BufferAttribute(new Array(18).fill(shade), 3));
+  const black = steelRims(wheel(0.02), 1).attributes.color;
+  assert.ok(black.getX(0) > 0.15 && black.getX(1) > 0.15 && black.getX(4) < 0.03);
+  assert.ok(Math.abs(steelRims(wheel(0.5), 1).attributes.color.getX(0) - 0.5) < 1e-6);
 });
 
 test('every turning part of a traffic model is round about its axle', () => {

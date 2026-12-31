@@ -9,8 +9,8 @@ import { PART, townMaterial } from './keralaLook.js';
 import { addFacade, buildTrees, clearOutline, clearRuns, createKeralaTrees, createPalette, DEFAULT_STYLE, placeTrees, ringsOf, roadsNear } from './keralaDetail.js';
 import { infillBuildings } from './infill.js';
 import { createMountainGround } from '../offroad/ground.js';
-import { addRoads, heightsReady, loadHeights, removeRoads } from '../offroad/mountains.js';
-import { inCamp, inMountains, MOUNTAIN_STARTS } from '../offroad/region.js';
+import { addRoads, cutRoad, heightsReady, loadHeights, removeRoads, ROAD_SURFACE } from '../offroad/mountains.js';
+import { inCamp, MOUNTAIN_STARTS, onHills, FLATS } from '../offroad/region.js';
 import { AIRPORT_STARTS, createAirport, inAirport, onAirportBuildingClearance, onAirportClearance } from '../airport/index.js';
 import { STADIUM_STARTS, createStadium, inStadium, onStadiumBuildingClearance, onStadiumClearance } from '../stadium/index.js';
 import { FORTKOCHI_STARTS, createFortKochi, inFortKochi, onFortKochiBuildingClearance, onFortKochiClearance } from '../fortkochi/index.js';
@@ -58,7 +58,6 @@ const material = townMaterial();
 const shadowLook = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 });
 const [TARMAC, TRACK, ROAD_LINE] = [0x434649, 0x64625b, 0xf1dfac].map((hex) => new THREE.Color(hex));
 
-export const ROAD_SURFACE = 0.045;
 const SHARPEST_MITRE = 1.6;
 /** How far the road turns from one piece to the next, or null when they are not the same road. */
 function joined(a, b) {
@@ -72,6 +71,25 @@ export function buildCell(records, options) {
   let step = steps.next();
   while (!step.done) step = steps.next();
   return step.value;
+}
+
+const EVEN = 0.015; // metres a road may stray from a straight slope before it is drawn in more pieces
+/** Distances and heights along a road where its slope changes, from its pieces. */
+export function roadProfile(pieces, length) {
+  const step = length / pieces.length;
+  const heights = [pieces[0].from, ...pieces.map(({ to }) => to)];
+  const profile = [[0, heights[0]]];
+  let start = 0;
+  for (let end = 2; end < heights.length; end++) {
+    const slope = (heights[end] - heights[start]) / (end - start);
+    let even = true;
+    for (let i = start + 1; i < end && even; i++) even = Math.abs(heights[start] + slope * (i - start) - heights[i]) < EVEN;
+    if (even) continue;
+    start = end - 1;
+    profile.push([start * step, heights[start]]);
+  }
+  profile.push([length, heights.at(-1)]);
+  return profile;
 }
 
 /** A cell's mapped roads and buildings, then the houses invented for its empty plots. */
@@ -94,8 +112,10 @@ export function cellRoads(records) {
 
 const ROADS_AT_ONCE = 30;
 const BUILDINGS_AT_ONCE = 15;
+const STEEPEST_PLOT = 3; // metres of fall across an invented house
+const PALM_LINE = 900;
 /** Builds a cell a little at a time, so that a big town does not hold up a frame. */
-function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLooks = {} } = {}) {
+function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLooks = {}, mappedCount = records.length } = {}) {
   const palette = createPalette(style);
   const corners = [];
   const positions = [],
@@ -106,13 +126,15 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
   const [originX, originZ] = (records[0][0] > 0 ? records[0].slice(1, 3) : records[0][1]).map((n) => Math.round(n / 10));
   let wall = null;
   let ground = 0;
+  let onHillside = false;
+  const cuts = [];
   const partOf = (color) => {
     if (color === palette.window) return PART.window;
     if (palette.roofs.includes(color)) return PART.roof;
     return color === palette.trim || palette.walls.includes(color) ? PART.wall : PART.road;
   };
   function triangle(a, b, c, color) {
-    const part = partOf(color);
+    const part = onHillside ? PART.hillRoad : partOf(color);
     const low = Math.min(a[1], b[1], c[1]);
     const high = Math.max(a[1], b[1], c[1]);
     for (const [x, y, z] of [a, b, c]) {
@@ -122,42 +144,67 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
     const { r, g, b: blue } = part === PART.window ? wall : color;
     for (let i = 0; i < 3; i++) shades.push(r, g, blue);
   }
-  function strip(x, z, u, v, width, y, color) {
-    const factor = width / (2 * Math.hypot(u - x, v - z));
-    const dx = (v - z) * factor,
-      dz = (x - u) * factor;
-    const pt = (x, z) => [x, heightAt(x, z) + y, z];
-    const a = pt(x - dx, z - dz),
-      b = pt(x + dx, z + dz),
-      c = pt(u + dx, v + dz),
-      d = pt(u - dx, v - dz);
-    triangle(a, b, c, color);
-    triangle(a, c, d, color);
+  /** A band along the current road, between two distances along it and offset to one side. */
+  function strip({ x, z, dx, dz, profile }, from, to, offset, width, y, color) {
+    const across = (d, height, side) => [x + dx * d - dz * (offset + side), height + y, z + dz * d + dx * (offset + side)];
+    const last = profile.length - 1;
+    for (let i = 0; i < last; i++) {
+      const [[start, low], [end, high]] = [profile[i], profile[i + 1]];
+      const [near, far] = [i ? Math.max(from, start) : from, i < last - 1 ? Math.min(to, end) : to];
+      if (near >= far) continue;
+      const heightOf = (d) => low + ((high - low) * (d - start)) / (end - start);
+      const a = across(near, heightOf(near), width / 2),
+        b = across(near, heightOf(near), -width / 2),
+        c = across(far, heightOf(far), -width / 2),
+        d = across(far, heightOf(far), width / 2);
+      triangle(a, b, c, color);
+      triangle(a, c, d, color);
+    }
   }
-  function disc(x, z, radius, y, color) {
-    const at = (i) => [x + Math.cos((i * Math.PI) / 4) * radius, heightAt(x, z) + y, z + Math.sin((i * Math.PI) / 4) * radius];
+  /** A round joint. Given the rise per metre of each road that ends here, it lies along the lowest of them. */
+  function disc(x, z, radius, y, color, rises = []) {
+    const at = (i) => {
+      const [dx, dz] = [Math.cos((i * Math.PI) / 4) * radius, Math.sin((i * Math.PI) / 4) * radius];
+      const rise = rises.length ? Math.min(...rises.map(([east, south]) => east * dx + south * dz)) : 0;
+      return [x + dx, heightAt(x, z) + y + rise, z + dz];
+    };
     for (let i = 1; i < 7; i++) triangle(at(0), at(i + 1), at(i), color);
   }
   const removed = new Set(remove);
   const near = roadsNear(roads);
+  const cutAt = [];
+  const cutOf = (n) => {
+    const [x, z, u, v] = roads[n];
+    return cutAt[n] ??= onHills((x + u) / 2, (z + v) / 2) && cutRoad(roads[n]);
+  };
+  const riseOf = ({ from, to, dx, dz }) => [dx, dz].map((along) => ((to - from) * along) / (dx * dx + dz * dz));
   for (const [n, [x, z, u, v, width, place]] of roads.entries()) {
     if (n % ROADS_AT_ONCE === 0) yield;
-    if (inMountains((x + u) / 2, (z + v) / 2)) continue; // drawn as part of the mountain ground
     const length = Math.hypot(u - x, v - z);
     const [dx, dz] = [(u - x) / length, (v - z) / length];
+    const cut = cutOf(n);
+    onHillside = Boolean(cut);
+    if (cut) cuts.push(cut);
+    if (cut && cut[0].unpaved) continue; // worn into the ground instead
+    const road = { x, z, dx, dz, profile: cut ? roadProfile(cut, length) : [[0, heightAt(x, z)], [length, heightAt(u, v)]] };
     const isTrack = width < 3.5;
     const [level, color] = isTrack ? [0.035, TRACK] : [ROAD_SURFACE, TARMAC];
-    strip(x, z, u, v, width, level, color);
     const before = joined(roads[n - 1], roads[n]);
     const after = joined(roads[n], roads[n + 1]);
-    if (before === null) disc(x, z, width / 2, level, color);
-    disc(u, v, width / 2, level, color);
+    // On a slope, a side road would stick out above the wider road it meets, so it stops at the edge.
+    const open = cut ? clearRuns([x, z], [dx, dz], length, place, (a, b) => near(a, b).filter((other) => other[4] > width)) : [[0, length]];
+    for (const [from, to] of open) strip(road, from, to, 0, width, level, color);
+    if (before === null && open[0]?.[0] === 0) disc(x, z, width / 2, level, color, cut ? [riseOf(cut[0])] : []);
+    if (open.at(-1)?.[1] === length) {
+      const next = after !== null && cutOf(n + 1);
+      disc(u, v, width / 2, level, color, cut ? [cut.at(-1), ...(next ? [next[0]] : [])].map(riseOf) : []);
+    }
     if (width < 6) continue;
     const paint = (offset, thickness, height, pieces) => {
       // Lines on the inside of a bend stop short and lines on the outside run on, so they meet at the corner.
-      const [skip, cut] = [before, after].map((turn) => offset * Math.tan((turn ?? 0) / 2));
+      const [skip, trim] = [before, after].map((turn) => offset * Math.tan((turn ?? 0) / 2));
       const [px, pz] = [x - dz * offset + dx * skip, z + dx * offset + dz * skip];
-      for (const [from, to] of pieces([px, pz], length - skip - cut)) strip(px + dx * from, pz + dz * from, px + dx * to, pz + dz * to, thickness, height, ROAD_LINE);
+      for (const [from, to] of pieces([px, pz], length - skip - trim)) strip(road, skip + from, skip + to, offset, thickness, height, ROAD_LINE);
     };
     const clear = (start, reach) => (reach > 0 ? clearRuns(start, [dx, dz], reach, place, near) : []);
     paint(0, 0.12, 0.065, (start, reach) => clear(start, reach).flatMap(([from, to]) => {
@@ -167,6 +214,7 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
     }));
     for (const side of [-1, 1]) paint(side * (width / 2 - 0.4), 0.15, 0.07, clear);
   }
+  onHillside = false;
   for (const [place, record] of records.entries()) {
     if (removed.has(place) || record[0] > 0) continue;
     if (place % BUILDINGS_AT_ONCE === 0) yield;
@@ -180,6 +228,8 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
     const levels = rings[0].map(({ x, y }) => heightAt(x, y));
     const base = Math.min(...levels);
     const floor = Math.max(...levels);
+    if (place >= mappedCount && floor - base > STEEPEST_PLOT) continue;
+    const foot = base - (onHills(rings[0][0].x, rings[0][0].y) ? 1.5 : 0.2); // the ground between corners can dip
     const top = floor - value;
     const shade = Math.abs(record[1][0]) % 4;
     wall = palette.walls[shade];
@@ -188,8 +238,8 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
       for (let i = 0; i < ring.length; i++) {
         const { x, y: z } = ring[i],
           { x: u, y: v } = ring[(i + 1) % ring.length];
-        const a = [x, base - 0.2, z],
-          b = [u, base - 0.2, v],
+        const a = [x, foot, z],
+          b = [u, foot, v],
           c = [u, top, v],
           d = [x, top, z];
         triangle(a, b, c, palette.walls[shade]);
@@ -223,14 +273,14 @@ function* cellSteps(records, { style = DEFAULT_STYLE, remove = [], trees: treeLo
   mesh.customDepthMaterial = shadowLook;
   mesh.position.set(originX, 0, originZ);
   mesh.receiveShadow = true;
-  const palms = inMountains(originX, originZ) ? 0 : style.trees; // coconuts do not grow that high
+  const palms = heightAt(originX, originZ) > PALM_LINE ? 0 : style.trees; // coconuts do not grow that high
   const spots = placeTrees(roads, corners, colliders, palms).filter(
     ([tx, tz]) => !onAirportClearance(tx, tz) && !onStadiumClearance(tx, tz) && !onFortKochiClearance(tx, tz),
   );
   yield;
   const trees = buildTrees(spots, treeLooks, heightAt, originX, originZ);
   trees.forEach((group) => mesh.add(group));
-  return { mesh, roads, colliders, trees, spots };
+  return { mesh, roads, cuts, colliders, trees, spots };
 }
 
 async function download(name, signal) {
@@ -339,18 +389,18 @@ async function loadDetails() {
   });
 }
 const MOUNTAIN_REACH = 300;
-const MOUNTAIN_PRELOAD = 6000;
+const HEIGHTS_BEYOND_VIEW = 2000;
 
 export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
   const active = new Map(),
     cache = new Map();
-  const land = new THREE.Mesh(
-    new THREE.PlaneGeometry(30000, 30000),
-    new THREE.MeshLambertMaterial({ color: 0x819765 }),
-  );
-  land.rotation.x = -Math.PI / 2;
-  land.receiveShadow = true;
-  scene.add(land);
+  const plain = new THREE.MeshLambertMaterial({ color: 0x819765 });
+  for (const { x0, x1, z0, z1 } of FLATS) {
+    const land = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), plain);
+    land.position.set((x0 + x1) / 2, -0.4, (z0 + z1) / 2);
+    land.receiveShadow = true;
+    scene.add(land);
+  }
   const showSatelliteAround = createSatelliteGround(scene);
   const trees = createKeralaTrees(scene, species, uTime);
   const attractions = createAttractions(scene);
@@ -365,11 +415,12 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     return !packs.has(name) || active.has(i + '_' + j) || (data && !data[i + '_' + j]);
   };
   // Mountain roads are cut into the ground, so the ground waits for every road that could reach it.
-  const mountainsReady = (x, z) => heightsReady() && [-MOUNTAIN_REACH, MOUNTAIN_REACH].every((dx) => (
+  const mountainsReady = (x, z) => heightsReady(x, z, MOUNTAIN_REACH) && [-MOUNTAIN_REACH, MOUNTAIN_REACH].every((dx) => (
     [-MOUNTAIN_REACH, MOUNTAIN_REACH].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))
   ));
   const mountains = createMountainGround(scene, species, {
-    isReady: (x, z, span) => [0, span].every((dx) => [0, span].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))),
+    uTime,
+    isReady: (x, z, span) => heightsReady(x + span / 2, z + span / 2, span / 2) && [0, span].every((dx) => [0, span].every((dz) => cellReady(Math.floor((x + dx) / size), Math.floor((z + dz) / size)))),
     isBlocked: (x, z) => inCamp(x, z, 8) || !!active.get(Math.floor(x / size) + '_' + Math.floor(z / size))?.colliders.blocks(x, z, 2.5),
   });
   const airport = createAirport(scene);
@@ -399,7 +450,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     const ci = Number(job.key.slice(0, sep));
     const cj = Number(job.key.slice(sep + 1));
     cellCentres.set(job.key, [(ci + 0.5) * size, (cj + 0.5) * size]);
-    addRoads(job.key, step.value.roads);
+    addRoads(job.key, step.value.cuts);
     scene.add(step.value.mesh);
     job = null;
     return true;
@@ -411,7 +462,6 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     stadium.update(x, z);
     fortKochi.update(x, z);
     const viewCam = !showAll ? args[0] ?? null : null;
-    land.position.set(x, -0.4, z);
     showSatelliteAround(x, z, viewCam);
     attractions.update(x, z, viewCam);
     const i = Math.floor(x / size),
@@ -420,10 +470,8 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     used.clear();
     pending = false;
     missing = false;
-    const nearMountains = inMountains(x, z, MOUNTAIN_PRELOAD);
-    if (nearMountains) loadHeights();
-    const waitForHeights = nearMountains && !heightsReady();
-    if (waitForHeights && inMountains(x, z)) pending = true;
+    loadHeights(x, z, view.far + HEIGHTS_BEYOND_VIEW);
+    if (!heightsReady(x, z)) pending = true;
     let built = false;
     let dropped = false;
     const steps = stepsFor(view.cells);
@@ -463,8 +511,8 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
         }
         if (!entry.data[key]) continue;
         if (!di && !dj) pending = true;
-        if (job || waitForHeights) continue;
-        job = { key, steps: cellSteps(cellRecords(entry.data[key], key), { ...detailFor(name, key), trees: trees.looks }) };
+        if (job || !heightsReady((a + 0.5) * size, (b + 0.5) * size, size)) continue;
+        job = { key, steps: cellSteps(cellRecords(entry.data[key], key), { ...detailFor(name, key), trees: trees.looks, mappedCount: entry.data[key].length }) };
       }
     }
     if (job) built = work(budget);
@@ -509,7 +557,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
       const cellTrees = cell.trees;
       for (let t = 0; t < cellTrees.length; t++) cellTrees[t].visible = visible;
     }
-    if (inMountains(x, z) && !mountainsReady(x, z)) pending = true;
+    if (onHills(x, z) && !mountainsReady(x, z)) pending = true;
     else mountains.update(x, z, viewCam);
     trees.update(x, z, active, built || dropped, viewCam);
     if (built || dropped) onRoadsChanged([...active.values()].map((cell) => cell.roads));
@@ -528,7 +576,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     tickFortKochi: (x, z, t, dt, lightState) => fortKochi.update(x, z, t, dt, lightState),
     canDrive(x, z) {
       if (inOriginal(x, z) || inAirport(x, z) || inStadium(x, z) || inFortKochi(x, z)) return true;
-      if (inMountains(x, z)) return mountainsReady(x, z);
+      if (onHills(x, z)) return mountainsReady(x, z);
       const i = Math.floor(x / size),
         j = Math.floor(z / size);
       return !packs.has(packKey(i, j)) || !!cache.get(packKey(i, j))?.data;

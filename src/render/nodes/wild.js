@@ -43,11 +43,11 @@ export function wildMaterial(material, { earth, tar, photo, roads, zones, detail
   const photoHere = () => (photo ? texture(photo.map).sample(wildXZ.sub(photoBox.xy).div(photoBox.zw)).rgb : diffuseColor.rgb);
 
   function zonesHere() {
-    const near = attribute('zone', 'vec3');
+    const near = attribute('zone', 'vec4');
     if (!roads) return near;
     const at = wildXZ.sub(roadBox.xy).div(roadBox.z).toVar();
     const inside = min(min(at.x, at.y), min(at.x.oneMinus(), at.y.oneMinus())).greaterThan(0);
-    return vec3(select(inside, texture(roads.map).sample(at).rg, near.xy), near.z);
+    return vec4(select(inside, texture(roads.map).sample(at).rg, near.xy), near.zw);
   }
 
   function paint() {
@@ -68,12 +68,15 @@ export function wildMaterial(material, { earth, tar, photo, roads, zones, detail
     surface.roughness.assign(0.96);
     surface.relief.assign(mix(turf.mul(0.09), height, rock));
     reliefReach.assign(smoothstep(18, 110, away).oneMinus());
-    if (zones) paintZones(look, soil, turf);
+    if (zones) paintZones(look, soil, turf, patches);
     diffuseColor.rgb.assign(look);
   }
 
-  function paintZones(look, soil, turf) {
+  function paintZones(look, soil, turf, patches) {
     const zone = zonesHere().toVar();
+    const beach = smoothstep(0.3, 0.7, zone.w.add(patches.sub(0.5).mul(0.35))).toVar();
+    const wet = smoothstep(-0.1, 0.55, spot.y.add(patches.sub(0.5).mul(0.25))).oneMinus().toVar();
+    look.assign(mix(look, mix(vec3(0.36, 0.275, 0.17), vec3(0.13, 0.098, 0.062), wet).mul(turf.mul(0.56).add(0.72)), beach));
     const ragged = turf.sub(0.5).mul(0.7);
     const track = smoothstep(0.25, 0.7, zone.y.add(ragged.mul(zone.y))).toVar();
     const mud = smoothstep(0.15, 0.65, zone.z.add(ragged.mul(zone.z))).toVar();
@@ -81,8 +84,8 @@ export function wildMaterial(material, { earth, tar, photo, roads, zones, detail
     look.assign(mix(look, soil.mul(vec3(0.27, 0.135, 0.062)).mul(turf.mul(0.9).add(0.55)), track));
     look.assign(mix(look, soil.mul(vec3(0.05, 0.027, 0.014)), mud));
     look.assign(mix(look, asphalt.mul(vec3(0.075, 0.077, 0.08)).mul(turf.mul(0.4).add(0.8)), zone.x));
-    surface.roughness.assign(mix(0.96, 0.35, mud));
-    surface.relief.mulAssign(max(zone.x, max(track, mud)).mul(0.7).oneMinus());
+    surface.roughness.assign(mix(0.96, 0.35, max(mud, beach.mul(wet).mul(0.9))));
+    surface.relief.mulAssign(max(max(zone.x, beach.mul(0.6)), max(track, mud)).mul(0.7).oneMinus());
   }
 
   const ducked = detail && Fn(() => {

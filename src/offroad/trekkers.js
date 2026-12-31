@@ -85,7 +85,7 @@ export function createTrekkers(scene, paths) {
   return {
     boxes: jeeps.map(({ box }) => box),
     update(car, dt) {
-      const here = onTracks(car.x, car.z) && heightsReady();
+      const here = onTracks(car.x, car.z) && heightsReady(car.x, car.z, LEAVE);
       if (here && !asked) loadJeeps();
       for (const jeep of jeeps) {
         if (jeep.route && (!here || Math.hypot(jeep.box.x - car.x, jeep.box.z - car.z) > LEAVE)) park(jeep);

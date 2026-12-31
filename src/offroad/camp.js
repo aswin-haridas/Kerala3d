@@ -211,7 +211,7 @@ export function createCamp(scene, colliders) {
   return {
     update(x, z, t) {
       const distance = Math.hypot(x - CAMP.x, z - CAMP.z);
-      if (!camp && distance < SHOWN && heightsReady()) build();
+      if (!camp && distance < SHOWN && heightsReady(CAMP.x, CAMP.z, 200)) build();
       if (!camp) return;
       camp.visible = distance < SHOWN;
       if (!camp.visible) return;

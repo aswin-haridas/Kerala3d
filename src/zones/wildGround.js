@@ -54,7 +54,10 @@ const GROUND_COLOUR = `
   float shine = 0.0;
   float worn = 0.0;
   #ifdef WILD_ZONES
-    vec3 zones = vZone;
+    vec4 zones = vZone;
+    float beach = smoothstep(0.3, 0.7, zones.w + (patches - 0.5) * 0.35);
+    float wet = 1.0 - smoothstep(-0.1, 0.55, spot.y + (patches - 0.5) * 0.25);
+    surface = mix(surface, mix(vec3(0.36, 0.275, 0.17), vec3(0.13, 0.098, 0.062), wet) * (0.72 + turf * 0.56), beach);
     #ifdef DISTANT_HILLS
       vec2 roadUv = (vWildXZ - uRoadBox.xy) / uRoadBox.z;
       if (all(greaterThan(roadUv, vec2(0.0))) && all(lessThan(roadUv, vec2(1.0)))) zones.xy = texture2D(uRoads, roadUv).rg;
@@ -66,8 +69,8 @@ const GROUND_COLOUR = `
     surface = mix(surface, earth * vec3(0.05, 0.027, 0.014), mud);
     vec3 tar = texture2D(uTar, spot.xz * 0.25).rgb / ${vec3(PHOTO_MEANS.asphalt)};
     surface = mix(surface, tar * vec3(0.075, 0.077, 0.08) * (0.8 + turf * 0.4), zones.x);
-    worn = max(zones.x, max(track, mud));
-    shine = mud;
+    worn = max(max(zones.x, beach * 0.6), max(track, mud));
+    shine = max(mud, beach * wet * 0.9);
   #endif
   diffuseColor.rgb = surface;`;
 
@@ -86,11 +89,11 @@ export function wildSurface(material, { photo, uniforms = {}, declarations = '',
   }
   const all = { uEarth: { value: photoColor('laterite') }, uTar: { value: photoColor('asphalt') }, ...uniforms };
   material.defines = { ...material.defines, ...(zones && { WILD_ZONES: '' }) };
-  const shared = `varying vec3 vWildSpot;\nvarying vec2 vWildXZ;\nvarying float vWildUp;\n${zones ? 'varying vec3 vZone;' : ''}`;
+  const shared = `varying vec3 vWildSpot;\nvarying vec2 vWildXZ;\nvarying float vWildUp;\n${zones ? 'varying vec4 vZone;' : ''}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, all);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${shared}\n${zones ? 'attribute vec3 zone;' : ''}\n${declarations}`)
+      .replace('#include <common>', `#include <common>\n${shared}\n${zones ? 'attribute vec4 zone;' : ''}\n${declarations}`)
       // Far from the map's centre a plain world position is too coarse for fine texture, so count from a nearby point.
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec2 nearby = floor(cameraPosition.xz / 4096.0) * 4096.0;
