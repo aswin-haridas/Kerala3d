@@ -50,6 +50,7 @@ import { inMountains } from './offroad/region.js';
 import { gunzipText } from './assets/gunzip.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
+import { createSharpness } from './render/sharpness.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture, createTyrePBR } from './render/textures.js';
 
@@ -95,6 +96,7 @@ const fullSharpness = () => {
   const fit1080p = Math.min(TARGET_W / Math.max(window.innerWidth, 1), TARGET_H / Math.max(window.innerHeight, 1));
   return Math.min(window.devicePixelRatio, Math.max(1, fit1080p));
 };
+let sharpness = createSharpness(fullSharpness());
 const { Sky, PMREMGenerator } = nodes ?? { Sky: ShaderSky, PMREMGenerator: THREE.PMREMGenerator };
 const renderer = nodes ? await nodes.createRenderer(canvas) : new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(fullSharpness());
@@ -339,14 +341,26 @@ const AREA_LIGHTS = Array.from({ length: AREA_LIGHT_POOL_SIZE }, () => {
 let lastAreaX = Infinity;
 let lastAreaZ = Infinity;
 
+// A different number of lights needs new shaders, so all of them switch on or off together.
+function showLamps(lit) {
+  [...AREA_LIGHTS, ...bmwHeadlights].forEach((light) => { light.visible = lit; });
+}
+
+let nightPrepared = false;
+function prepareNight() {
+  nightPrepared = true;
+  if (nodes) return; // it reads the lights only after they are switched back
+  const { visible } = AREA_LIGHTS[0];
+  showLamps(!visible);
+  pipeline.prepare().catch(console.error);
+  showLamps(visible);
+}
+
 function updateAreaLights(x, z, scale) {
   if (scale <= 0) {
     lastAreaX = Infinity;
     lastAreaZ = Infinity;
-    AREA_LIGHTS.forEach((light) => {
-      light.intensity = 0;
-      light.visible = false;
-    });
+    AREA_LIGHTS.forEach((light) => { light.intensity = 0; });
     return;
   }
   lastAreaX = x;
@@ -359,7 +373,6 @@ function updateAreaLights(x, z, scale) {
     const entry = nearest[i];
     if (!entry) {
       light.intensity = 0;
-      light.visible = false;
       return;
     }
     const { spec } = entry;
@@ -367,7 +380,6 @@ function updateAreaLights(x, z, scale) {
     light.distance = spec.dist;
     light.position.set(spec.x, spec.y, spec.z);
     light.intensity = spec.base * scale;
-    light.visible = true;
   });
 }
 
@@ -444,9 +456,9 @@ function applyTime(refresh = false) {
   });
   updateAreaLights(state.x, state.z, t.areaLightScale);
   bmwHeadlights.forEach((hl, index) => {
-    hl.intensity = t.headlightIntensity;
-    hl.visible = hl.intensity > 0 && (!ridingBike || index === 0);
+    hl.intensity = ridingBike && index === 1 ? 0 : t.headlightIntensity;
   });
+  showLamps(t.areaLightScale > 0 || t.headlightIntensity > 0);
   if (bmwHeadMat) {
     bmwHeadMat.emissiveIntensity = glowOf(t);
   }
@@ -600,7 +612,10 @@ function wrapTyreUvs(geometry, tyreIndex) {
 }
 
 let bmwReady = false;
-const loading = createLoadingScreen(() => openStartMenu());
+const loading = createLoadingScreen(() => {
+  prepareNight();
+  openStartMenu();
+});
 const loadedShares = { car: 0, pictures: 0, surroundings: 0 };
 let bmwTailMat = null;
 let bmwWheelRadius = 0.32;
@@ -827,7 +842,7 @@ function showActiveVehicle(spec) {
   carContactShadow.scale.set(ridingBike ? 0.35 : 1, ridingBike ? 0.53 : 1, 1);
   bmwHeadlights[0].position.set(ridingBike ? 0 : -0.62, ridingBike ? 0.87 : 0.62, ridingBike ? 0.68 : 2.2);
   bmwHeadlights[0].target.position.x = ridingBike ? 0 : -0.62 * 0.6;
-  bmwHeadlights[1].visible = !ridingBike && bmwHeadlights[1].intensity > 0;
+  bmwHeadlights[1].intensity = ridingBike ? 0 : bmwHeadlights[0].intensity;
   altVehicleCache.forEach(({ group }, id) => {
     group.visible = id === spec.id;
   });
@@ -1047,7 +1062,7 @@ async function selectVehicle(idx) {
     const steering = spec.steering ? mountSteering(wrap, spec.steering) : null;
     if (spec.bike) wheels.forEach((wheel) => { wheel.userData.radius = wheel.position.y; });
     chassis.add(wrap);
-    await renderer.compileAsync(wrap, camera, scene).catch(console.error); // building its shaders while driving would freeze the picture
+    await pipeline.prepare(wrap).catch(console.error); // building its shaders while driving would freeze the picture
     altVehicleCache.set(spec.id, { group: wrap, wheels, steering });
     if (VEHICLE_SPECS[activeVehicleIdx].id === spec.id) {
       syncVehicleUI();
@@ -1831,6 +1846,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  sharpness = createSharpness(fullSharpness());
   showAtSharpness(fullSharpness());
   if (state.paused) pipeline.render();
 });
@@ -2131,6 +2147,15 @@ function buildBudget(arrivalReady) {
   if (loading.isActive()) return LOADING_BUDGET_MS;
   return arrivalReady ? DRIVING_BUDGET_MS : ARRIVAL_BUDGET_MS;
 }
+let lastFrameAt = 0;
+function keepFramesQuick(arrivalReady) {
+  const now = performance.now();
+  const frameMs = now - lastFrameAt;
+  lastFrameAt = now;
+  if (state.mapView || !arrivalReady) return;
+  const ratio = sharpness.sample(frameMs);
+  if (ratio) showAtSharpness(ratio);
+}
 const TRAFFIC_REACH = 850;
 const TRAFFIC_VISIBLE = 600;
 function keepAround(t, centre, reach) {
@@ -2368,6 +2393,8 @@ function noticeMissingScenery(dt) {
 
 function presentWorld(dt, t) {
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
+  keepFramesQuick(arrivalReady);
+  if (arrivalReady && !nightPrepared) prepareNight();
   if (!state.mapView) {
     const engineText = carStatus();
     if (engineText !== lastEngineText) {

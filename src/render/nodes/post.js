@@ -314,6 +314,7 @@ export function createPipeline(renderer, scene, camera) {
     look,
     bloom,
     resize,
+    prepare: (object = scene) => renderer.compileAsync(object, camera, scene),
     render() {
       const { elements } = camera.projectionMatrix;
       lens.scale.value.set(elements[0], elements[5]);

@@ -3,6 +3,7 @@ import * as fortKochi from '../fortkochi/layout.js';
 import * as stadium from '../stadium/layout.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { UNREFLECTED_LAYER } from '../render/batch.js';
 import { BOUNDS, geo, heightAt, terrain } from '../world/mapData.js';
 import { resample } from '../geometry/polyline.js';
@@ -88,13 +89,27 @@ const GROUND_COLOR = `
 `;
 
 const PATCH = 120;
+const LAND_STEPS = [1, 2, 4]; // using every 2nd or 4th height moves the land by about 5 or 20 cm at most
+const LAND_STEP_FROM = [0, 250, 900];
+const landBox = new THREE.Box3();
+
+// All levels share the same points, so only a different part of the index is drawn.
+function drawCoarserFarAway(patch, ranges) {
+  patch.onBeforeRender = (renderer, scene, camera) => {
+    const distance = landBox.copy(patch.geometry.boundingBox).distanceToPoint(camera.position);
+    const mirrored = !camera.layers.isEnabled(UNREFLECTED_LAYER);
+    const level = mirrored ? ranges.length - 1 : LAND_STEP_FROM.findLastIndex((from) => distance >= from);
+    patch.geometry.setDrawRange(...ranges[level]);
+  };
+}
+
 function landPatch(firstColumn, firstRow) {
   const { heights, columns, rows } = terrain;
   const across = Math.min(PATCH, columns - 1 - firstColumn) + 1;
   const down = Math.min(PATCH, rows - 1 - firstRow) + 1;
   const heightOf = (column, row) => heights[Math.max(0, Math.min(rows - 1, row)) * columns + Math.max(0, Math.min(columns - 1, column))];
   const normal = new THREE.Vector3();
-  const [positions, normals, uvs, indices] = [[], [], [], []];
+  const [positions, normals, uvs, indices, ranges] = [[], [], [], [], []];
   for (let j = 0; j < down; j++) {
     for (let i = 0; i < across; i++) {
       const [column, row] = [firstColumn + i, firstRow + j];
@@ -102,18 +117,26 @@ function landPatch(firstColumn, firstRow) {
       normal.set(heightOf(column - 1, row) - heightOf(column + 1, row), CELL * 2, heightOf(column, row - 1) - heightOf(column, row + 1)).normalize();
       normals.push(normal.x, normal.y, normal.z);
       uvs.push(column / columns, row / rows);
-      if (i === 0 || j === 0) continue;
-      const corner = j * across + i;
-      const [above, left, aboveLeft] = [corner - across, corner - 1, corner - across - 1];
-      indices.push(aboveLeft, left, above, left, corner, above);
     }
   }
+  LAND_STEPS.forEach((step) => {
+    const first = indices.length;
+    for (let j = 0; j < down - 1; j += step) {
+      for (let i = 0; i < across - 1; i += step) {
+        const [right, below] = [Math.min(i + step, across - 1), Math.min(j + step, down - 1)];
+        const [aboveLeft, above, left, corner] = [j * across + i, j * across + right, below * across + i, below * across + right];
+        indices.push(aboveLeft, left, above, left, corner, above);
+      }
+    }
+    ranges.push([first, indices.length - first]);
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
-  return geometry;
+  geometry.computeBoundingBox();
+  return { geometry, ranges };
 }
 
 function buildSurface(scene, cover) {
@@ -124,7 +147,9 @@ function buildSurface(scene, cover) {
   );
   for (let row = 0; row < terrain.rows - 1; row += PATCH) {
     for (let column = 0; column < terrain.columns - 1; column += PATCH) {
-      const patch = new THREE.Mesh(landPatch(column, row), material);
+      const { geometry, ranges } = landPatch(column, row);
+      const patch = new THREE.Mesh(geometry, material);
+      drawCoarserFarAway(patch, ranges);
       patch.receiveShadow = true;
       scene.add(patch);
     }
@@ -603,7 +628,7 @@ const GRASS_PLACEMENT = `
   float lush = max(smoothstep(0.15, 0.24, cover.g), uWild * 0.6);
   float tallBoost = 1.0 + wetEdge * 0.52 + vergeEdge * 0.24 + clump * 0.34;
   float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, length(fromCentre));
-  float size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * fade * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
+  size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * fade * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
   size *= smoothstep(1.2, 2.4, distance(wrapped, uCar)); // pressed flat under the car
   if (size > 0.001) {
     float widthScale = (1.0 + lush * 0.8 + clump * 0.22);
@@ -644,7 +669,7 @@ const FLOWER_PLACEMENT = `
   float driftB = sin(wrapped.x * 0.27 + wrapped.y * 0.21 + 2.4) * 0.5 + 0.5;
   float cluster = smoothstep(0.56, 0.84, driftA * 0.6 + driftB * 0.4 + mask.g * 0.22 + mask.b * 0.18);
   float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.32).toFixed(1)}, ${(GRASS_TILE * 0.46).toFixed(1)}, length(fromCentre));
-  float size = green * (1.0 - smoothstep(0.05, 0.35, mask.r)) * cluster * fade * (0.72 + 0.58 * hSeed);
+  size = green * (1.0 - smoothstep(0.05, 0.35, mask.r)) * cluster * fade * (0.72 + 0.58 * hSeed);
   if (size > 0.001) {
     float tallBoost = 1.0 + mask.g * 0.35 + mask.b * 0.18;
     transformed = mat3(instanceMatrix) * position * vec3(1.0, tallBoost, 1.0) * size;
@@ -942,6 +967,14 @@ function createWildCover() {
 
 const inKochi = (x, z) => x > BOUNDS.x0 && x < BOUNDS.x1 && z > BOUNDS.z0 && z < BOUNDS.z1;
 
+// Blades beside, behind or too far from the camera skip the costly placement work.
+const BLADE_IN_VIEW = `
+  vec2 fromCamera = mod(instanceMatrix[3].xz - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
+  bool inView = length(fromCamera) < ${(GRASS_TILE * 0.49).toFixed(1)};
+  vec2 facing = -vec2(viewMatrix[0][2], viewMatrix[2][2]);
+  if (length(facing) > 0.3) inView = inView && dot(fromCamera, normalize(facing)) > length(fromCamera) * 0.45 - 4.0;
+`;
+
 const FIELD_SETTINGS = {
   tile: GRASS_TILE, maskSpan: ROAD_MASK_SPAN, camp: { x: CAMP.x, z: CAMP.z, radius: CAMP.radius }, wildSizes: { landSize: WILD_LAND, coverMetres: WILD_COVER_METRES },
 };
@@ -956,7 +989,7 @@ function makeFieldMaterial(uniforms, placement, cacheKey) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}\n${WILD_LOOKUP}`)
-      .replace('#include <begin_vertex>', `vec3 transformed = position;\n${placement}`)
+      .replace('#include <begin_vertex>', `vec3 transformed = position;\nfloat size = 0.0;\nvGrass = vec3(0.0);\n${BLADE_IN_VIEW}\nif (inView) {\n${placement}\n}`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = vec4(mat3(viewMatrix) * (transformed - vec3(cameraPosition.x - uCentre.x, cameraPosition.y, cameraPosition.z - uCentre.y)), 1.0);\ngl_Position = size > 0.001 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed + vec3(uCentre.x, 0.0, uCentre.y), 1.0);')
       .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);');
@@ -969,7 +1002,8 @@ function makeFieldMaterial(uniforms, placement, cacheKey) {
   return material;
 }
 
-function scatterWrapped(geometry, material, count, seed) {
+function scatterWrapped(tuft, material, count, seed) {
+  const geometry = mergeVertices(tuft);
   const mesh = new THREE.InstancedMesh(geometry, material, count);
   const random = createRandom(seed);
   const dummy = new THREE.Object3D();

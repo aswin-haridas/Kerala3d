@@ -361,6 +361,13 @@ export function createPipeline(renderer, scene, camera) {
     look,
     bloom,
     resize,
+    /** Builds the shaders `object` needs. They depend on the picture being drawn into, so choose it first. */
+    prepare(object = scene) {
+      renderer.setRenderTarget(sceneTarget);
+      const ready = renderer.compileAsync(object, camera, scene);
+      renderer.setRenderTarget(null);
+      return ready;
+    },
     render() {
       const { elements } = camera.projectionMatrix;
       depthParams.value.set(elements[14], elements[10]);
