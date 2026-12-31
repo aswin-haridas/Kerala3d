@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import sites from './sites.json' with { type: 'json' };
 import { createColliders } from '../geometry/grid.js';
+import { heightsReady } from '../offroad/mountains.js';
 import { heightAt } from '../world/mapData.js';
 import { createKit } from './kit.js';
 
@@ -77,7 +78,7 @@ export function createAttractions(scene) {
         const dz = z - site.z;
         const distance = Math.sqrt(dx * dx + dz * dz);
         const entry = active.get(site.id);
-        if (distance < LOAD_DISTANCE && !entry) show(site);
+        if (distance < LOAD_DISTANCE && !entry && heightsReady(site.x, site.z)) show(site);
         else if (distance > DROP_DISTANCE && entry) hide(site.id);
         else if (entry?.mesh) {
           entry.mesh.visible = !cullBehind || (site.x - camX) * fx + (site.z - camZ) * fz > -(site.radius + 80);

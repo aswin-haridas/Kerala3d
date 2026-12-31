@@ -5,7 +5,7 @@ import { closestOnLine, insidePolygon, resample, smooth } from '../geometry/poly
 import { splitMedian } from './median.js';
 import { createTerrain } from './terrain.js';
 import { landHeight } from '../offroad/mountains.js';
-import { inMountains } from '../offroad/region.js';
+import { onHills } from '../offroad/region.js';
 
 // The mapped points sit on side streets. These two buildings stand clear of them.
 geo.aluvaLandmarks['aluva-ksrtc'].z += 23;
@@ -178,7 +178,7 @@ export const terrain = createTerrain({
     { x: HOME.x, z: HOME.z, radius: 45, blend: 90 },
   ].filter(Boolean),
 });
-export const heightAt = (x, z) => (inMountains(x, z) ? landHeight(x, z) : terrain.heightAt(x, z));
+export const heightAt = (x, z) => (onHills(x, z) ? landHeight(x, z) : terrain.heightAt(x, z));
 
 const U_TURN_HALF_LENGTH = 9.5;
 const U_TURN_MIN_SPACING = 620;

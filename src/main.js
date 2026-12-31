@@ -4,7 +4,7 @@ import { createDrivingHud } from './ui/drivingHud.js';
 import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
 import { createWeatherEffects } from './zones/weatherEffects.js';
-import { starts, findRoad, inOriginal, locationLabel, ROAD_SURFACE } from './world/kerala.js';
+import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
 import { AIRPORT_HEIGHT, onAirportClearance, onAirportPavement } from './airport/layout.js';
 import { STADIUM_HEIGHT, onStadiumClearance, onStadiumPavement } from './stadium/layout.js';
 import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, onFortKochiPavement } from './fortkochi/layout.js';
@@ -41,7 +41,7 @@ import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
 import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
-import { createStreetTraffic, rollWheels } from './drive/streetTraffic.js';
+import { createStreetTraffic, rollWheels, standOn } from './drive/streetTraffic.js';
 import { driveTrain } from './drive/trains.js';
 import { createAvoidance, playerObstacle, stepAvoidance } from './drive/avoidance.js';
 import { calmOf, createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
@@ -52,7 +52,7 @@ import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels, tyreRadiu
 import { dressTyres, letteredTyreMaterial } from './drive/tyres.js';
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
-import { inMountains } from './offroad/region.js';
+import { inMountains, MOUNTAIN_STARTS, onHills, onTracks } from './offroad/region.js';
 import { assembleBmw } from './models/bmwE30.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, createBoom, easeInOut, orbitAround } from './render/cameraGlide.js';
@@ -119,6 +119,9 @@ renderer.toneMappingExposure = 1.08;
 const scene = new THREE.Scene();
 const NEAREST_VIEW = 0.15;
 const MOUNTAIN_HAZE = 0.5;
+const LEAVING_MOUNTAINS = 150; // metres past the edge before the car handles as in town again
+const hazeAt = (x, z) => (inMountains(x, z) ? MOUNTAIN_HAZE : 1);
+let haze = 1;
 const MAP_FAR = 600000;
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, NEAREST_VIEW, view.far);
 camera.layers.enable(UNREFLECTED_LAYER);
@@ -1591,7 +1594,7 @@ function jumpToLocation(id) {
   let target;
   if (Object.hasOwn(starts, id)) {
     const [x, z, heading] = starts[id];
-    const left = inMountains(x, z) ? 0 : LEFT_LANE;
+    const left = Object.hasOwn(MOUNTAIN_STARTS, id) ? 0 : LEFT_LANE;
     target = { x: x + Math.cos(heading) * left, z: z - Math.sin(heading) * left, heading, label: id };
   } else if (id === 'ambattukavu-home') {
     target = { x: SPAWN.x, z: SPAWN.z, heading: SPAWN.heading, label: 'Ambattukavu (Home)' };
@@ -1629,7 +1632,8 @@ function arriveAt(target) {
   mountainDrive.leave();
   tyreMarks.breakAll();
   putCar(target.x, target.z, target.heading);
-  if (inMountains(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'thar'));
+  haze = hazeAt(target.x, target.z);
+  if (Object.hasOwn(MOUNTAIN_STARTS, target.label) || onTracks(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'thar'));
   state.x = car.x;
   state.z = car.z;
   state.chaseYawOffset = 0;
@@ -1935,7 +1939,7 @@ function vehicleGround(x, z, from) {
   if (onAirportClearance(x, z)) return AIRPORT_HEIGHT + 0.08;
   if (onStadiumClearance(x, z)) return STADIUM_HEIGHT + 0.08;
   if (onFortKochiClearance(x, z) && !inFortKochiWater(x, z)) return FORTKOCHI_HEIGHT + 0.05;
-  return ridingBike && inMountains(x, z) ? mountains.height(x, z) : groundHeight(x, z, from);
+  return onHills(x, z) ? mountains.tyreGround.height(x, z) : groundHeight(x, z, from);
 }
 
 const onLandmark = (x, z) => onAirportClearance(x, z) || onStadiumClearance(x, z) || onFortKochiClearance(x, z);
@@ -1943,7 +1947,7 @@ const onLandmark = (x, z) => onAirportClearance(x, z) || onStadiumClearance(x, z
 /** How far the tarmac under the car is drawn above the ground. */
 function roadSurface(x, z) {
   if (inOriginal(x, z)) return surfaceHeight(x, z);
-  return !inMountains(x, z) && !onLandmark(x, z) && paths.clearance(x, z) <= 0 ? ROAD_SURFACE : 0;
+  return !onHills(x, z) && !onLandmark(x, z) && paths.clearance(x, z) <= 0 ? mountains.ROAD_SURFACE : 0;
 }
 
 function putCar(x, z, heading) {
@@ -1952,7 +1956,7 @@ function putCar(x, z, heading) {
   Object.assign(car, { y: car.ground, stepLeft: 0, bank: 0 });
   car.surface = roadSurface(x, z);
 }
-const mountainDrive = createMountainDrive(mountains);
+const mountainDrive = createMountainDrive(mountains.tyreGround);
 const movingObstacles = [...animatables.traffic.map((v) => v.box), ...life.boxes];
 const combinedObstacles = [];
 const chaseTarget = new THREE.Vector3();
@@ -1966,7 +1970,7 @@ function tiltAlong(heading, reach) {
   const dx = Math.sin(heading) * reach;
   const dz = Math.cos(heading) * reach;
   const rise = vehicleGround(car.x + dx, car.z + dz, car.ground) - vehicleGround(car.x - dx, car.z - dz, car.ground);
-  return Math.abs(rise) < reach * 2 * STEEPEST_GRADE ? Math.atan2(rise, reach * 2) : 0;
+  return onHills(car.x, car.z) || Math.abs(rise) < reach * 2 * STEEPEST_GRADE ? Math.atan2(rise, reach * 2) : 0;
 }
 
 function poseCar(handbrake, dt) {
@@ -2089,7 +2093,7 @@ function closestWorthSeeing() {
 }
 
 function keepAboveHills(clearance) {
-  if (!inMountains(car.x, car.z)) return;
+  if (!onHills(camera.position.x, camera.position.z)) return;
   camera.position.y = Math.max(camera.position.y, mountains.height(camera.position.x, camera.position.z) + clearance);
 }
 
@@ -2263,7 +2267,9 @@ function keepAround(t, centre, reach) {
   return middle - reach + THREE.MathUtils.euclideanModulo(t - middle + reach, reach * 2);
 }
 
-const streetTraffic = createStreetTraffic(animatables.traffic, paths, (x, z) => heightAt(x, z) + (inOriginal(x, z) ? surfaceHeight(x, z) : ROAD_SURFACE));
+const streetTraffic = createStreetTraffic(animatables.traffic, paths, (x, z) => (
+  onHills(x, z) ? mountains.tyreGround.height(x, z) : heightAt(x, z) + (inOriginal(x, z) ? surfaceHeight(x, z) : mountains.ROAD_SURFACE)
+));
 const ROAD_SHOULDER = 1.5;
 const onLandmarkPavement = (x, z) => onAirportPavement(x, z) || onStadiumPavement(x, z) || onFortKochiPavement(x, z);
 const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER && !onLandmarkPavement(x, z);
@@ -2275,7 +2281,7 @@ let lastOnRoad = null;
 /** Off the road and in the river: the engine dies, the car settles, then it is put back where it left the road. */
 function sinkInWater(dt) {
   if (!carInput.offRoad) lastOnRoad = { x: car.x, z: car.z, heading: car.heading };
-  if (!carInput.offRoad || !inWater(car.x, car.z)) {
+  if (!carInput.offRoad || !(inWater(car.x, car.z) || mountains.inSea(car.x, car.z))) {
     sinking = 0;
     return;
   }
@@ -2286,7 +2292,7 @@ function sinkInWater(dt) {
   car.vz *= Math.exp(-2.5 * dt);
   if (sinking < SINK_SECONDS) return;
   const { x, z, yaw } = nearestDrivePoint(car.x, car.z);
-  const back = lastOnRoad && Math.hypot(lastOnRoad.x - car.x, lastOnRoad.z - car.z) < FAST_TRAVEL_REACH ? lastOnRoad : { x, z, heading: yaw };
+  const back = lastOnRoad && (!inOriginal(car.x, car.z) || Math.hypot(lastOnRoad.x - car.x, lastOnRoad.z - car.z) < FAST_TRAVEL_REACH) ? lastOnRoad : { x, z, heading: yaw };
   sinking = 0;
   arriveAt({ ...back, label: 'the road' });
 }
@@ -2323,7 +2329,7 @@ function matchLookToTime() {
 }
 
 function visibleFogDensity() {
-  return curTime.fogDensity * view.haze * (inMountains(state.x, state.z) ? MOUNTAIN_HAZE : 1);
+  return curTime.fogDensity * view.haze * haze;
 }
 
 function renderGarage(time, dt) {
@@ -2396,7 +2402,7 @@ function stepTraffic(dt) {
 
   const trafficList = animatables.traffic;
   const playerObs = playerObstacle(car);
-  streetTraffic.update(car, !state.mapView && !inOriginal(car.x, car.z) && !inMountains(car.x, car.z), dt);
+  streetTraffic.update(car, !state.mapView && !inOriginal(car.x, car.z) && !onTracks(car.x, car.z), dt);
   lookAhead(trafficLanes, lanePeriod);
   for (let i = 0; i < trafficList.length; i++) {
     const v = trafficList[i];
@@ -2517,17 +2523,10 @@ function stepTraffic(dt) {
     const wz = tmpPt.z + rightZ * off + leftZ * avoidOff;
 
     const yaw = Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir);
-    if (visible) {
-      const aheadX = tmpTan.x * v.dir * AXLE_REACH;
-      const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
-      const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
-      rollWheels(v, wx, wz);
-      v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
-      v.mesh.rotation.set(-climb - hill, yaw, 0, 'YXZ');
-    } else {
-      v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
-      v.mesh.rotation.set(-climb, yaw, 0, 'YXZ');
-    }
+    const { y, pitch } = visible ? standOn(heightAt, wx, wz, yaw, v.axles) : { y: heightAt(wx, wz), pitch: 0 };
+    if (visible) rollWheels(v, wx, wz);
+    v.mesh.position.set(wx, y + tmpPt.y, wz);
+    v.mesh.rotation.set(pitch - climb, yaw, 0, 'YXZ');
     v.placed = true;
     if (v.box) {
       v.box.r = yaw;
@@ -2571,7 +2570,7 @@ function stepDrive(dt) {
     for (let i = 0; i < nearColliders.length; i++) combinedObstacles.push(nearColliders[i]);
     for (let i = 0; i < movingObstacles.length; i++) combinedObstacles.push(movingObstacles[i]);
     const canDrive = stream.canDrive(car.x, car.z);
-    const offroad = canDrive && !ridingBike && inMountains(car.x, car.z);
+    const offroad = canDrive && !ridingBike && inMountains(car.x, car.z, mountainDrive.isActive() ? LEAVING_MOUNTAINS : 0);
     if (offroad) mountainDrive.step(car, carInput, combinedObstacles, dt);
     else {
       mountainDrive.leave();
@@ -2582,6 +2581,7 @@ function stepDrive(dt) {
     if (wasRunning && !car.engineOn && !sinking) showToast('Engine stalled. Press E or W to restart');
     state.x = car.x;
     state.z = car.z;
+    haze = damp(haze, hazeAt(car.x, car.z), 0.4, dt);
     if (flipBtn.hidden === mountainDrive.tipped()) flipBtn.hidden = !flipBtn.hidden;
     if (offroad) poseInMountains();
     else poseCar(carInput.handbrake, dt);

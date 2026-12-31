@@ -15,6 +15,7 @@ export function createMountainDrive(terrain) {
   const roof = new Vector3();
   const posed = new Set();
   let active = false;
+  let held = false; // a car that arrives standing still waits for the pedals, even on a steep road
   let owed = 0;
 
   function enter(car) {
@@ -22,6 +23,7 @@ export function createMountainDrive(terrain) {
     vehicle.velocity.set(car.vx, 0, car.vz);
     vehicle.wheels.forEach((wheel) => { wheel.omega = car.speed / vehicle.wheelRadius; });
     owed = 0;
+    held = Math.abs(car.speed) < PARKED_SPEED;
     active = true;
   }
 
@@ -29,12 +31,13 @@ export function createMountainDrive(terrain) {
     if (!active) enter(car);
     const speedBefore = car.speed;
     const throttle = car.engineOn ? input.throttle : 0;
-    const parked = !throttle && Math.abs(vehicle.speed) < PARKED_SPEED;
+    held &&= !throttle;
+    const parked = held || (!throttle && Math.abs(vehicle.speed) < PARKED_SPEED);
     const controls = { ...input, throttle, handbrake: input.handbrake || parked };
     for (owed += dt; owed >= STEP; owed -= STEP) vehicle.step(controls);
 
     const { position, velocity, spin, quaternion } = vehicle;
-    if (parked && vehicle.wheels.every(({ contact }) => contact)) velocity.set(0, velocity.y, 0); // locked tyres alone still creep
+    if (held || (parked && vehicle.wheels.every(({ contact }) => contact))) velocity.set(0, velocity.y, 0); // locked tyres alone still creep
     nose.set(0, 0, 1).applyQuaternion(quaternion);
     side.set(1, 0, 0).applyQuaternion(quaternion);
     const heading = Math.atan2(nose.x, nose.z);

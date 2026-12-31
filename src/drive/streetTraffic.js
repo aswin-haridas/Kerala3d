@@ -12,7 +12,7 @@ const SPACING = 14;
 const SIDE_ROOM = 0.3;
 const PATIENCE = 6; // seconds a driver waits before turning round
 const IN_SIGHT = 120;
-const AXLE_REACH = 1.3;
+const AXLES = [1.3, -1.3];
 const TURNING = 5; // how quickly a vehicle swings onto the next stretch
 
 const isLarge = ({ kind }) => kind === 'bus' || kind === 'truck';
@@ -27,6 +27,14 @@ export function rollWheels({ mesh, wheels }, x, z) {
     const wheel = wheels[i];
     wheel.rotation.x += metres / (wheel.userData.r ?? wheel.position.y);
   }
+}
+
+/** Height and pitch that put a vehicle's front and rear axles, given as distances along its body, on the ground. */
+export function standOn(groundAt, x, z, yaw, [front, rear] = AXLES) {
+  const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+  const [ahead, behind] = [front, rear].map((along) => groundAt(x + sin * along, z + cos * along));
+  const grade = (ahead - behind) / (front - rear);
+  return { y: behind - rear * grade, pitch: -Math.atan(grade) };
 }
 
 /** Lends the town and highway vehicles to whichever streets the player is on, far from their own routes. */
@@ -49,11 +57,9 @@ export function createStreetTraffic(vehicles, paths, groundAt, random = Math.ran
     box.vx = sinYaw * street.speed;
     box.vz = cosYaw * street.speed;
     rollWheels(v, street.x, street.z);
-    v.mesh.position.set(street.x, groundAt(street.x, street.z), street.z);
-    const reachX = sinYaw * AXLE_REACH;
-    const reachZ = cosYaw * AXLE_REACH;
-    const rise = groundAt(street.x + reachX, street.z + reachZ) - groundAt(street.x - reachX, street.z - reachZ);
-    v.mesh.rotation.set(-Math.atan2(rise, AXLE_REACH * 2), street.yaw, 0, 'YXZ');
+    const { y, pitch } = standOn(groundAt, street.x, street.z, street.yaw, v.axles);
+    v.mesh.position.set(street.x, y, street.z);
+    v.mesh.rotation.set(pitch, street.yaw, 0, 'YXZ');
     v.mesh.visible = true;
   }
 

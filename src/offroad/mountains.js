@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
-import { inMountains, REGION, TRACKS } from './region.js';
+import { hasHeights, inMountains, onHills, onTracks, SQUARE } from './region.js';
 
 export const SURFACES = {
   // grip: peak friction coefficient; rolling: resistance / load; sink: metres under a resting wheel
@@ -25,87 +25,183 @@ MathUtils.seededRandom(7);
 const simplex = new SimplexNoise({ random: () => MathUtils.seededRandom() });
 export const noise = (x, z) => simplex.noise(x, z);
 
-let heights = null;
-let loading = null;
+const HEIGHT_STEP = 50;
+const ROW = SQUARE / HEIGHT_STEP + 3; // each square also holds one height before it and two after
+const GRAINS = 15;
+const RETRY_MS = 5000;
+const squares = new Map();
+const nameOf = (column, row) => `${column}_${row}`;
 
-export const setHeights = (decimetres) => { heights = decimetres; };
-export const heightsReady = () => heights !== null;
-export function loadHeights() {
-  loading ??= fetch('mountains.bin')
-    .then((response) => {
-      if (!response.ok) throw new Error(`Mountain heights: HTTP ${response.status}`);
-      return response.arrayBuffer();
-    })
-    .then((buffer) => setHeights(new Int16Array(buffer)))
-    .catch((error) => {
-      console.error(error);
-      setTimeout(() => { loading = null; }, 5000);
-    });
+/** Unpacks one square: heights in decimetres, stored as steps along each row, then how sandy each point is. */
+export function setHeights(name, bytes) {
+  const count = ROW * ROW;
+  const heights = new Int16Array(count);
+  for (let i = 0; i < count; i++) heights[i] = (i % ROW ? heights[i - 1] : 0) + (bytes[i] | (bytes[count + i] << 8));
+  const [column, row] = name.split('_').map(Number);
+  squares.set(name, { x0: column * SQUARE, z0: row * SQUARE, heights, sand: bytes.subarray(count * 2) });
 }
 
-const curve = (t) => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
-
-/** The bare hillside, smooth between survey points, with no roads or bumps. */
-export function landHeight(x, z) {
-  if (!heights || !inMountains(x, z)) return 0;
-  const { x0, z0, step, columns, rows } = REGION;
-  const across = (x - x0) / step;
-  const down = (z - z0) / step;
-  const [column, row] = [Math.floor(across), Math.floor(down)];
-  const [u, v] = [curve(across - column), curve(down - row)];
-  let height = 0;
-  for (let j = 0; j < 4; j++) {
-    const r = Math.min(rows - 1, Math.max(0, row + j - 1)) * columns;
-    for (let i = 0; i < 4; i++) height += heights[r + Math.min(columns - 1, Math.max(0, column + i - 1))] * u[i] * v[j];
+async function load(name) {
+  squares.set(name, {});
+  try {
+    const response = await fetch(`heights/${name}.bin`);
+    if (!response.ok) throw new Error(`Heights ${name}: HTTP ${response.status}`);
+    const bytes = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    if (squares.has(name)) setHeights(name, new Uint8Array(bytes));
+  } catch (error) {
+    console.error(error);
+    squares.set(name, { retryAt: performance.now() + RETRY_MS });
   }
-  return height / 10;
 }
 
-const roadGrid = new Map();
-const gridKey = (column, row) => column * 65536 + row;
-
-const isUnpaved = (x, z, width) => width <= FOOTPATH_WIDTH
-  || (width < NARROWEST_PAVED && Math.hypot(x - TRACKS.x, z - TRACKS.z) < TRACKS.radius);
-
-let roadsVersion = 0;
-export const roadsChanged = () => roadsVersion;
-/** Every stretch of mountain road that is loaded, for drawing roads on far hillsides. */
-export const roadPieces = () => new Set([...roadGrid.values()].flat());
-
-export function addRoads(owner, roads) {
-  for (const [x, z, u, v, width] of roads) {
-    const length = Math.hypot(u - x, v - z);
-    const middle = [(x + u) / 2, (z + v) / 2];
-    if (!inMountains(...middle)) continue;
-    roadsVersion++;
-    const unpaved = isUnpaved(...middle, width);
-    const count = Math.ceil(length / PIECE);
-    for (let i = 0; i < count; i++) {
-      const at = (t) => [x + ((u - x) * t) / count, z + ((v - z) * t) / count];
-      const [a, b] = [at(i), at(i + 1)];
-      const piece = {
-        owner, unpaved, ax: a[0], az: a[1], dx: b[0] - a[0], dz: b[1] - a[1], half: width / 2, from: landHeight(...a), to: landHeight(...b),
-      };
-      piece.grade = Math.abs(piece.to - piece.from) / (length / count);
-      const reach = piece.half + BANK;
-      for (let c = Math.floor((Math.min(a[0], b[0]) - reach) / ROAD_CELL); c <= (Math.max(a[0], b[0]) + reach) / ROAD_CELL; c++) {
-        for (let r = Math.floor((Math.min(a[1], b[1]) - reach) / ROAD_CELL); r <= (Math.max(a[1], b[1]) + reach) / ROAD_CELL; r++) {
-          const key = gridKey(c, r);
-          if (!roadGrid.has(key)) roadGrid.set(key, []);
-          roadGrid.get(key).push(piece);
-        }
-      }
+function* squaresAround(x, z, reach) {
+  for (let column = Math.floor((x - reach) / SQUARE); column <= Math.floor((x + reach) / SQUARE); column++) {
+    for (let row = Math.floor((z - reach) / SQUARE); row <= Math.floor((z + reach) / SQUARE); row++) {
+      const name = nameOf(column, row);
+      if (hasHeights(name)) yield name;
     }
   }
 }
 
+/** Fetches the heights within reach and lets go of those far behind. */
+export function loadHeights(x, z, reach) {
+  for (const name of squaresAround(x, z, reach)) {
+    const square = squares.get(name);
+    if (!square || square.retryAt < performance.now()) load(name);
+  }
+  for (const [name, { x0, z0 }] of squares) {
+    if (Math.max(x0 - x, x - x0 - SQUARE, z0 - z, z - z0 - SQUARE) > reach + SQUARE / 2) squares.delete(name);
+  }
+}
+
+export function heightsReady(x, z, reach = 0) {
+  for (const name of squaresAround(x, z, reach)) if (!squares.get(name)?.heights) return false;
+  return true;
+}
+
+const weights = [new Float64Array(4), new Float64Array(4)];
+const slopes = [new Float64Array(4), new Float64Array(4)];
+function curve(t, axis) {
+  const [w, s] = [weights[axis], slopes[axis]];
+  const u = 1 - t;
+  w[0] = (u * u * u) / 6;
+  w[1] = (3 * t * t * t - 6 * t * t + 4) / 6;
+  w[2] = (3 * u * u * u - 6 * u * u + 4) / 6;
+  w[3] = (t * t * t) / 6;
+  s[0] = (-u * u) / 2;
+  s[1] = (3 * t * t - 4 * t) / 2;
+  s[2] = (4 * u - 3 * u * u) / 2;
+  s[3] = (t * t) / 2;
+}
+
+const land = { height: 0, slope: 0, sand: 0 };
+let last = null;
+/** Fills in the land at a point. Smooth between survey points, with no roads or bumps. */
+function survey(x, z) {
+  land.height = land.slope = land.sand = 0;
+  if (!last || x < last.x0 || z < last.z0 || x >= last.x0 + SQUARE || z >= last.z0 + SQUARE || !squares.has(last.name)) {
+    const name = nameOf(Math.floor(x / SQUARE), Math.floor(z / SQUARE));
+    const square = squares.get(name);
+    if (!square?.heights) return land;
+    last = Object.assign(square, { name });
+  }
+  const across = (x - last.x0) / HEIGHT_STEP;
+  const down = (z - last.z0) / HEIGHT_STEP;
+  const [column, row] = [Math.floor(across), Math.floor(down)];
+  curve(across - column, 0);
+  curve(down - row, 1);
+  let [height, east, south, sand] = [0, 0, 0, 0];
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < 4; i++) {
+      const at = (row + j) * ROW + column + i;
+      const here = last.heights[at];
+      height += here * weights[0][i] * weights[1][j];
+      east += here * slopes[0][i] * weights[1][j];
+      south += here * weights[0][i] * slopes[1][j];
+      sand += last.sand[at] * weights[0][i] * weights[1][j];
+    }
+  }
+  land.height = height / 10;
+  land.slope = Math.hypot(east, south) / (10 * HEIGHT_STEP);
+  land.sand = sand / GRAINS;
+  return land;
+}
+
+/** The bare hillside, with no roads or bumps. */
+export const landHeight = (x, z) => survey(x, z).height;
+export const sandAt = (x, z) => survey(x, z).sand;
+
+export const SEA_LEVEL = -0.22;
+const WADING = 0.9; // metres of sea a car can stand in
+export const inSea = (x, z) => onHills(x, z) && landHeight(x, z) < SEA_LEVEL - WADING;
+
+const roadGrid = new Map();
+const gridKey = (column, row) => column * 65536 + row;
+
+const isUnpaved = (x, z, width) => (onTracks(x, z) ? width < NARROWEST_PAVED : width <= FOOTPATH_WIDTH && inMountains(x, z));
+
+let roadsVersion = 0;
+export const roadsChanged = () => roadsVersion;
+const owners = new Map();
+/** Every mountain road that is loaded, for drawing roads on far hillsides. */
+export const loadedRoads = () => [...owners.values()].flatMap(({ roads }) => roads);
+
+/** Splits a road into short, evenly sloped pieces that follow the land. */
+export function cutRoad([x, z, u, v, width]) {
+  const length = Math.hypot(u - x, v - z);
+  const count = Math.ceil(length / PIECE);
+  const unpaved = isUnpaved((x + u) / 2, (z + v) / 2, width);
+  const pieces = [];
+  let from = landHeight(x, z);
+  for (let i = 0; i < count; i++) {
+    const [ax, az] = [x + ((u - x) * i) / count, z + ((v - z) * i) / count];
+    const [dx, dz] = [(u - x) / count, (v - z) / count];
+    const to = landHeight(ax + dx, az + dz);
+    pieces.push({ unpaved, ax, az, dx, dz, half: width / 2, from, to, grade: (Math.abs(to - from) * count) / length });
+    from = to;
+  }
+  return pieces;
+}
+
+/** Cuts roads, each a list of pieces, into the ground. */
+export function addRoads(owner, roads) {
+  if (!roads.length) return;
+  const keys = new Set();
+  for (const piece of roads.flat()) {
+    const { ax, az, dx, dz, half } = piece;
+    const reach = half + BANK;
+    for (let c = Math.floor((ax + Math.min(0, dx) - reach) / ROAD_CELL); c <= (ax + Math.max(0, dx) + reach) / ROAD_CELL; c++) {
+      for (let r = Math.floor((az + Math.min(0, dz) - reach) / ROAD_CELL); r <= (az + Math.max(0, dz) + reach) / ROAD_CELL; r++) {
+        const key = gridKey(c, r);
+        if (!roadGrid.has(key)) roadGrid.set(key, []);
+        roadGrid.get(key).push(piece);
+        keys.add(key);
+      }
+    }
+  }
+  owners.set(owner, { roads, keys, pieces: new Set(roads.flat()) });
+  roadsVersion++;
+}
+
 export function removeRoads(owner) {
-  for (const [key, pieces] of roadGrid) {
-    const left = pieces.filter((piece) => piece.owner !== owner);
-    if (left.length === pieces.length) continue;
+  if (!owners.has(owner)) return;
+  const { keys, pieces } = owners.get(owner);
+  for (const key of keys) {
+    const left = roadGrid.get(key).filter((piece) => !pieces.has(piece));
     if (left.length) roadGrid.set(key, left);
     else roadGrid.delete(key);
   }
+  owners.delete(owner);
+}
+
+/** Whether an unpaved track, whose ruts need fine ground, comes within a square of ground. */
+export function hasTrack(x, z, span) {
+  for (let c = Math.floor(x / ROAD_CELL); c * ROAD_CELL < x + span; c++) {
+    for (let r = Math.floor(z / ROAD_CELL); r * ROAD_CELL < z + span; r++) {
+      if (roadGrid.get(gridKey(c, r))?.some(({ unpaved }) => unpaved)) return true;
+    }
+  }
+  return false;
 }
 
 /** Ground at a point: height, how much of each surface zone, and how much is worn track. */
@@ -125,7 +221,7 @@ export function sample(x, z, out = {}) {
     const edge = distance - half;
     if (edge >= BANK) continue;
     const share = 1 - fade(0.4, BANK, edge);
-    const pull = share ** 6; // where roads meet, the one you are on wins without a step
+    const pull = share ** 6 * half ** 4; // where roads meet the wider one stays level, and there is no step
     level += pull * (from + (to - from) * t);
     total += pull;
     bench = Math.max(bench, share);
@@ -139,11 +235,15 @@ export function sample(x, z, out = {}) {
   }
 
   // Water drains off steep track, so mud only gathers where a track is nearly level.
-  const mud = (1 - asphalt) * (1 - fade(0.5, 3, trailEdge)) * (1 - fade(0.05, 0.1, grade)) * fade(0.25, 0.5, noise(x / 22, z / 22 + 100));
+  const mud = trailEdge > 3 ? 0 : (1 - asphalt) * (1 - fade(0.5, 3, trailEdge)) * (1 - fade(0.05, 0.1, grade)) * fade(0.25, 0.5, noise(x / 22, z / 22 + 100));
 
-  let height = landHeight(x, z) + 1.2 * noise(x / 18, z / 18 + 80) * (1 - bench);
+  const { height: bare, slope, sand } = survey(x, z);
+  const loose = (1 - asphalt) * (1 - 0.7 * sand);
+  let height = bare;
+  if (bench < 1) height += (0.1 + 1.1 * fade(0.06, 0.3, slope)) * noise(x / 18, z / 18 + 80) * (1 - bench) * (1 - sand);
   if (total > 1e-9) height += (level / total - height) * bench;
-  height += (1 - asphalt) * (0.1 * noise(x / 3.5, z / 3.5) + 0.04 * noise(x / 1.1, z / 1.1 + 20)) - 0.2 * mud;
+  if (loose > 0) height += loose * (0.1 * noise(x / 3.5, z / 3.5) + 0.04 * noise(x / 1.1, z / 1.1 + 20));
+  height -= 0.2 * mud;
   if (trailSide < 1.8) {
     const groove = Math.exp(-(((trailSide - RUT_OFFSET) / 0.2) ** 2));
     height -= (1 - asphalt) * groove * (0.1 + 0.05 * noise(x / 6, z / 6 + 50) + 0.08 * mud);
@@ -155,11 +255,23 @@ export function sample(x, z, out = {}) {
   out.mud = mud;
   out.dirt = 1 - asphalt - mud;
   out.trail = trail * (1 - asphalt);
+  out.sand = sand * (1 - asphalt) * (1 - trail);
   return out;
 }
 
 const scratch = {};
 export const height = (x, z) => sample(x, z, scratch).height;
+
+export const ROAD_SURFACE = 0.045; // how far the tarmac is drawn above the ground
+/** The ground as tyres meet it, on top of the tarmac. */
+export const tyreGround = {
+  sample(x, z, out) {
+    sample(x, z, out);
+    out.height += ROAD_SURFACE * out.asphalt;
+    return out;
+  },
+  height: (x, z) => tyreGround.sample(x, z, scratch).height,
+};
 
 /** Blend a surface property by how much of each zone is under the wheel. */
 export function blend(ground, property) {

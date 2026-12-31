@@ -10,9 +10,10 @@ import { resample } from '../geometry/polyline.js';
 import { addMerged, createRandom, polygonGeometry, strip, sweep } from '../geometry/shapes.js';
 import { drape, drapeArea } from '../world/onGround.js';
 import { CELL } from '../world/terrain.js';
-import { heightsReady, sample } from '../offroad/mountains.js';
-import { CAMP, inMountains } from '../offroad/region.js';
+import { heightsReady, sample, SEA_LEVEL } from '../offroad/mountains.js';
+import { CAMP, onHills } from '../offroad/region.js';
 import { createSatelliteMap } from '../world/satellite.js';
+import { createWaterMaterial } from './water.js';
 import { WILD_COVER } from './wildGround.js';
 import { nodes } from '../render/nodes.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_MAP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
@@ -411,32 +412,6 @@ function buildRiverReflector(scene, animatables, uTime) {
   reflector.onAfterRender = (renderer) => sight.end(renderer);
 
   scene.add(reflector);
-}
-
-function createWaterMaterial(uTime) {
-  const material = new THREE.MeshStandardMaterial({
-    color: 0x265458,
-    roughness: 0.14,
-    metalness: 0.3,
-    envMapIntensity: 1.5,
-    side: THREE.DoubleSide,
-  });
-  if (nodes) return nodes.waterMaterial(material, { time: uTime });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWaterWorld;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vWaterWorld;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float waveA = sin(vWaterWorld.x * 0.085 + vWaterWorld.z * 0.04 + uTime * 1.25);
-        float waveB = sin(vWaterWorld.z * 0.11 - vWaterWorld.x * 0.055 + uTime * 0.9);
-        float ripple = (waveA + waveB) * 0.5;
-        diffuseColor.rgb = mix(diffuseColor.rgb * 0.88, vec3(0.22, 0.44, 0.46), ripple * 0.5 + 0.5);`);
-  };
-  material.customProgramCacheKey = () => 'periyar-water';
-  return material;
 }
 
 function buildWater(scene, animatables) {
@@ -916,7 +891,7 @@ function createWildLand() {
     sample(x, z, here);
     const slot = (THREE.MathUtils.euclideanModulo(z, WILD_LAND) * WILD_LAND + THREE.MathUtils.euclideanModulo(x, WILD_LAND)) * 2;
     data[slot] = here.height;
-    data[slot + 1] = Math.max(here.asphalt, here.trail, here.mud);
+    data[slot + 1] = here.height < SEA_LEVEL ? 1 : Math.max(here.asphalt, here.trail, here.mud, here.sand);
   };
   return {
     texture,
@@ -1058,7 +1033,7 @@ function buildGrass(scene, cover, animatables) {
       uniforms.uCentre.value.set(x, z);
       uniforms.uCentreInTile.value.set(THREE.MathUtils.euclideanModulo(x, GRASS_TILE), THREE.MathUtils.euclideanModulo(z, GRASS_TILE));
       const wild = !inKochi(x, z);
-      const hilly = inMountains(x, z) && heightsReady();
+      const hilly = onHills(x, z) && heightsReady(x, z, WILD_LAND);
       uniforms.uWild.value = Number(wild);
       uniforms.uHilly.value = Number(hilly);
       if (wild) wildCover.update(x, z);

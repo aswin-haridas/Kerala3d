@@ -36,6 +36,21 @@ export function greyTyres(colors) {
   }
 }
 
+const RIM_EDGE = 0.75; // share of the wheel's radius
+const STEEL = [0.2, 0.2, 0.19];
+/** Gives a wheel painted black all over a steel rim. Takes and returns geometry whose triangles share no corners. */
+export function steelRims(geometry, radius) {
+  const { position, color } = geometry.attributes;
+  const isRim = (i) => Math.hypot(position.getY(i), position.getZ(i)) < radius * RIM_EDGE;
+  const corners = Array.from({ length: color.count }, (_, i) => i);
+  if (corners.some((i) => isRim(i) && Math.max(color.getX(i), color.getY(i), color.getZ(i)) > 0.1)) return geometry;
+  for (let i = 0; i < color.count; i += 3) {
+    const face = [i, i + 1, i + 2];
+    if (face.every(isRim)) face.forEach((corner) => color.setXYZ(corner, ...STEEL));
+  }
+  return geometry;
+}
+
 /** Tips a model whose wheels are not level until every tyre touches the road. */
 export function standOnWheels(parts, wheels) {
   const [rear, front] = [...wheels].sort((a, b) => a.position.z - b.position.z).filter((_, i, { length }) => i === 0 || i === length - 1);
@@ -80,6 +95,7 @@ function loadModel(name) {
         child.castShadow = !child.material.transparent;
         child.receiveShadow = true;
         if (!child.parent.name.startsWith('wheel_')) return;
+        child.geometry = steelRims(unpacked(child), child.parent.userData.r);
         greyTyres(child.geometry.attributes.color);
         child.material = WHEEL_PAINT;
       });
@@ -238,6 +254,8 @@ export function upgradeTraffic(byKind, lamps, fitBody) {
       standOnWheels([copy, far, lights], wheels);
       fitBody(entry, copy, far, lights);
       entry.wheels = [...wheels, ...farWheels];
+      const along = wheels.map((wheel) => wheel.position.z);
+      entry.axles = [Math.max(...along), Math.min(...along)];
     } catch (error) {
       console.error(error); // the stand-in stays
     }

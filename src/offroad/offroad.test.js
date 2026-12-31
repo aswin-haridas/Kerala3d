@@ -6,11 +6,20 @@ import { createCar } from '../drive/car.js';
 import { createMountainDrive } from './drive.js';
 import * as mountains from './mountains.js';
 import { plantPatch } from './plants.js';
-import { MOUNTAIN_STARTS, REGION } from './region.js';
+import { AIRPORT_BOUNDS } from '../airport/layout.js';
+import { FORTKOCHI_BOUNDS } from '../fortkochi/layout.js';
+import { STADIUM_BOUNDS } from '../stadium/layout.js';
+import { BOUNDS } from '../world/mapData.js';
+import { FLATS, hasHeights, inFlats, inMountains, MOUNTAIN_STARTS, onHills, squareAt } from './region.js';
+import { seaRuns } from './sea.js';
+import { starts } from '../world/kerala.js';
 import { createVehicle, STEP } from './vehicle.js';
 
-const file = readFileSync(new URL('../../public/mountains.bin', import.meta.url));
-mountains.setHeights(new Int16Array(file.buffer, file.byteOffset, file.length / 2));
+const survey = (name) => mountains.setHeights(name, gunzipSync(readFileSync(new URL(`../../public/heights/${name}.bin`, import.meta.url))));
+const at = (x, z) => {
+  survey(squareAt(x, z));
+  return mountains.landHeight(x, z);
+};
 
 const CELL = 1040;
 const [startX, startZ, startHeading] = MOUNTAIN_STARTS.Kolukkumalai;
@@ -25,7 +34,9 @@ for (let i = Math.floor(startX / CELL) - 1; i <= Math.floor(startX / CELL) + 1; 
       }
       return pieces;
     });
-    mountains.addRoads(`${i}_${j}`, roads);
+    survey(squareAt(i * CELL, j * CELL));
+    survey(squareAt((i + 1) * CELL, (j + 1) * CELL));
+    mountains.addRoads(`${i}_${j}`, roads.map(mountains.cutRoad));
   }
 }
 
@@ -46,11 +57,59 @@ function drive(terrain, input, seconds, car, each) {
   return car;
 }
 
-test('the mountains match the survey and meet the flat land at their border', () => {
-  assert.ok(Math.abs(mountains.landHeight(96473, 481) - 2087) < 40, `${mountains.landHeight(96473, 481)}`);
-  assert.ok(Math.abs(mountains.landHeight(78816, -1089) - 1454) < 40, `${mountains.landHeight(78816, -1089)}`);
-  assert.ok(mountains.landHeight(REGION.x0 + 1, 0) < 2);
-  assert.equal(mountains.landHeight(0, 0), 0);
+test('hills, plains and coast match the survey across Kerala', () => {
+  const places = [[96473, 481, 2087], [78816, -1089, 1454], [...starts.Kalpetta, 760], [...starts.Painavu, 830], [...starts.Alappuzha, 2], [...starts.Kozhikode, 5], [...starts.Palakkad, 85]];
+  for (const place of places) {
+    const [[x, z], height] = [place, place.at(-1)];
+    assert.ok(Math.abs(at(x, z) - height) < Math.max(5, height * 0.08), `${x} ${z}: ${at(x, z)}, not ${height}`);
+  }
+  assert.ok(inMountains(96473, 481) && inMountains(...starts.Painavu) && !inMountains(...starts.Alappuzha));
+});
+
+test('every start outside the hand-built places has heights, and those places have none', () => {
+  for (const [name, [x, z]] of Object.entries(starts)) assert.ok(inFlats(x, z) || hasHeights(squareAt(x, z)), name);
+  assert.ok(!onHills(0, 0) && onHills(...starts.Alappuzha));
+  assert.ok(Math.abs(at(4950, 0)) < 0.2, 'the hills meet Kochi level');
+});
+
+test('going west from Alappuzha the land becomes sand, then sea', () => {
+  const [startX, z] = starts.Alappuzha;
+  const seen = [];
+  for (let x = startX; x > startX - 9000; x -= 10) {
+    at(x, z);
+    const here = mountains.inSea(x, z) ? 'sea' : mountains.sandAt(x, z) > 0.8 ? 'sand' : 'land';
+    if (seen.at(-1) !== here) seen.push(here);
+  }
+  assert.deepEqual(seen, ['land', 'sand', 'sea']);
+});
+
+test('the level places cover the hand-built ones', () => {
+  [BOUNDS, AIRPORT_BOUNDS, STADIUM_BOUNDS, FORTKOCHI_BOUNDS].forEach((place, i) => {
+    for (const edge of ['x0', 'x1', 'z0', 'z1']) assert.ok(Math.abs(FLATS[i][edge] - place[edge]) <= 1, `${i} ${edge}`);
+  });
+});
+
+test('squares of height join without a step', () => {
+  for (const [x, z] of [[96000, 481], [70000, -25600]]) {
+    const edge = [Math.round(x / 12800) * 12800, Math.round(z / 12800) * 12800];
+    for (const [dx, dz, px, pz] of [[0.01, 0, edge[0], z], [0, 0.01, x, edge[1]]]) {
+      assert.ok(Math.abs(at(px - dx, pz - dz) - at(px + dx, pz + dz)) < 0.15, `${px} ${pz}`);
+    }
+  }
+});
+
+test('sea is drawn in fine cells by the shore and one long run beyond', () => {
+  const runs = seaRuns((column) => [12, 12, 12, 6, 1, -1][column], () => true, 5);
+  assert.deepEqual(runs.slice(0, 4).map(({ row, from, to }) => [row, from, to]), [[0, 0, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]]);
+});
+
+test('taking a road away leaves the ground as it was', () => {
+  const [x, z] = [startX + 60, startZ + 60];
+  const before = mountains.height(x, z);
+  mountains.addRoads('extra', [mountains.cutRoad([x - 20, z - 20, x + 20, z + 20, 6])]);
+  assert.equal(mountains.sample(x, z).asphalt, 1);
+  mountains.removeRoads('extra');
+  assert.equal(mountains.height(x, z), before);
 });
 
 test('zones always add up to one, and the estate has track and mud', () => {
@@ -156,8 +215,10 @@ test('a car on its roof counts as tipped and flips back onto its wheels', () => 
 });
 
 test('a car left on a slope without the pedals stays put', () => {
-  const mountainDrive = createMountainDrive(flat('dirt', (x, z) => z * 0.2));
-  const car = createCar();
-  for (let i = 0; i < 300; i++) mountainDrive.step(car, { throttle: 0, steer: 0, handbrake: false }, [], 1 / 60);
-  assert.ok(Math.hypot(car.x, car.z) < 0.4, `${car.x} ${car.z}`);
+  for (const [grade, seconds] of [[0.2, 1 / 60], [0.3, 1 / 10]]) {
+    const mountainDrive = createMountainDrive(flat('dirt', (x, z) => z * grade));
+    const car = createCar();
+    for (let t = 0; t < 5; t += seconds) mountainDrive.step(car, { throttle: 0, steer: 0, handbrake: false }, [], seconds);
+    assert.ok(Math.hypot(car.x, car.z) < 0.4, `${grade}: ${car.x} ${car.z}`);
+  }
 });

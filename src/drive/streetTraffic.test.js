@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCar } from './car.js';
 import { createRoadPaths } from '../world/roadPaths.js';
-import { createStreetTraffic, rollWheels } from './streetTraffic.js';
+import { createStreetTraffic, rollWheels, standOn } from './streetTraffic.js';
 
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const vehicle = () => ({
@@ -67,4 +67,10 @@ test('vehicles lean with the hill they are driving on', () => {
   createStreetTraffic(vehicles, paths, (x, z) => z * 0.1, random).update({ ...createCar(), x: 40 }, true, 1 / 60);
   assert.ok(tilts.length);
   for (const [x, yaw] of tilts) assert.ok(Math.abs(Math.tan(x) + Math.cos(yaw) * 0.1) < 0.001);
+});
+
+test('a long truck keeps both ends on a bumpy road', () => {
+  const ground = (x, z) => Math.sin(z / 3) + 0.1 * z;
+  const { y, pitch } = standOn(ground, 5, 2, 0, [2.7, -2.2]);
+  for (const along of [2.7, -2.2]) assert.ok(Math.abs(y - Math.tan(pitch) * along - ground(5, 2 + along)) < 1e-9);
 });

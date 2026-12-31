@@ -1,19 +1,23 @@
 import * as THREE from 'three';
+import { DETAIL } from '../offroad/ground.js';
 import { NOISE } from '../zones/materials.js';
 import { nodes } from '../render/nodes.js';
 
-export const PART = { road: 0, wall: 1, window: 2, roof: 3 };
+export const PART = { hillRoad: -1, road: 0, wall: 1, window: 2, roof: 3 };
 
 /** Draws windows, weathered plaster and road grain in the shader, so buildings need no extra triangles. */
 export function townMaterial() {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  if (nodes) return nodes.townMaterial(material);
+  if (nodes) return nodes.townMaterial(material, DETAIL);
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetailCentre = DETAIL.centre;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 part;\nvarying vec2 vPart;\nvarying vec3 vSpot;\nvarying vec2 vAlong;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 part;\nuniform vec2 uDetailCentre;\nvarying vec2 vPart;\nvarying vec3 vSpot;\nvarying vec2 vAlong;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vPart = part;
         vSpot = position;
+        // Coarse hills would swallow far roads in places, so those are painted on the hills instead.
+        if (part.x < -0.5 && !(distance(position.xz + modelMatrix[3].xz, uDetailCentre) < ${DETAIL.radius.toFixed(1)})) transformed.y -= 60.0;
         vAlong = normalize(vec2(-normal.z, normal.x) + 1e-5);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
