@@ -1838,11 +1838,19 @@ function vehicleGround(x, z, from) {
   return ridingBike && inMountains(x, z) ? mountains.height(x, z) : groundHeight(x, z, from);
 }
 
+const onLandmark = (x, z) => onAirportClearance(x, z) || onStadiumClearance(x, z) || onFortKochiClearance(x, z);
+
+/** How far the tarmac under the car is drawn above the ground. */
+function roadSurface(x, z) {
+  if (inOriginal(x, z)) return surfaceHeight(x, z);
+  return !inMountains(x, z) && !onLandmark(x, z) && paths.clearance(x, z) <= 0 ? ROAD_SURFACE : 0;
+}
+
 function putCar(x, z, heading) {
   placeCar(car, x, z, heading);
   car.ground = vehicleGround(x, z, Infinity);
   Object.assign(car, { y: car.ground, stepLeft: 0, bank: 0 });
-  car.surface = surfaceHeight(x, z);
+  car.surface = roadSurface(x, z);
 }
 const mountainDrive = createMountainDrive(mountains);
 const movingObstacles = [...animatables.traffic.map((v) => v.box), ...life.boxes];
@@ -1864,7 +1872,7 @@ function poseCar(handbrake, dt) {
   rideOver(car, vehicleGround(car.x, car.z, car.ground), dt);
   car.slope = damp(car.slope, tiltAlong(car.heading, ridingBike ? BIKE_HANDLING.wheelbase / 2 : AXLE_REACH), 12, dt);
   car.bank = damp(car.bank, tiltAlong(car.heading + Math.PI / 2, ridingBike ? BIKE_HANDLING.halfWidth : TRACK_REACH), 12, dt);
-  car.surface = damp(car.surface, surfaceHeight(car.x, car.z), 14, dt);
+  car.surface = damp(car.surface, roadSurface(car.x, car.z), 14, dt);
   playerAuto.position.set(car.x, car.y + car.surface - SINK_DEPTH * Math.min(1, sinking / (SINK_SECONDS * 0.7)), car.z);
   playerAuto.rotation.set(-car.slope, car.heading, car.bank, 'YXZ');
 
