@@ -4,7 +4,7 @@ import { createDrivingHud } from './ui/drivingHud.js';
 import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
 import { createWeatherEffects } from './zones/weatherEffects.js';
-import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
+import { starts, findRoad, inOriginal, locationLabel, ROAD_SURFACE } from './world/kerala.js';
 import { AIRPORT_HEIGHT, onAirportClearance, onAirportPavement } from './airport/layout.js';
 import { STADIUM_HEIGHT, onStadiumClearance, onStadiumPavement } from './stadium/layout.js';
 import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, onFortKochiPavement } from './fortkochi/layout.js';
@@ -42,7 +42,7 @@ import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
 import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
-import { createStreetTraffic } from './drive/streetTraffic.js';
+import { createStreetTraffic, rollWheels } from './drive/streetTraffic.js';
 import { createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
@@ -2133,7 +2133,7 @@ function keepAround(t, centre, reach) {
   return middle - reach + THREE.MathUtils.euclideanModulo(t - middle + reach, reach * 2);
 }
 
-const streetTraffic = createStreetTraffic(animatables.traffic, paths, heightAt);
+const streetTraffic = createStreetTraffic(animatables.traffic, paths, (x, z) => heightAt(x, z) + (inOriginal(x, z) ? surfaceHeight(x, z) : ROAD_SURFACE));
 const ROAD_SHOULDER = 1.5;
 const onLandmarkPavement = (x, z) => onAirportPavement(x, z) || onStadiumPavement(x, z) || onFortKochiPavement(x, z);
 const isOffRoad = (x, z) => (inOriginal(x, z) ? roadClearance(x, z) : paths.clearance(x, z)) > ROAD_SHOULDER && !onLandmarkPavement(x, z);
@@ -2303,12 +2303,9 @@ function stepTraffic(dt) {
     const aheadZ = tmpTan.z * v.dir * AXLE_REACH;
     const hill = Math.atan2(heightAt(wx + aheadX, wz + aheadZ) - heightAt(wx - aheadX, wz - aheadZ), AXLE_REACH * 2);
     const yaw = Math.atan2(tmpTan.x * v.dir, tmpTan.z * v.dir);
+    rollWheels(v, wx, wz);
     v.mesh.position.set(wx, heightAt(wx, wz) + tmpPt.y, wz);
     v.mesh.rotation.set(-climb - hill, yaw, 0, 'YXZ');
-    if (v.wheels?.length && curSpeed > 0) {
-      const spin = (curSpeed * dt) / (v.wheelRadius || 0.35);
-      for (let w = 0; w < v.wheels.length; w++) v.wheels[w].rotation.x += spin;
-    }
     v.placed = true;
     if (v.box) {
       v.box.r = yaw;

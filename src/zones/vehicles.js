@@ -505,7 +505,6 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
     };
     const body = createParkedVehicle(kind, paint, true);
     entry.wheels = body.children.filter((child) => child.name.startsWith('wheel_'));
-    entry.wheelRadius = entry.wheels[0].position.y;
     fitBody(entry, body);
     byKind[kind].push(entry);
     scene.add(mesh);

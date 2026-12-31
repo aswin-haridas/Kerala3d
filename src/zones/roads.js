@@ -78,8 +78,8 @@ export function groundHeight(x, z, from) {
   return land + roadHeight(x, z, segments.near(x, z), from - land + HIGHEST_STEP);
 }
 
-const HIGHWAY_SURFACE = 0.08;
-const LANE_SURFACE = 0.06;
+export const HIGHWAY_SURFACE = 0.08;
+export const LANE_SURFACE = 0.06;
 const onPavedCorner = (x, z) => [geo.junction.apron, geo.junction.pavers].some((polygon) => insidePolygon(x, z, polygon));
 export function surfaceHeight(x, z) {
   return segments.near(x, z)

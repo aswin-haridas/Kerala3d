@@ -15,11 +15,11 @@ import { buildMetro } from '../zones/metro.js';
 import { createSpecies } from '../zones/plants.js';
 import { buildPylons } from '../zones/pylons.js';
 import { buildRoadside } from '../zones/roadside.js';
-import { buildRoads, LANES } from '../zones/roads.js';
+import { buildRoads, HIGHWAY_SURFACE, LANE_SURFACE, LANES } from '../zones/roads.js';
 import { buildTraffic } from '../zones/vehicles.js';
 
-function groundCurve(points) {
-  const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, y + 0.08, z)));
+function groundCurve(points, surface = LANE_SURFACE) {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, z, y = 0]) => new THREE.Vector3(x, y + surface, z)));
   curve.arcLengthDivisions = points.length * 2;
   return curve;
 }
@@ -84,7 +84,7 @@ export function buildAmbattukavuWorld(scene) {
   settle(scene.children.filter((child) => !before.has(child) && !moving.has(child) && !child.userData.moves), context.culler);
   buildTraffic(scene, animatables.traffic, {
     ...HIGHWAY,
-    highway: groundCurve(HIGHWAY.centre),
+    highway: groundCurve(HIGHWAY.centre, HIGHWAY_SURFACE),
     homeRoad: groundCurve(HOME_ROAD.points),
     townRoutes: buildTownRoutes(),
   });

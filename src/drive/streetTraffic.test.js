@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCar } from './car.js';
 import { createRoadPaths } from '../world/roadPaths.js';
-import { createStreetTraffic } from './streetTraffic.js';
+import { createStreetTraffic, rollWheels } from './streetTraffic.js';
 
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const vehicle = () => ({
@@ -47,4 +47,24 @@ test('drivers held up by a parked car turn round instead of queueing for ever', 
       assert.ok(stopped.get(v) < 25, 'waits too long');
     }
   }
+});
+
+test('wheels of different sizes turn by the distance their vehicle moves', () => {
+  const wheels = [{ position: { y: 0.3 }, userData: {} }, { position: { y: 0.36 }, userData: { r: 0.25 } }].map((wheel) => ({ ...wheel, rotation: { x: 0 } }));
+  rollWheels({ mesh: { position: { x: 1, z: 1 } }, wheels }, 4, 5);
+  assert.deepEqual(wheels.map(({ rotation }) => rotation.x), [5 / 0.3, 5 / 0.25]);
+});
+
+test('vehicles lean with the hill they are driving on', () => {
+  const random = seeded();
+  const paths = createRoadPaths([{ points: [[0, -400], [0, 400]], half: 3 }], random);
+  const tilts = [];
+  const vehicles = Array.from({ length: 20 }, () => {
+    const v = vehicle();
+    v.mesh.rotation.set = (x, yaw) => tilts.push([x, yaw]);
+    return v;
+  });
+  createStreetTraffic(vehicles, paths, (x, z) => z * 0.1, random).update({ ...createCar(), x: 40 }, true, 1 / 60);
+  assert.ok(tilts.length);
+  for (const [x, yaw] of tilts) assert.ok(Math.abs(Math.tan(x) + Math.cos(yaw) * 0.1) < 0.001);
 });
