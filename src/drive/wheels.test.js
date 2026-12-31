@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './wheels.js';
+import { assembleBmw } from '../models/bmwE30.js';
 import { groupHunterWheels } from '../models/hunter350.js';
 import { wheelCorner } from '../offroad/drive.js';
 import { createVehicle, MASS_CENTRE } from '../offroad/vehicle.js';
@@ -40,7 +41,7 @@ async function loadShape(id) {
   const file = id === 'hunter-350'
     ? gunzipSync(Buffer.concat(['aa', 'ab', 'ac', 'ad'].map((part) =>
       readFileSync(new URL(`hunter350.glb.gz.part-${part}`, base)))))
-    : readFileSync(new URL(`${id}.glb`, base));
+    : readFileSync(new URL(id === 'bmw-e30' ? 'm3-e30.glb' : `${id}.glb`, base));
   const jsonLength = file.readUInt32LE(12);
   const model = JSON.parse(file.subarray(20, 20 + jsonLength));
   model.materials = model.materials.map(({ name }) => ({ name }));
@@ -90,6 +91,24 @@ for (const [id, at, tilt] of [['mercedes-560sel', [0.364, 0.87, 0.476], 0.243], 
     assert.ok(centre(wheel).distanceTo(before) < 0.06);
   });
 }
+
+test('the BMW is assembled at its real size, with a wheel and brake at each corner', async () => {
+  const car = assembleBmw(await loadShape('bmw-e30'));
+  const box = new THREE.Box3().setFromObject(car);
+  const middle = box.getCenter(new THREE.Vector3());
+  assert.ok(Math.abs(box.max.z - box.min.z - 6.863) < 0.001);
+  for (const [corner, x, z] of [['FL', 1, 1], ['FR', -1, 1], ['RL', 1, -1], ['RR', -1, -1]]) {
+    for (const part of ['wheel', 'brake']) {
+      const mesh = car.children.find(({ name }) => name.startsWith(corner + part));
+      const at = centre(mesh).sub(middle);
+      assert.deepEqual([Math.sign(at.x), Math.sign(at.z)], [x, z], corner + part);
+      assert.equal(mesh.geometry.groups.length, mesh.material.length);
+    }
+    const { geometry, material } = car.children.find(({ name }) => name.startsWith(`${corner}wheel`));
+    assert.equal(geometry.index, null);
+    assert.ok(material.some(({ name }) => name.startsWith('rubber')));
+  }
+});
 
 test('the mountain physics has the size of the Thar it drives', async () => {
   const car = new THREE.Group().add(await loadShape('thar'));

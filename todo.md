@@ -33,8 +33,8 @@ Options considered:
 
 ## 3. Asset and load optimisation (critical for web)
 
-- [x] glTF 2.0 / `.glb` for most vehicles and traffic
-- [ ] Convert the BMW E30 from `.obj` to `.glb`
+- [x] glTF 2.0 / `.glb` for vehicles and traffic
+- [x] Convert the BMW E30 from `.obj` to `.glb` (4 MB to 1.9 MB)
 - [x] Meshopt geometry compression for the drivable `.glb` cars (57 MB to 19 MB)
 - [ ] Meshopt compression for the traffic, people and camp models (about 5 MB)
 - [ ] KTX2 / Basis Universal textures, which stay small in video memory and download fast

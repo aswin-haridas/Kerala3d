@@ -16,7 +16,6 @@ import { drawMapBase, keepInRing } from './navigation/minimap.js';
 import { clampToKerala, createFullMap } from './navigation/fullMap.js';
 import * as THREE from 'three';
 import { Sky as ShaderSky } from 'three/addons/objects/Sky.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { groupHunterWheels, loadHunter350 } from './models/hunter350.js';
@@ -51,7 +50,7 @@ import { mountSteering, pivotWheels, poseRoadWheel, separateCarWheels } from './
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
 import { inMountains } from './offroad/region.js';
-import { gunzipText } from './assets/gunzip.js';
+import { assembleBmw } from './models/bmwE30.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { createSharpness } from './render/sharpness.js';
@@ -651,23 +650,6 @@ carContactShadow.visible = false;
 playerAuto.add(carContactShadow);
 const backfire = createBackfire(playerAuto);
 
-class PackedOBJLoader extends OBJLoader {
-  load(url, onLoad, onProgress, onError) {
-    const showCar = async (packed) => {
-      try {
-        onLoad(this.parse(await gunzipText(packed)));
-      } catch (error) {
-        onError(error);
-      }
-    };
-    new THREE.FileLoader(this.manager).setResponseType('arraybuffer').load(url, showCar, onProgress, onError);
-  }
-
-  parse(text) {
-    return super.parse(text.replace(/^l .*$/gm, ''));
-  }
-}
-
 function showCarProgress({ lengthComputable, loaded, total }) {
   if (lengthComputable) loadedShares.car = (loaded / total) * 0.9;
 }
@@ -694,11 +676,10 @@ let activeAltWheels = [];
 let activeAltWheelRadius = 0.3;
 let activeAltSteering = null;
 
-const objLoader = new PackedOBJLoader();
-objLoader.load(
-  'models/bmw-e30/m3-e30.obj.gzip',
-  (obj) => {
-    if (!obj.children.length) throw new Error('The BMW model file is missing');
+gltfLoader.load(
+  'models/bmw-e30/m3-e30.glb',
+  ({ scene: model }) => {
+    const obj = assembleBmw(model);
     const mats = createBmwMaterials();
     bmwTailMat = mats.taillight;
     bmwHeadMat = mats.headlight;
