@@ -3,12 +3,13 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRandom } from '../geometry/shapes.js';
 
 export const GRASS_TILE = 72; // the field repeats every 72 m and always surrounds the camera
-const REACH = GRASS_TILE * 0.49;
+export const REACH = GRASS_TILE * 0.49;
 const CELLS = 12;
 const CELL = GRASS_TILE / CELLS;
 const CELL_RADIUS = CELL * Math.SQRT1_2;
 export const NEAR = 14; // beyond this, tufts change one by one to the light version
 export const NEAR_BLEND = 4;
+export const THIN_FROM = NEAR + NEAR_BLEND; // from here to REACH the field thins out
 const SEED_HEAD = 2; // a `tip` of 2 marks the seeds on old grass
 
 function createBlades() {
@@ -227,6 +228,17 @@ export function createTracks() {
     },
   };
 }
+
+/** Thins the field blade by blade. Each blade goes in a pattern of dots, so that none of them blinks out. */
+export const DISSOLVE = `
+  varying float vKeep;
+  float dissolve(float away, float blade) {
+    return (1.0 - away - blade * 0.75) * 4.0;
+  }
+  float dots(vec2 pixel) {
+    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+  }
+`;
 
 export const FOLD = `
   uniform sampler2D uTracks;

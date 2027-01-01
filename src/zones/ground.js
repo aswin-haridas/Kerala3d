@@ -16,9 +16,9 @@ import { CAMP, onHills } from '../offroad/region.js';
 import { createSatelliteMap } from '../world/satellite.js';
 import { createWaterMaterial } from './water.js';
 import { WILD_COVER } from './wildGround.js';
-import { AGES, createField, createTracks, farTuft, FOLD, GRASS_TILE, NEAR, NEAR_BLEND } from './grass.js';
+import { AGES, createField, createTracks, farTuft, DISSOLVE, FOLD, GRASS_TILE, NEAR, NEAR_BLEND, REACH, THIN_FROM } from './grass.js';
 import { nodes } from '../render/nodes.js';
-import { GROUND_RELIEF, LAND_LOOKUP, LAND_MAP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
+import { GROUND_RELIEF, LAND_LOOKUP, LAND_MAP, LAND_UNIFORMS, NOISE, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
 import { roadSegmentsNear } from './roads.js';
 
 const GRASS_COUNT = nodes ? 15000 : 18000;
@@ -69,22 +69,31 @@ const COVER_LOOKUP = `
   }
 `;
 
+// The ground and the far blades share this, so the field ends in the colour it stands on.
+const TURF = `
+  vec3 turfAt(vec2 spot, float height, vec3 cover, out float lowWet) {
+    float macroPatch = worldNoise(spot * 0.075 + 5.0) * 0.6 + worldNoise(spot * 0.21 + 19.0) * 0.4;
+    lowWet = (1.0 - smoothstep(0.5, 2.4, height)) * smoothstep(0.28, 0.72, worldNoise(spot * 0.16 + 43.0));
+    vec3 lushBase = cover * vec3(1.16, 1.12, 0.86);
+    vec3 warmMeadow = cover * vec3(1.30, 1.16, 0.74);
+    vec3 mossyShade = mix(cover * vec3(0.68, 0.88, 0.56), vec3(0.09, 0.13, 0.055), 0.38);
+    return mix(mix(lushBase, warmMeadow, smoothstep(0.54, 0.86, macroPatch) * 0.42), mossyShade, lowWet * 0.52);
+  }
+  float bareSoil(vec3 cover) {
+    float brightest = max(cover.r, max(cover.g, cover.b));
+    float green = smoothstep(1.12, 1.35, cover.g / max(cover.r, 0.001));
+    return (1.0 - green) * (1.0 - smoothstep(0.12, 0.3, (brightest - cover.b) / max(brightest, 0.001)));
+  }
+`;
+
 const GROUND_COLOR = `
   vec2 spot = vWorld.xz;
   vec2 wobble = vec2(worldNoise(spot * 0.45), worldNoise(spot * 0.45 + 31.0)) - 0.5;
   vec3 cover = coverAt(spot + wobble * 4.0);
-  float brightest = max(cover.r, max(cover.g, cover.b));
-  float green = smoothstep(1.12, 1.35, cover.g / max(cover.r, 0.001));
-  float grey = (1.0 - green) * (1.0 - smoothstep(0.12, 0.3, (brightest - cover.b) / max(brightest, 0.001)));
-  float macroPatch = worldNoise(spot * 0.075 + 5.0) * 0.6 + worldNoise(spot * 0.21 + 19.0) * 0.4;
+  float grey = bareSoil(cover);
   float turfDetail = worldNoise(spot * 1.45) * 0.55 + worldNoise(spot * 6.5) * 0.45;
-  float lowWet = (1.0 - smoothstep(0.5, 2.4, vWorld.y)) * smoothstep(0.28, 0.72, worldNoise(spot * 0.16 + 43.0));
-  vec3 lushBase = cover * vec3(1.16, 1.12, 0.86);
-  vec3 warmMeadow = cover * vec3(1.30, 1.16, 0.74);
-  vec3 mossyShade = mix(cover * vec3(0.68, 0.88, 0.56), vec3(0.09, 0.13, 0.055), 0.38);
-  vec3 richGreen = mix(lushBase, warmMeadow, smoothstep(0.54, 0.86, macroPatch) * 0.42);
-  richGreen = mix(richGreen, mossyShade, lowWet * 0.52);
-  richGreen *= 0.86 + turfDetail * 0.28;
+  float lowWet;
+  vec3 richGreen = turfAt(spot, vWorld.y, cover, lowWet) * (0.86 + turfDetail * 0.28);
   float dampEarth = lowWet * smoothstep(0.45, 0.82, worldNoise(spot * 0.9 + 12.0));
   vec3 groundSoil = mix(soilAt(spot), vec3(0.11, 0.09, 0.055), dampEarth * 0.55);
   cover = mix(richGreen, groundSoil, grey);
@@ -146,7 +155,7 @@ function buildSurface(scene, cover) {
   const material = shadeByWorld(
     new THREE.MeshStandardMaterial({ roughness: 1 }),
     GROUND_COLOR,
-    { look: ['ground'], cover: { map: cover, bounds: BOUNDS }, uniforms: { uCover: { value: cover } }, declarations: SOIL + COVER_LOOKUP, relief: GROUND_RELIEF, photo: 'laterite', bump: 0.8 },
+    { look: ['ground'], cover: { map: cover, bounds: BOUNDS }, uniforms: { uCover: { value: cover } }, declarations: SOIL + COVER_LOOKUP + TURF, relief: GROUND_RELIEF, photo: 'laterite', bump: 0.8 },
   );
   for (let row = 0; row < terrain.rows - 1; row += PATCH) {
     for (let column = 0; column < terrain.columns - 1; column += PATCH) {
@@ -605,14 +614,16 @@ const GRASS_PLACEMENT = `
   float clump = smoothstep(0.30, 0.86, patchA * 0.62 + patchB * 0.38);
   float lush = max(smoothstep(0.15, 0.24, cover.g), uWild * 0.6);
   float tallBoost = 1.0 + wetEdge * 0.52 + vergeEdge * 0.24 + clump * 0.34;
-  float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, length(fromCentre));
-  size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * fade * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
+  size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
   float young = float(spot.w < 0.5);
   float old = float(spot.w > 1.5);
   bool isNear = length(fromCentre) < ${NEAR.toFixed(1)} + hSeedB * ${NEAR_BLEND.toFixed(1)};
   #ifdef FAR_GRASS
     if (isNear) size = 0.0;
     size *= 1.0 - young * 0.3;
+    float away = smoothstep(${THIN_FROM.toFixed(1)}, ${REACH.toFixed(1)}, length(fromCentre));
+    vKeep = dissolve(away, fract(foot.x * 91.7 + foot.y * 37.3 + hSeedB));
+    if (vKeep <= 0.0) size = 0.0;
   #else
     if (!isNear) size = 0.0;
   #endif
@@ -647,6 +658,11 @@ const GRASS_PLACEMENT = `
     tipColor = mix(tipColor, vec3(1.55, 1.3, 0.72), max(straw * 0.7, seeds));
     vGrass = cover * mix(rootAO, tipColor, tipT); // satellite greens are bluish, so warm them
     vGrass *= mix(vec3(1.0), vec3(1.35, 1.2, 0.62), uWild) * (1.0 - fold.z * 0.28);
+    #ifdef FAR_GRASS
+      float unusedWet;
+      vec3 ground = mix(turfAt(wrapped, landHere(wrapped), cover, unusedWet), vec3(0.23, 0.165, 0.08), bareSoil(cover));
+      vGrass = mix(vGrass, mix(ground, cover * vec3(1.03, 1.03, 0.81), uWild), smoothstep(0.0, 0.8, away));
+    #endif
   } else {
     vGrass = vec3(0.0);
   }
@@ -993,13 +1009,14 @@ function makeFieldMaterial(uniforms, placement, cacheKey, defines = {}) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}\n${WILD_LOOKUP}\n${FOLD}`)
+      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}\n${WILD_LOOKUP}\n${FOLD}\n#ifdef FAR_GRASS\n${NOISE}\n${TURF}\n${DISSOLVE}\n#endif`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;\nfloat size = 0.0;\nvGrass = vec3(0.0);\n${BLADE_IN_VIEW}\nif (inView) {\n${placement}\n}`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = vec4(mat3(viewMatrix) * (transformed - vec3(cameraPosition.x - uCentre.x, cameraPosition.y, cameraPosition.z - uCentre.y)), 1.0);\ngl_Position = size > 0.001 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed + vec3(uCentre.x, 0.0, uCentre.y), 1.0);')
       .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGrass;\n#ifdef FAR_GRASS\n${DISSOLVE}\n#endif`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef FAR_GRASS\nif (dots(gl_FragCoord.xy) >= vKeep) discard;\n#endif')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vGrass;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
   };
