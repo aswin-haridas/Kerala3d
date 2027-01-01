@@ -169,6 +169,7 @@ const COMPOSITE_FRAGMENT = `
   uniform vec3 uHazeColor;
   uniform float uHazeStrength;
   uniform float uContrast;
+  uniform float uBrightest;
   uniform float uStrength;
   uniform vec3 uBalance;
   uniform float uWetness;
@@ -252,6 +253,7 @@ const COMPOSITE_FRAGMENT = `
       vec2 edge = vUv - 0.5;
       color *= 1.0 - dot(edge, edge) * 0.26 * uStrength;
     }
+    color *= min(1.0, uBrightest / max(max(color.r, max(color.g, color.b)), 1e-4)); // or a glint floods the screen with glow
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -314,6 +316,7 @@ const screenMaterial = (fragmentShader, uniforms) => new THREE.ShaderMaterial({
 });
 
 const BLOOM_THRESHOLD = 1.15;
+const BRIGHTEST = 6; // as shown on screen: well past white, so only the glow around it gets smaller
 
 export function createPipeline(renderer, scene, camera) {
   if (nodes) return nodes.createPipeline(renderer, scene, camera);
@@ -367,6 +370,7 @@ export function createPipeline(renderer, scene, camera) {
     uStrength: look.uStrength,
     uBalance: look.uBalance,
     uWetness: look.uWetness,
+    uBrightest: { value: BRIGHTEST },
     uProjectionScale: projectionScale,
     uViewUp: { value: new THREE.Vector3(0, 1, 0) },
     tScene: { value: sceneTarget.texture },
@@ -426,6 +430,7 @@ export function createPipeline(renderer, scene, camera) {
         renderer.setRenderTarget(occlusionTarget);
         occlusion.render(renderer);
       }
+      composite.uniforms.uBrightest.value = BRIGHTEST / renderer.toneMappingExposure;
       bloom.threshold = Math.max(BLOOM_THRESHOLD, 0.85 / renderer.toneMappingExposure);
       bloom.enabled = bloom.strength > 0.001;
       composer.render();
