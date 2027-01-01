@@ -12,8 +12,8 @@ export const ENGINES = {
     pipe: 3.3, brightness: 0.5, rasp: 0.15, valves: 0.45, knock: 0, lope: 0.012, turbo: 0, fan: 0.12, pops: 0, level: 0.75, starterRate: 1.08,
   },
   thar: {
-    idle: 780, redline: 4500, gearTops: [7, 12, 18, 25, 32, 40], firing: 'AAAA',
-    pipe: 3.6, brightness: 0.45, rasp: 0.2, valves: 0.35, knock: 1, lope: 0.02, turbo: 0.5, fan: 0.1, pops: 0, level: 0.95, starterRate: 0.85,
+    idle: 750, redline: 3900, gearTops: [7, 12, 18, 25, 32, 40], firing: 'AAAA',
+    pipe: 3.6, brightness: 0.4, rasp: 0.12, valves: 0.12, knock: 1, lope: 0.012, turbo: 0.2, fan: 0.05, pops: 0, level: 0.95, starterRate: 0.85,
   },
   hunter350: {
     idle: 1050, redline: 6500, gearTops: [9, 15, 22, 30, 40], firing: 'A',

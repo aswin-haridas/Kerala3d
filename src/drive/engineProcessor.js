@@ -6,6 +6,9 @@ const INTAKE_OPEN = 0.33;
 const VALVE_SHUT = 0.38;
 const COMBUSTION_AT = 0.8;
 const BLOCK_MODES = [[640, 90], [1180, 130], [1930, 210], [2870, 300], [4350, 420]];
+const KNOCK_MODES = [[240, 95], [430, 120], [760, 170], [1250, 260], [1900, 420]];
+const KNOCK_LEVEL = 3.4;
+const KNOCK_SECONDS = 0.0005;
 
 const mix = (from, to, share) => from + (to - from) * share;
 const wrap = (value) => value - Math.floor(value);
@@ -74,6 +77,12 @@ export function createEngineCore(profile, sampleRate, random = Math.random) {
     mode.tune(frequency * (0.93 + random() * 0.14), decay);
     return mode;
   });
+  const knocking = KNOCK_MODES.map(([frequency, decay]) => {
+    const mode = createResonator(sampleRate);
+    mode.tune(frequency, decay);
+    return mode;
+  });
+  const knockFade = Math.exp(-1 / (KNOCK_SECONDS * sampleRate));
   const throat = createResonator(sampleRate);
   const whine = createResonator(sampleRate);
   const shroud = createResonator(sampleRate);
@@ -102,6 +111,7 @@ export function createEngineCore(profile, sampleRate, random = Math.random) {
   let hush = 0;
   let clatter = 0;
   let clatterEnergy = 0;
+  let pressure = 0;
 
   function fire(cylinder) {
     const calm = mix(1, 0.35, Math.max(load, (rpm - idle) / (redline - idle)));
@@ -160,7 +170,7 @@ export function createEngineCore(profile, sampleRate, random = Math.random) {
         }
         if (cylinder.bang === 0 && turnAt > COMBUSTION_AT) {
           cylinder.bang = 1;
-          struck += knock * (1.2 + random() * 2.2) * mix(1, 0.75, revs);
+          pressure += knock * (0.8 + random() * 0.4) * mix((1 - revs) ** 2 * 1.4, 0.65 - revs * 0.3, load);
         }
       }
 
@@ -184,6 +194,12 @@ export function createEngineCore(profile, sampleRate, random = Math.random) {
       clatter = 0;
       const strike = clatterEnergy * noise() + struck * 2;
       for (const mode of block) clatter += mode.push(strike);
+      let thump = 0;
+      if (knock) {
+        pressure *= knockFade;
+        const blow = pressure * (1 + hush * 0.5);
+        for (const mode of knocking) thump += mode.push(blow);
+      }
       const drag = throat.push(hiss * intake) * (0.15 + load * (0.6 + revs * 2.4)) * 0.9;
       const cooling = fan ? shroud.push(noise() * (0.7 + 0.3 * intake)) * fan * revs * revs * 0.9 : 0;
       let charge = 0;
@@ -191,7 +207,7 @@ export function createEngineCore(profile, sampleRate, random = Math.random) {
         vent *= 0.99982;
         charge = whine.push(noise()) * boost * boost * turbo * 0.35 + (hiss - hush) * vent * vent * turbo * 0.12;
       }
-      const sound = mellower * presence + clatter * 2.2 + drag + cooling + charge;
+      const sound = mellower * presence + clatter * 2.2 + thump * KNOCK_LEVEL + drag + cooling + charge;
       rest += (sound - rest) * settling;
       out[i] = (sound - rest) * 1.15;
     }

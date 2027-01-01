@@ -1725,7 +1725,6 @@ function arriveAt(target) {
   tyreMarks.breakAll();
   putCar(target.x, target.z, target.heading);
   haze = hazeAt(target.x, target.z);
-  if (Object.hasOwn(MOUNTAIN_STARTS, target.label) || onTracks(target.x, target.z)) selectVehicle(VEHICLE_SPECS.findIndex(({ id }) => id === 'thar'));
   state.x = car.x;
   state.z = car.z;
   state.chaseYawOffset = 0;

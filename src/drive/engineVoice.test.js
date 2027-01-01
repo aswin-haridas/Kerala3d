@@ -90,3 +90,13 @@ test('the Mercedes V8 fires its banks unevenly and the McLaren V8 alternates the
   assert.ok(unevenness('mercedes-560sel') > 2);
   assert.ok(unevenness('mclaren-p1') < 1);
 });
+
+test('the diesel Thar knocks at idle without hissing', () => {
+  const energy = (samples) => samples.reduce((sum, value) => sum + value ** 2, 0);
+  const treble = (samples) => energy(samples.slice(1).map((value, i) => value - samples[i])) / energy(samples);
+  const { thar } = ENGINES;
+  const idling = run(thar, thar.idle, 0);
+  assert.ok(energy(idling) > energy(run({ ...thar, knock: 0 }, thar.idle, 0)) * 1.2);
+  assert.ok(treble(idling) < 0.06, `${treble(idling)}`);
+  assert.ok(energy(run(thar, 2500, 0)) < energy(run(thar, 2500, 1)));
+});
