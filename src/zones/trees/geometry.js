@@ -112,6 +112,19 @@ export function taperedLimb(points, radiusAt, segments = 8, sides = 6, { buttres
   return geometry;
 }
 
+const CORNER_CUT = 0.29; // the leaf texture is a disc, so the corners of a square card are shaded for nothing
+const CARD_OUTLINE = [[0, CORNER_CUT], [CORNER_CUT, 0], [1 - CORNER_CUT, 0], [1, CORNER_CUT], [1, 1 - CORNER_CUT], [1 - CORNER_CUT, 1], [CORNER_CUT, 1], [0, 1 - CORNER_CUT]];
+
+/** An eight-sided card that fits the leaf texture, mapped like a square plane of the same size. */
+export function leafCard(size) {
+  const card = new THREE.BufferGeometry();
+  card.setAttribute('position', new THREE.Float32BufferAttribute(CARD_OUTLINE.flatMap(([u, v]) => [(u - 0.5) * size, (v - 0.5) * size, 0]), 3));
+  card.setAttribute('normal', new THREE.Float32BufferAttribute(CARD_OUTLINE.flatMap(() => [0, 0, 1]), 3));
+  card.setAttribute('uv', new THREE.Float32BufferAttribute(CARD_OUTLINE.flat(), 2));
+  card.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]);
+  return card;
+}
+
 export function canopyGeometry(lobes, cardsPerLobe, { flushChance = 0, core = 0.4, top = 1.14, seed = 991 } = {}) {
   const random = createRandom(seed);
   const middle = lobes.reduce((sum, l) => sum + l[1], 0) / lobes.length;
@@ -125,7 +138,7 @@ export function canopyGeometry(lobes, cardsPerLobe, { flushChance = 0, core = 0.
     const flat = Math.sqrt(Math.max(0, 1 - up * up));
     const outward = new THREE.Vector3(Math.cos(angle) * flat, up, Math.sin(angle) * flat);
     const size = radius * (isOuter ? 1.48 : 1.32) * (0.9 + random() * 0.22);
-    const card = new THREE.PlaneGeometry(size, size).rotateZ(random() * Math.PI * 2);
+    const card = leafCard(size).rotateZ(random() * Math.PI * 2);
     card.lookAt(outward.clone().add(new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(1.65)));
     const dist = radius * (isOuter ? (0.48 + random() * 0.55) : (0.14 + random() * 0.36));
     card.translate(x + outward.x * dist, y + outward.y * dist * 0.85, z + outward.z * dist);
