@@ -10,17 +10,22 @@
     </script>
     <link rel="stylesheet" href="/src/ui/driving-hud.css" />
     <link rel="stylesheet" href="/src/ui/garage-ui.css" />
+    <link rel="stylesheet" href="/src/ui/loading.css" />
     <link rel="preload" as="fetch" href="/models/bmw-e30/m3-e30.glb" crossorigin />
   </head>
   <body>
     <div class="loading-screen" id="loading-screen">
       <div class="start-views" aria-hidden="true">
-        <img src="/ui/view-camp.webp" alt="" /><img src="/ui/view-town.webp" alt="" /><img src="/ui/view-temple.webp" alt="" /><img src="/ui/view-evening.webp" alt="" />
+        <figure><img src="/ui/start-dusk.webp" alt="" fetchpriority="high" /></figure>
+        <figure><img src="/ui/start-nets.webp" alt="" fetchpriority="low" /></figure>
+        <figure><img src="/ui/start-bridge.webp" alt="" fetchpriority="low" /></figure>
       </div>
-      <h1>Kerala 3D <span lang="ml">കേരളം</span></h1>
+      <h1><span class="start-name">Kerala 3D</span><span class="start-malayalam" lang="ml">കേരളം</span></h1>
       <div class="start-progress">
         <p id="loading-note" role="status">Drawing the map</p>
+        <output id="loading-share" aria-hidden="true">0</output>
         <progress id="loading-bar" max="1" value="0" aria-label="Loading the game"></progress>
+        <span class="start-line" aria-hidden="true"></span>
       </div>
     </div>
     <canvas id="scene" aria-label="Interactive 3D recreation of Aluva and Ambattukavu, Kochi"></canvas>

@@ -1,7 +1,8 @@
 const screen = document.getElementById('loading-screen');
 const bar = document.getElementById('loading-bar');
 const note = document.getElementById('loading-note');
-const LEAVE_MS = 700;
+const shareLabel = document.getElementById('loading-share');
+const LEAVE_MS = 1100;
 const STEPS = [
   [0, 'Drawing the map'],
   [0.25, 'Planting the coconut palms'],
@@ -38,7 +39,9 @@ export function createLoadingScreen(onReady) {
     show(shares) {
       const share = averageShare(shares);
       bar.value = Math.max(bar.value, share);
-      note.textContent = `${stepAt(bar.value)} · ${Math.floor(bar.value * 100)}%`;
+      screen.style.setProperty('--share', bar.value);
+      shareLabel.textContent = Math.floor(bar.value * 100);
+      note.textContent = stepAt(bar.value);
       if (share < 1) return false;
       if (!drawn) return (drawn = true);
       finish();
