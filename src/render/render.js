@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { nodes } from './nodes.js';
+import { keepSunShare } from './sunShare.js';
 
 const EDGE_SAMPLES = 0;
 
@@ -30,37 +31,73 @@ const VIEW_FROM_DEPTH = `
     float z = -uDepthParams.x / (depth * 2.0 - 1.0 + uDepthParams.y);
     return vec3(ndc / uProjectionScale * -z, z);
   }
-  vec3 nearestStep(vec3 spot, vec2 stride) {
-    vec3 ahead = viewAt(vUv + stride) - spot;
-    vec3 behind = spot - viewAt(vUv - stride);
+  vec3 nearestStep(vec2 here, vec3 spot, vec2 stride) {
+    vec3 ahead = viewAt(here + stride) - spot;
+    vec3 behind = spot - viewAt(here - stride);
     return abs(ahead.z) < abs(behind.z) ? ahead : behind;
   }
 `;
 
+// Visibility bitmask (Therrien et al. 2023): each slice marks which of 32 sectors of the sky are blocked. Things have a
+// thickness, so light still passes behind a pole or a railing.
 const OCCLUSION_FRAGMENT = `
   varying vec2 vUv;
   ${VIEW_FROM_DEPTH}
-  const int SAMPLES = 8;
-  const float RADIUS = 1.1;
+  const int SLICES = 2;
+  const int STEPS = 3;
+  const float RADIUS = 0.5;
+  const float THICKNESS = 0.9; // of the radius
+  const float DARKEST = 0.15;
+  const float GROUNDING = 1.9; // above 1 makes up for everything past the radius, which is never searched
+  const float HALF_PI = 1.5707963;
+  uint sectorsBetween(float from, float to) {
+    uint first = uint(clamp(from, 0.0, 1.0) * 31.0 + 0.5);
+    uint last = uint(clamp(to, 0.0, 1.0) * 31.0 + 0.5);
+    return last <= first ? 0u : (0xFFFFFFFFu >> (32u - (last - first))) << first;
+  }
+  float countSectors(uint sectors) {
+    sectors -= (sectors >> 1) & 0x55555555u;
+    sectors = (sectors & 0x33333333u) + ((sectors >> 2) & 0x33333333u);
+    return float((((sectors + (sectors >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24);
+  }
+  float angleFrom(vec3 toViewer, vec3 offset) { return acos(clamp(dot(normalize(offset), toViewer), -1.0, 1.0)); }
   void main() {
-    vec3 spot = viewAt(vUv);
+    vec2 here = vUv + 0.5 * uInvDepthSize; // the middle of a depth pixel, not the line between two
+    vec3 spot = viewAt(here);
     float distance = -spot.z;
     if (distance > 140.0) { gl_FragColor = vec4(1.0); return; }
     vec2 pixel = 2.0 * uInvDepthSize;
-    vec3 normal = normalize(cross(nearestStep(spot, vec2(pixel.x, 0.0)), nearestStep(spot, vec2(0.0, pixel.y))));
-    float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
-    float reach = max(RADIUS, distance * 0.025);
+    vec3 normal = normalize(cross(nearestStep(here, spot, vec2(pixel.x, 0.0)), nearestStep(here, spot, vec2(0.0, pixel.y))));
+    spot += normal * (0.006 + distance * 0.003);
+    vec3 toViewer = normalize(-spot);
+    float reach = max(RADIUS, distance * 0.02);
     vec2 span = min(uProjectionScale * reach * 0.5 / distance, vec2(0.16));
-    float occluded = 0.0;
-    for (int i = 0; i < SAMPLES; i++) {
-      float along = (float(i) + 0.5) / float(SAMPLES);
-      float angle = spin + float(i) * 2.3999632;
-      vec3 offset = viewAt(clamp(vUv + vec2(cos(angle), sin(angle)) * sqrt(along) * span, 0.001, 0.999)) - spot;
-      float squared = dot(offset, offset);
-      float facing = max(0.0, dot(offset, normal) - 0.012 - distance * 0.0016);
-      occluded += facing / (squared + 0.04) * max(0.0, 1.0 - squared / (reach * reach));
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.yx + 37.0, vec2(0.06711056, 0.00583715))));
+    float visible = 0.0;
+    for (int slice = 0; slice < SLICES; slice++) {
+      float turn = (float(slice) + noise) * 3.1415927 / float(SLICES);
+      vec2 along = vec2(cos(turn), sin(turn));
+      vec3 across = normalize(cross(vec3(along, 0.0), toViewer));
+      vec3 inSlice = normal - across * dot(normal, across);
+      float tilt = sign(dot(inSlice, vec3(along, 0.0) - toViewer * dot(vec3(along, 0.0), toViewer))) * angleFrom(toViewer, inSlice + toViewer * 1e-5);
+      uint blocked = 0u;
+      for (int side = -1; side <= 1; side += 2) {
+        for (int i = 0; i < STEPS; i++) {
+          float share = (float(i) + jitter) / float(STEPS);
+          vec2 at = here + along * float(side) * (share * share * span + uInvDepthSize * 2.0);
+          if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) continue;
+          vec3 front = viewAt(at) - spot;
+          if (dot(front, front) > reach * reach) continue;
+          vec3 back = front - toViewer * reach * THICKNESS;
+          vec2 angles = float(side) * vec2(angleFrom(toViewer, front), angleFrom(toViewer, back)) - tilt;
+          vec2 edges = sin(clamp(angles, -HALF_PI, HALF_PI)) * 0.5 + 0.5; // light from straight above counts most
+          blocked |= sectorsBetween(min(edges.x, edges.y), max(edges.x, edges.y));
+        }
+      }
+      visible += 1.0 - countSectors(blocked) / 32.0;
     }
-    float light = clamp(1.0 - occluded * 2.6 / float(SAMPLES), 0.42, 1.0);
+    float light = max(DARKEST, pow(visible / float(SLICES), GROUNDING));
     gl_FragColor = vec4(vec3(mix(light, 1.0, smoothstep(75.0, 140.0, distance))), 1.0);
   }
 `;
@@ -141,22 +178,16 @@ const COMPOSITE_FRAGMENT = `
   ${WET_REFLECTION}
   float softOcclusion(float here) {
     float invScale = 8.0 / max(1.0 - here * 0.08, 0.001);
-    float total = texture2D(tOcclusion, vUv).r;
-    float weights = 1.0;
-    vec2 step = uOcclusionTexel * 1.25;
-    vec2 at0 = vUv + vec2(step.x, 0.0);
-    vec2 at1 = vUv - vec2(step.x, 0.0);
-    vec2 at2 = vUv + vec2(0.0, step.y);
-    vec2 at3 = vUv - vec2(0.0, step.y);
-    float w0 = exp(-abs(viewZAt(at0) - here) * invScale);
-    float w1 = exp(-abs(viewZAt(at1) - here) * invScale);
-    float w2 = exp(-abs(viewZAt(at2) - here) * invScale);
-    float w3 = exp(-abs(viewZAt(at3) - here) * invScale);
-    total += texture2D(tOcclusion, at0).r * w0;
-    total += texture2D(tOcclusion, at1).r * w1;
-    total += texture2D(tOcclusion, at2).r * w2;
-    total += texture2D(tOcclusion, at3).r * w3;
-    weights += w0 + w1 + w2 + w3;
+    float total = 0.0;
+    float weights = 0.0;
+    for (int x = -1; x <= 1; x++) {
+      for (int y = -1; y <= 1; y++) { // the noise evens out over any 3 by 3 block
+        vec2 at = vUv + vec2(x, y) * uOcclusionTexel;
+        float weight = exp(-abs(viewZAt(at) - here) * invScale);
+        total += texture2D(tOcclusion, at).r * weight;
+        weights += weight;
+      }
+    }
     return total / weights;
   }
   void main() {
@@ -167,7 +198,8 @@ const COMPOSITE_FRAGMENT = `
       float hereDist = max(0.0, -here);
       float gloss = clamp(1.0 - rendered.a, 0.0, 1.0) * uWetness * uStrength;
       if (gloss > 0.02) color = wetReflection(color, gloss, here);
-      color *= mix(1.0, softOcclusion(here), uStrength);
+      float skyShare = 2.0 - clamp(rendered.a, 1.0, 2.0);
+      color *= mix(1.0, softOcclusion(here), uStrength * skyShare);
 
       // Gentle dual-lobe Mie sun halo (soft glow through humid tropical air)
       float sunDistance = length((vUv - uSunScreen) * vec2(uAspect, 1.0));
@@ -285,6 +317,7 @@ const BLOOM_THRESHOLD = 1.15;
 
 export function createPipeline(renderer, scene, camera) {
   if (nodes) return nodes.createPipeline(renderer, scene, camera);
+  keepSunShare();
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const half = new THREE.Vector2(1, 1);
   const quarter = new THREE.Vector2(1, 1);
