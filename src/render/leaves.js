@@ -34,8 +34,9 @@ export function drawAsLeaves(mesh) {
 
 const painters = new WeakMap();
 function painterFor(renderer) {
-  if (!painters.has(renderer)) painters.set(renderer, createPainter(renderer));
-  return painters.get(renderer);
+  const { properties } = renderer; // three.js makes a new one when the browser takes the graphics card away and gives it back
+  if (!painters.has(properties)) painters.set(properties, createPainter(renderer));
+  return painters.get(properties);
 }
 
 /** Copies the instances inside the view into `out`, nearest first, and returns how many there are. */

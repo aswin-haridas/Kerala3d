@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { geo, heightAt, HIGHWAY, MEDIAN, U_TURNS } from '../world/mapData.js';
+import { KEEP_SHARE_BELOW } from '../render/sunShare.js';
 import { localFrame } from '../render/batch.js';
 import { createGrid, overlapsBox } from '../geometry/grid.js';
 import { tileKey } from '../world/tiles.js';
@@ -275,6 +276,7 @@ function buildUTurns(scene, { animatables, culler, materials, colliders }) {
   const arrowMat = new THREE.MeshStandardMaterial({
     map: arrowMap,
     transparent: true,
+    ...KEEP_SHARE_BELOW,
     depthWrite: false,
     roughness: 0.85,
     polygonOffset: true,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { terrain, BOUNDS } from '../world/mapData.js';
 import { createRandom } from '../geometry/shapes.js';
 import { CELL } from '../world/terrain.js';
+import { KEEP_SHARE_BELOW } from '../render/sunShare.js';
 import { nodes } from '../render/nodes.js';
 
 export const NOISE = `
@@ -451,7 +452,7 @@ export function createMaterials() {
     lane: shadeByWorld(new THREE.MeshStandardMaterial({ color: 0x86847f, roughness: 0.95, ...layered(2) }), worn('vSpan.x'), { look: ['worn', true], relief: aggregate, photo: 'asphalt', bump: 1.6, wettable: true }),
     shoulder: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), ragged, { look: ['ragged'], declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
     dirt: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, ...layered(1) }), 'diffuseColor.rgb = soilAt(vWorld.xz) * clumpsAt(vWorld.xz);', { look: ['dirt'], declarations: SOIL, relief: GROUND_RELIEF, photo: 'laterite', bump: 1.35 }),
-    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...layered(3) }), verge, { look: ['verge'], declarations: SOIL, photo: 'laterite', useNormal: false }),
+    verge: shadeByWorld(new THREE.MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, ...KEEP_SHARE_BELOW, ...layered(3) }), verge, { look: ['verge'], declarations: SOIL, photo: 'laterite', useNormal: false }),
     gravel: shadeByWorld(new THREE.MeshStandardMaterial({
       color: 0x8b8279,
       normalMap: photoBumps('gravel'),

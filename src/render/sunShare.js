@@ -12,6 +12,15 @@ const KEEP_SUN_SHARE = `#include <opaque_fragment>
     }
   #endif`;
 
+/** For see-through layers on the ground: blends the colour and keeps the share of the ground below. */
+export const KEEP_SHARE_BELOW = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+};
+
 /** Lets the last pass darken sky light alone, because sunlight already has its own shadows. */
 export function keepSunShare() {
   for (const name of LIT_SHADERS) {
