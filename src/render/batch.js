@@ -33,6 +33,7 @@ const BEHIND_MARGIN = 16;
 export function createDistanceCuller() {
   const items = [];
   const hidden = [];
+  const swappedIn = [];
   let lastX = Infinity;
   let lastZ = Infinity;
   let lastFx = Infinity;
@@ -48,21 +49,23 @@ export function createDistanceCuller() {
       });
       lastX = Infinity;
     },
-    withoutDetails(draw) {
-      hidden.length = 0;
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.mesh.visible && item.far < 900) {
-          item.mesh.visible = false;
-          hidden.push(item.mesh);
+    /** Leaves out small things, and shows nearby trees in the simple shape they have from far away. */
+    beginReflection() {
+      for (const { mesh, x, z, near, nearSq, far } of items) {
+        if (mesh.visible && far < 900) {
+          mesh.visible = false;
+          hidden.push(mesh);
+        } else if (!mesh.visible && near > 0 && (x - lastX) ** 2 + (z - lastZ) ** 2 < nearSq) {
+          mesh.visible = true;
+          swappedIn.push(mesh);
         }
       }
-      try {
-        draw();
-      } finally {
-        for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
-        hidden.length = 0;
-      }
+    },
+    endReflection() {
+      for (const mesh of hidden) mesh.visible = true;
+      for (const mesh of swappedIn) mesh.visible = false;
+      hidden.length = 0;
+      swappedIn.length = 0;
     },
     update(x, z, showAll, fx, fz) {
       const reach = view.reach;

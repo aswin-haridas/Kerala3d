@@ -522,10 +522,9 @@ scene.add(playerAuto);
 
 const MIRROR_KEY = 'kerala3d_mirror';
 let mirrorWanted = localStorage.getItem(MIRROR_KEY) !== 'off';
-const river = scene.getObjectByName('periyar-reflector');
 const rearMirror = nodes ? null : createRearMirror({
   renderer, scene, camera, seat: chassis,
-  hidden: () => [animatables.grass.mesh, river].filter(Boolean),
+  hidden: () => [animatables.grass.mesh],
 });
 
 function createBmwMaterials() {

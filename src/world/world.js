@@ -113,7 +113,12 @@ export function buildAmbattukavuWorld(scene) {
         hiddenForReflection.push(mesh);
       }
     }
-    context.culler.withoutDetails(() => stream.forReflection(draw));
+    context.culler.beginReflection();
+    try {
+      stream.forReflection(draw);
+    } finally {
+      context.culler.endReflection();
+    }
     for (let i = 0; i < hiddenForReflection.length; i++) hiddenForReflection[i].visible = true;
     hiddenForReflection.length = 0;
   };

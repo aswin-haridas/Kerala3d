@@ -3,7 +3,6 @@ import * as fortKochi from '../fortkochi/layout.js';
 import * as stadium from '../stadium/layout.js';
 import * as THREE from 'three';
 import { handlingFor } from '../drive/car.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { UNREFLECTED_LAYER } from '../render/batch.js';
 import { BOUNDS, geo, heightAt, terrain } from '../world/mapData.js';
@@ -14,6 +13,8 @@ import { CELL } from '../world/terrain.js';
 import { heightsReady, sample, SEA_LEVEL } from '../offroad/mountains.js';
 import { CAMP, onHills } from '../offroad/region.js';
 import { createSatelliteMap } from '../world/satellite.js';
+import { bakeBanks } from './banks.js';
+import { createRiverMirror } from './riverMirror.js';
 import { createWaterMaterial } from './water.js';
 import { WILD_COVER } from './wildGround.js';
 import { AGES, createField, createTracks, farTuft, DISSOLVE, FOLD, GRASS_TILE, NEAR, NEAR_BLEND, REACH, THIN_FROM } from './grass.js';
@@ -175,262 +176,24 @@ function buildSurface(scene, cover) {
   scene.add(beyond);
 }
 
-const REFLECT_RANGE = 900;
-const REFLECT_MAP_VIEW_Y = 120;
-
-const PERIYAR_REFLECTOR_SHADER = {
-  name: 'PeriyarReflectorShader',
-  uniforms: {
-    color: { value: null },
-    tDiffuse: { value: null },
-    textureMatrix: { value: null },
-    uTime: { value: 0 },
-  },
-  vertexShader: /* glsl */`
-    uniform mat4 textureMatrix;
-    varying vec4 vUv;
-    varying vec3 vWorldPos;
-
-    #include <common>
-    #include <logdepthbuf_pars_vertex>
-
-    void main() {
-      vec4 worldPos = modelMatrix * vec4(position, 1.0);
-      vWorldPos = worldPos.xyz;
-      vUv = textureMatrix * vec4(position, 1.0);
-      gl_Position = projectionMatrix * viewMatrix * worldPos;
-      #include <logdepthbuf_vertex>
-    }
-  `,
-  fragmentShader: /* glsl */`
-    uniform vec3 color;
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    varying vec4 vUv;
-    varying vec3 vWorldPos;
-
-    #include <logdepthbuf_pars_fragment>
-
-    void main() {
-      #include <logdepthbuf_fragment>
-      if (cameraPosition.y > ${REFLECT_MAP_VIEW_Y.toFixed(1)} || cameraPosition.y < vWorldPos.y + 0.05) discard;
-      float camDist = length(vWorldPos.xz - cameraPosition.xz);
-      float distFade = 1.0 - smoothstep(460.0, ${REFLECT_RANGE.toFixed(1)}, camDist);
-      if (distFade <= 0.001) discard;
-      float heightFade = smoothstep(${REFLECT_MAP_VIEW_Y.toFixed(1)}, 92.0, cameraPosition.y);
-
-      vec2 p = vWorldPos.xz;
-      float waveA = sin(p.x * 0.085 + p.y * 0.04 + uTime * 1.25);
-      float waveB = sin(p.y * 0.11 - p.x * 0.055 + uTime * 0.9);
-      float waveC = cos(p.x * 0.21 + p.y * 0.17 - uTime * 1.45);
-      vec2 ripple = vec2(waveA + waveC * 0.45, waveB - waveC * 0.45);
-
-      float invW = 1.0 / max(vUv.w, 0.0001);
-      float rippleScale = 0.0045 * mix(1.0, 0.35, smoothstep(60.0, 350.0, camDist));
-      vec2 projUv = clamp(vUv.xy * invW + ripple * rippleScale, vec2(0.002), vec2(0.998));
-      vec3 raw = clamp(max(texture2D(tDiffuse, projUv).rgb, vec3(0.0)), vec3(0.0), vec3(2.2));
-      vec3 tint = color / max(max(color.r, color.g), max(color.b, 0.001));
-      vec3 refl = mix(raw, raw * tint, 0.35);
-
-      vec3 toCam = cameraPosition - vWorldPos;
-      vec3 viewDir = toCam / max(length(toCam), 0.001);
-      vec3 n = normalize(vec3(ripple.x * 0.045, 1.0, ripple.y * 0.045));
-      float ndotv = clamp(dot(n, viewDir), 0.0, 1.0);
-      float fresnel = 0.08 + 0.92 * pow(max(1.0 - ndotv, 0.0), 4.0);
-      float alpha = clamp((0.14 + fresnel * 0.62) * distFade * heightFade, 0.0, 0.78);
-      gl_FragColor = vec4(refl, alpha);
-    }
-  `,
-};
-
-function polygonArea(polygon) {
-  let area = 0;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    area += polygon[j][0] * polygon[i][1] - polygon[i][0] * polygon[j][1];
-  }
-  return Math.abs(area) * 0.5;
-}
-
-function distanceSqToPolygonEdge(px, pz, poly) {
-  let best = Infinity;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const ax = poly[j][0];
-    const az = poly[j][1];
-    const abx = poly[i][0] - ax;
-    const abz = poly[i][1] - az;
-    const lenSq = abx * abx + abz * abz;
-    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq)) : 0;
-    const dx = px - (ax + abx * t);
-    const dz = pz - (az + abz * t);
-    const dSq = dx * dx + dz * dz;
-    if (dSq < best) best = dSq;
-  }
-  return best;
-}
-
-function createSightTest() {
-  let query = null;
-  let counting = false;
-  let waiting = false;
-  let seen = true;
-  return {
-    wasSeen(renderer) {
-      const gl = renderer.getContext();
-      if (waiting && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
-        seen = gl.getQueryParameter(query, gl.QUERY_RESULT) > 0;
-        waiting = false;
-      }
-      return seen;
-    },
-    begin(renderer) {
-      if (waiting) return;
-      const gl = renderer.getContext();
-      query ??= gl.createQuery();
-      gl.beginQuery(gl.ANY_SAMPLES_PASSED, query);
-      counting = true;
-    },
-    end(renderer) {
-      if (!counting) return;
-      const gl = renderer.getContext();
-      gl.endQuery(gl.ANY_SAMPLES_PASSED);
-      counting = false;
-      waiting = true;
-    },
-  };
-}
-
-function placeMirror(mirror, waterY) {
-  mirror.name = 'periyar-reflector';
-  mirror.rotation.x = -Math.PI / 2;
-  mirror.position.y = waterY;
-  mirror.castShadow = false;
-  mirror.receiveShadow = false;
-  return mirror;
-}
-
-function buildRiverReflector(scene, animatables, uTime) {
-  if (!geo.water?.length) return;
-  let mainRiver = null;
-  let maxArea = 0;
-  for (const poly of geo.water) {
-    if (poly.length < 3) continue;
-    const area = polygonArea(poly);
-    if (area > maxArea) {
-      maxArea = area;
-      mainRiver = poly;
-    }
-  }
-  if (!mainRiver) return;
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  const heights = mainRiver.map(([x, z]) => {
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (z < minZ) minZ = z;
-    if (z > maxZ) maxZ = z;
-    return heightAt(x, z);
-  }).sort((a, b) => a - b);
-  const mid = heights.length >> 1;
-  const medianY = heights.length % 2 === 1 ? heights[mid] : (heights[mid - 1] + heights[mid]) * 0.5;
-  const waterY = medianY + 0.12;
-
-  const shape = new THREE.Shape(mainRiver.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const geometry = new THREE.ShapeGeometry(shape);
-  const cameraWorldPos = new THREE.Vector3();
-  const rangeSq = REFLECT_RANGE * REFLECT_RANGE;
-  const banks = mainRiver.flatMap(([x, z], i) => {
-    const [nx, nz] = mainRiver[(i + 1) % mainRiver.length];
-    const steps = Math.ceil(Math.hypot(nx - x, nz - z) / 60);
-    return Array.from({ length: steps }, (_, s) => new THREE.Vector3(x + ((nx - x) * s) / steps, waterY, z + ((nz - z) * s) / steps));
-  });
-  const frustum = new THREE.Frustum();
-  const viewProjection = new THREE.Matrix4();
-  const reach = new THREE.Sphere(new THREE.Vector3(), 60);
-  const inSight = (camera) => {
-    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    return banks.some((point) => {
-      if (point.distanceToSquared(cameraWorldPos) > rangeSq) return false;
-      reach.center.copy(point);
-      return frustum.intersectsSphere(reach);
-    });
-  };
-
-  const isInReach = (camera) => {
-    cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
-    const { x, y, z } = cameraWorldPos;
-    if (y > REFLECT_MAP_VIEW_Y || y < waterY + 0.05) return false;
-    if (x < minX - REFLECT_RANGE || x > maxX + REFLECT_RANGE || z < minZ - REFLECT_RANGE || z > maxZ + REFLECT_RANGE) return false;
-    return distanceSqToPolygonEdge(x, z, mainRiver) <= rangeSq && inSight(camera);
-  };
-
-  if (nodes) {
-    scene.add(placeMirror(nodes.riverMirror(geometry, {
-      time: uTime, range: REFLECT_RANGE, highest: REFLECT_MAP_VIEW_Y, isInReach, hiddenLayer: UNREFLECTED_LAYER, whileReflecting: (draw) => animatables.forReflection(draw),
-    }), waterY));
-    return;
-  }
-
-  const reflector = new Reflector(geometry, {
-    textureWidth: 512,
-    textureHeight: 256,
-    clipBias: 0.003,
-    color: 0x7ea6a8,
-    multisample: 0,
-    shader: PERIYAR_REFLECTOR_SHADER,
-  });
-  placeMirror(reflector, waterY);
-  reflector.material.transparent = true;
-  reflector.material.depthWrite = false;
-  reflector.material.polygonOffset = true;
-  reflector.material.polygonOffsetFactor = -1;
-  reflector.material.polygonOffsetUnits = -2;
-  reflector.material.fog = false;
-  reflector.material.uniforms.uTime = uTime;
-
-  const origOnBeforeRender = reflector.onBeforeRender;
-  const sight = createSightTest();
-  const mirrorCameraFor = reflector.getReflectionCamera;
-  reflector.getReflectionCamera = function (camera) {
-    const mirrorCamera = mirrorCameraFor.call(this, camera);
-    mirrorCamera.layers.disable(UNREFLECTED_LAYER);
-    return mirrorCamera;
-  };
-  let renderingReflection = false;
-  reflector.onBeforeRender = function (renderer, sceneArg, camera, geom, material, group) {
-    if (renderingReflection || camera?.isPerspectiveCamera !== true || !isInReach(camera)) return;
-    if (!sight.wasSeen(renderer)) {
-      sight.begin(renderer);
-      return;
-    }
-
-    const prevTarget = renderer.getRenderTarget();
-    const prevShadowAuto = renderer.shadowMap.autoUpdate;
-    renderingReflection = true;
-    try {
-      animatables.forReflection(() => origOnBeforeRender.call(this, renderer, sceneArg, camera, geom, material, group));
-    } finally {
-      renderingReflection = false;
-      reflector.visible = true;
-      if (renderer.shadowMap.autoUpdate !== prevShadowAuto) renderer.shadowMap.autoUpdate = prevShadowAuto;
-      if (renderer.getRenderTarget() !== prevTarget) renderer.setRenderTarget(prevTarget);
-    }
-    sight.begin(renderer);
-  };
-  reflector.onAfterRender = (renderer) => sight.end(renderer);
-
-  scene.add(reflector);
-}
-
+const STREAM_WIDTH = 6;
 function buildWater(scene, animatables) {
   const uTime = animatables.shaderUniforms?.[0]?.uTime ?? { value: 0 };
-  const material = createWaterMaterial(uTime);
-  const bodies = geo.water.map((polygon) => polygonGeometry(polygon, 0.08, 28));
-  const streams = geo.streams.map((points) => sweep(resample(points, 5), strip(6, 0.06), { planar: 20 }));
-  addMerged(scene, [...bodies, ...streams].map(drape), material);
-  buildRiverReflector(scene, animatables, uTime);
+  const mirror = createRiverMirror(scene, animatables, uTime);
+  const banks = nodes ? null : bakeBanks(BOUNDS, geo.water, geo.streams, STREAM_WIDTH);
+  const material = createWaterMaterial(uTime, { banks, mirror: mirror?.uniforms });
+  const body = (polygon) => drape(polygonGeometry(polygon, 0.08, 28));
+  const streams = geo.streams.map((points) => drape(sweep(resample(points, 5), strip(STREAM_WIDTH, 0.06), { planar: 20 })));
+  if (!mirror) {
+    addMerged(scene, [...geo.water.map(body), ...streams], material);
+    return;
+  }
+  const river = addMerged(scene, geo.water.filter(mirror.isMainRiver).map(body), material);
+  const others = addMerged(scene, geo.water.filter((polygon) => !mirror.isMainRiver(polygon)).map(body), material);
+  const narrow = addMerged(scene, streams, createWaterMaterial(uTime, { mirror: mirror.uniforms }));
+  const water = [river, others, narrow].filter(Boolean);
+  water.forEach((mesh, i) => { mesh.renderOrder = i - water.length; }); // the river first, because it draws what the rest mirrors
+  mirror.watch(river, water);
 }
 
 function buildSandbanks(scene) {

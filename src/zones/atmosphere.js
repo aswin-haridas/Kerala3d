@@ -720,24 +720,31 @@ function createBirdFlock() {
   return mesh;
 }
 
+/** How bright the picture is being shown. Shared by the sky and by water that mirrors it. */
+export const SKY_EXPOSURE = { value: 1 };
+
+export const WITHOUT_GLARE = `
+  const float GLARE_START = 0.28;
+  const float GLARE_ROOM = 0.5;
+  vec3 withoutGlare(vec3 sky, float exposure) {
+    float light = dot(sky, vec3(0.2126, 0.7152, 0.0722)) * exposure;
+    float over = max(light - GLARE_START, 0.0);
+    return sky * (light - over + GLARE_ROOM * over / (over + GLARE_ROOM)) / max(light, 1e-4);
+  }
+`;
+
 export function softenSkyGlare(material) {
   if (nodes) {
     nodes.softenSkyGlare(material);
     return;
   }
-  material.uniforms.uExposure = { value: 1 };
+  material.uniforms.uExposure = SKY_EXPOSURE;
   material.fragmentShader = material.fragmentShader
     .replace('void main() {', `
       uniform float uExposure;
-      const float GLARE_START = 0.28;
-      const float GLARE_ROOM = 0.5;
-      vec3 withoutGlare(vec3 sky) {
-        float light = dot(sky, vec3(0.2126, 0.7152, 0.0722)) * uExposure;
-        float over = max(light - GLARE_START, 0.0);
-        return sky * (light - over + GLARE_ROOM * over / (over + GLARE_ROOM)) / max(light, 1e-4);
-      }
+      ${WITHOUT_GLARE}
       void main() {`)
-    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( withoutGlare( texColor ), 1.0 );');
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( withoutGlare( texColor, uExposure ), 1.0 );');
 }
 
 export function createAtmosphere(scene) {

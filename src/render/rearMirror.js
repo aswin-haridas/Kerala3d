@@ -36,6 +36,7 @@ export function createRearMirror({ renderer, scene, camera, seat, hidden }) {
   mesh.visible = false;
   const rear = new THREE.PerspectiveCamera(FIELD, PIXELS.width / PIXELS.height, 0.1, camera.far);
   rear.layers.mask = camera.layers.mask;
+  rear.userData.skipsReflections = true;
   seat.add(mesh, rear);
   let frame = 0;
 

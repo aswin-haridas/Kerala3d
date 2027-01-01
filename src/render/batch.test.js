@@ -36,3 +36,18 @@ test('a batch stands its pieces on the ground it is given', () => {
   scene.children[0].getMatrixAt(0, placed);
   assert.equal(new THREE.Vector3().setFromMatrixPosition(placed).y, 7.5);
 });
+
+test('a reflection leaves out details and shows near trees in their simple shape', () => {
+  const culler = createDistanceCuller();
+  const [detailed, simple, house] = [{ userData: {} }, { userData: {} }, { userData: {} }];
+  culler.add(detailed, 0, 0, 0, 200);
+  culler.add(simple, 0, 0, 200, 1500);
+  culler.add(house, 0, 0, 0, 1300);
+  culler.update(10, 0, false);
+  const shown = () => [detailed.visible, simple.visible, house.visible];
+  assert.deepEqual(shown(), [true, false, true]);
+  culler.beginReflection();
+  assert.deepEqual(shown(), [false, true, true]);
+  culler.endReflection();
+  assert.deepEqual(shown(), [true, false, true]);
+});

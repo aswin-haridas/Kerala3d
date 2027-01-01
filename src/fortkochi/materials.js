@@ -176,28 +176,6 @@ function buildSandTex() {
   }, { repeatX: 10, repeatY: 16 });
 }
 
-function buildWaterTex() {
-  return canvasTex(512, 512, (ctx, w, h, rand) => {
-    ctx.fillStyle = '#185b74';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 65; i++) {
-      const cx = rand() * w;
-      const cy = rand() * h;
-      const rx = 24 + rand() * 58;
-      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, rx);
-      g.addColorStop(0, rand() < 0.5 ? 'rgba(42,126,150,0.22)' : 'rgba(12,56,74,0.22)');
-      g.addColorStop(1, 'rgba(24,91,116,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - rx, cy - rx, rx * 2, rx * 2);
-    }
-    // Crisp specular ripple streaks
-    ctx.fillStyle = 'rgba(210,238,246,0.16)';
-    for (let i = 0; i < 120; i++) {
-      ctx.fillRect(rand() * w, rand() * h, 14 + rand() * 34, 2);
-    }
-  }, { repeatX: 18, repeatY: 12 });
-}
-
 function buildNetRopeTex() {
   return canvasTex(256, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
@@ -266,7 +244,6 @@ export function createFortKochiMaterials() {
   const teakTex = buildTeakTex();
   const cobbleTex = buildCobbleTex();
   const sandTex = buildSandTex();
-  const waterTex = buildWaterTex();
   const netTex = buildNetRopeTex();
   const azulejoTex = buildAzulejoTex();
   const grassTex = buildGrassTex();
@@ -278,15 +255,6 @@ export function createFortKochiMaterials() {
     graniteSeawall: new THREE.MeshStandardMaterial({ map: cobbleTex, color: 0x8e8c86, roughness: 0.86 }),
     cobble: new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.88, ...layered(2) }),
     sand: new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.96, ...layered(1) }),
-    water: new THREE.MeshStandardMaterial({
-      map: waterTex,
-      color: 0x20708a,
-      roughness: 0.14,
-      metalness: 0.35,
-      transparent: true,
-      opacity: 0.9,
-      envMapIntensity: 1.8,
-    }),
     fishingNet: new THREE.MeshStandardMaterial({
       map: netTex,
       transparent: true,

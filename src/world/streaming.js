@@ -210,6 +210,7 @@ export function createTileStream(scene, world, keys) {
       if (roads) roads.visible = false;
       if (outline) outline.visible = distance < REFLECT_RANGE;
       if (treeline) treeline.visible = distance < REFLECT_RANGE;
+      tiles[i].culler.beginReflection();
       if (forest) forest.visible = false;
       if (group) group.visible = false;
     }
@@ -220,6 +221,7 @@ export function createTileStream(scene, world, keys) {
       if (roads) roads.visible = savedVisible[base];
       if (outline) outline.visible = savedVisible[base + 1];
       if (treeline) treeline.visible = savedVisible[base + 2];
+      tiles[i].culler.endReflection();
       if (forest) forest.visible = savedVisible[base + 3];
       if (group) group.visible = savedVisible[base + 4];
     }

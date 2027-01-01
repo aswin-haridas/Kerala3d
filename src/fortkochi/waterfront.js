@@ -13,6 +13,7 @@ import {
   inscribedOctagonColliders,
   toWorld as layoutToWorld,
 } from './layout.js';
+import { createWaterMaterial } from '../zones/water.js';
 import { makeSignTexture } from './materials.js';
 import { roads } from './osmTwin.js';
 
@@ -27,16 +28,8 @@ function makeShapeFromXZ(poly) {
   return shape;
 }
 
-function buildWaterMesh(poly, mat, tileMeters = 110) {
-  const geo = new THREE.ShapeGeometry(makeShapeFromXZ(poly));
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    uv.setXY(i, pos.getX(i) / tileMeters, pos.getZ(i) / tileMeters);
-  }
-  uv.needsUpdate = true;
-  const mesh = new THREE.Mesh(geo, mat);
+function buildWaterMesh(poly, mat) {
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(makeShapeFromXZ(poly)).rotateX(-Math.PI / 2), mat);
   mesh.position.y = WATER_LEVEL;
   mesh.receiveShadow = true;
   return mesh;
@@ -167,23 +160,11 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
   // =========================================================================
   // 1. ARABIAN SEA, KOCHI HARBOUR, SHIPPING CHANNEL & ANIMATED FOAM
   // =========================================================================
-  const waterMat = materials.water.clone();
-  const seaMesh = buildWaterMesh(WATER_BOUNDS.arabianSea, waterMat, 120);
-  const harbourMesh = buildWaterMesh(WATER_BOUNDS.harbourChannel, waterMat, 120);
+  const waterTime = { value: 0 };
+  const waterMat = createWaterMaterial(waterTime);
+  const seaMesh = buildWaterMesh(WATER_BOUNDS.arabianSea, waterMat);
+  const harbourMesh = buildWaterMesh(WATER_BOUNDS.harbourChannel, waterMat);
   wf.add(seaMesh, harbourMesh);
-
-  // Subtle deeper shipping channel tint band along north harbour
-  const sc = WATER_BOUNDS.shippingChannel;
-  const scMat = new THREE.MeshBasicMaterial({
-    color: 0x0c3448,
-    transparent: true,
-    opacity: 0.28,
-    depthWrite: false,
-  });
-  const scMesh = new THREE.Mesh(new THREE.PlaneGeometry(sc.x1 - sc.x0, sc.width), scMat);
-  scMesh.rotation.x = -Math.PI / 2;
-  scMesh.position.set((sc.x0 + sc.x1) / 2, WATER_LEVEL + 0.015, sc.z);
-  wf.add(scMesh);
 
   // Animated shoreline foam ribbon hugging COASTLINE_POLY
   const foamMat = new THREE.MeshBasicMaterial({
@@ -194,19 +175,6 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
   });
   const foamStrip = buildRibbonAlongPolyline(COASTLINE_POLY, 7.5, WATER_LEVEL + 0.025, foamMat);
   wf.add(foamStrip);
-
-  // Sunset / dusk water glow reflection shimmer
-  const shimmerMat = new THREE.MeshBasicMaterial({
-    color: 0xffd18c,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const shimmer = new THREE.Mesh(new THREE.PlaneGeometry(420, 180), shimmerMat);
-  shimmer.rotation.x = -Math.PI / 2;
-  shimmer.position.set(-640, WATER_LEVEL + 0.03, -80);
-  wf.add(shimmer);
 
   // =========================================================================
   // 2. GOLDEN FORT KOCHI BEACH & BEACHFRONT PROPS
@@ -792,16 +760,10 @@ export function buildWaterfront({ group, addCollider, materials, lights, toWorld
   // =========================================================================
   function update(t = 0, _dt = 0, lightState = null) {
     const night = typeof lightState === 'number' ? lightState : (lightState?.night ?? 0);
-    const sunset = lightState?.sunset ?? Math.max(0, 1 - Math.abs(night - 0.45) * 2.2);
 
-    // Subtle Arabian Sea swell & drift
-    if (waterMat.map) {
-      waterMat.map.offset.x = (t * 0.014) % 1;
-      waterMat.map.offset.y = (t * 0.008) % 1;
-    }
+    waterTime.value = t;
     // Gentle shoreline foam breathing
     foamMat.opacity = 0.28 + Math.sin(t * 1.35) * 0.12;
-    shimmerMat.opacity = Math.max(0, sunset * 0.34);
 
     // Iconic Cheena Vala dipping rhythm (out of phase across all 13 nets)
     for (let i = 0; i < netPivots.length; i++) {
