@@ -473,7 +473,7 @@ export function expandWorld(scene, stream, onRoadsChanged, { species, uTime }) {
     let camZ = 0;
     let fx = 0;
     let fz = 0;
-    if (viewCam) {
+    if (viewCam && !view.behind) {
       const e = viewCam.matrixWorld.elements;
       const rx = -e[8];
       const rz = -e[10];

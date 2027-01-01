@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import sites from './sites.json' with { type: 'json' };
 import { createColliders } from '../geometry/grid.js';
 import { heightsReady } from '../offroad/mountains.js';
+import { view } from '../render/viewDistance.js';
 import { heightAt } from '../world/mapData.js';
 import { createKit } from './kit.js';
 
@@ -59,7 +60,7 @@ export function createAttractions(scene) {
       let camZ = 0;
       let fx = 0;
       let fz = 0;
-      if (camera && active.size > 0) {
+      if (camera && !view.behind && active.size > 0) {
         const e = camera.matrixWorld.elements;
         const rx = -e[8];
         const rz = -e[10];

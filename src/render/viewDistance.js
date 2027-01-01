@@ -15,7 +15,8 @@ export function viewDistanceFor({ gpu = '', cores = 4, memory = 8 }) {
   return STRONG_GPU.test(gpu) && cores >= 6 ? 'high' : 'medium';
 }
 
-export const view = { choice: 'auto', recommended: 'medium', name: 'medium', ...VIEW_DISTANCES.medium };
+/** behind: also show what is behind the camera, for the rear-view mirror. */
+export const view = { behind: false, choice: 'auto', recommended: 'medium', name: 'medium', ...VIEW_DISTANCES.medium };
 
 function applyChoice() {
   const name = view.choice === 'auto' ? view.recommended : view.choice;

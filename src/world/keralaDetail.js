@@ -3,6 +3,7 @@ import { heightAt } from './mapData.js';
 import { closestOnSegment, insidePolygon } from '../geometry/polyline.js';
 import { nodes } from '../render/nodes.js';
 import { drawAsLeaves } from '../render/leaves.js';
+import { view } from '../render/viewDistance.js';
 
 const FLOOR = 3.2;
 const WINDOW_BOTTOM = 1.1;
@@ -349,7 +350,7 @@ export function createKeralaTrees(scene, species, uTime) {
     let camZ = z;
     let fx = 0;
     let fz = 0;
-    if (camera) {
+    if (camera && !view.behind) {
       const e = camera.matrixWorld.elements;
       const rx = -e[8];
       const rz = -e[10];
@@ -366,7 +367,7 @@ export function createKeralaTrees(scene, species, uTime) {
       const dx = x - lastX;
       const dz = z - lastZ;
       const moved = dx * dx + dz * dz >= MOVE_BEFORE_REFRESH * MOVE_BEFORE_REFRESH;
-      const turned = cullBehind && (lastFx * fx + lastFz * fz < 0.85);
+      const turned = cullBehind ? lastFx * fx + lastFz * fz < 0.85 : Math.abs(lastFx) + Math.abs(lastFz) > 0;
       if (!moved && !turned) return;
     }
     hasLast = true;

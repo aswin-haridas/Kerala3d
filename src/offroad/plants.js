@@ -146,7 +146,7 @@ export function createMountainPlants(group, species, { isReady, isBlocked }) {
     let camZ = 0;
     let fx = 0;
     let fz = 0;
-    if (camera) {
+    if (camera && !view.behind) {
       const e = camera.matrixWorld.elements;
       const rx = -e[8];
       const rz = -e[10];

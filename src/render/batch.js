@@ -71,11 +71,11 @@ export function createDistanceCuller() {
         const dx = x - lastX;
         const dz = z - lastZ;
         const moved = dx * dx + dz * dz >= 1;
-        let turned = false;
+        let turned = hasForward !== Number.isFinite(lastFx);
         if (hasForward) {
           const dfx = fx - lastFx;
           const dfz = fz - lastFz;
-          turned = dfx * dfx + dfz * dfz >= 0.0025;
+          turned ||= dfx * dfx + dfz * dfz >= 0.0025;
         }
         if (!moved && !turned) return;
       }

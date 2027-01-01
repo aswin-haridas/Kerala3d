@@ -69,6 +69,8 @@ The basecamp stands on level ground beside the Kolukkumalai track, with tents, a
 
 **View distance** is in the pause menu under Environment. **Auto** picks Low, Medium or High from the computer's graphics chip, processor cores and memory. Choose Low if the game still runs slowly.
 
+In the driver's view every car has a working **rear-view mirror**. It draws the road behind a second time, so turn it off in the same menu if that slows the game down. The bike has none.
+
 ## Not in this repository
 
 - **The map images used to trace the original area.** `scripts/build-geo.mjs` needs `references/map.png` and `references/road-mask.png` to regenerate the map. The generated map is included, so the game runs without them.

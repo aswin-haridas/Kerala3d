@@ -61,6 +61,7 @@ import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, createBoom, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { castOnlySeenShadows } from './render/shadowSight.js';
 import { createSurroundings } from './render/surroundings.js';
+import { createRearMirror } from './render/rearMirror.js';
 import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture } from './render/textures.js';
 import { createGameProfiler } from './dev/gameProfiler.js';
@@ -519,6 +520,14 @@ const wheelRig = new THREE.Group(); // stays on the road while the body leans an
 playerAuto.add(chassis, wheelRig);
 scene.add(playerAuto);
 
+const MIRROR_KEY = 'kerala3d_mirror';
+let mirrorWanted = localStorage.getItem(MIRROR_KEY) !== 'off';
+const river = scene.getObjectByName('periyar-reflector');
+const rearMirror = nodes ? null : createRearMirror({
+  renderer, scene, camera, seat: chassis,
+  hidden: () => [animatables.grass.mesh, river].filter(Boolean),
+});
+
 function createBmwMaterials() {
   const texLoader = new THREE.TextureLoader();
   const base = 'models/bmw-e30/textures/';
@@ -757,13 +766,13 @@ const loadingVehicles = new Set();
 const altVehicleCache = new Map();
 const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const VEHICLE_SPECS = [
-  { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22] },
-  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [-0.3, 1.12, -0.2] },
-  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [-0.32, 1.42, 0.28] },
-  { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12] },
+  { id: 'bmw', label: 'BMW E30', targetLen: 4.35, eye: [0.34, 1.13, -0.22], mirror: [0.035, 1.192, 0.287] },
+  { id: 'zen', label: 'Suzuki Zen', url: 'models/zen/zen.glb', targetLen: 3.5, eye: [-0.3, 1.12, -0.2], mirror: [-0.16, 1.18, 0.4] },
+  { id: 'eeco', label: 'Suzuki Eeco', url: 'models/eeco/eeco.glb', targetLen: 3.68, eye: [-0.32, 1.42, 0.28], mirror: [-0.036, 1.568, 0.752] },
+  { id: 'thar', label: 'Mahindra Thar', url: 'models/thar/thar.glb', targetLen: 3.99, eye: [0.4, 1.42, -0.12], mirror: [0.073, 1.573, 0.347] },
   { id: 'hunter350', label: 'Hunter 350', load: loadHunter350, targetLen: 2.06, eye: [0, 1.48, -0.26], bike: true },
-  { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15] },
-  { id: 'mercedes-560sel', label: 'Mercedes 560 SEL', url: 'models/mercedes-560sel/mercedes-560sel.glb', targetLen: 5.16, eye: [0.36, 1.12, -0.12], steering: { at: [0.364, 0.87, 0.476], tilt: 0.243 } },
+  { id: 'evo3', label: 'Lancer Evo III', url: 'models/evo3/evo3.glb', targetLen: 4.31, eye: [-0.34, 1.08, -0.15], mirror: [-0.041, 1.22, 0.277] },
+  { id: 'mercedes-560sel', label: 'Mercedes 560 SEL', url: 'models/mercedes-560sel/mercedes-560sel.glb', targetLen: 5.16, eye: [0.36, 1.12, -0.12], mirror: [0.066, 1.225, 0.369], steering: { at: [0.364, 0.87, 0.476], tilt: 0.243 } },
   { id: 'mclaren-p1', label: 'McLaren P1 GTR', url: 'models/mclaren-p1/mclaren-p1.glb', targetLen: 4.59, eye: [0.34, 0.92, -0.02], steering: { at: [0.34, 0.655, 0.44], tilt: 0.384 }, exhaust: [0, 0.5, -2.22] },
   { id: 'volkswagen-kombi', label: 'VW Kombi', url: 'models/volkswagen-kombi/volkswagen-kombi.glb', targetLen: 4.41, eye: [0.36, 1.5, 1.08], steering: { at: [0.36, 1.13, 1.48], tilt: 0.951 } },
 ];
@@ -919,6 +928,7 @@ function showActiveVehicle(spec) {
     group.visible = id === spec.id;
   });
   DRIVER_EYE.set(spec.eye[0], spec.eye[1], spec.eye[2]);
+  rearMirror?.fit(spec.eye, spec.targetLen, spec.mirror);
   const entry = altVehicleCache.get(spec.id);
   activeWheels = isBmw ? bmwWheels : entry?.wheels ?? [];
   activeAltSteering = entry?.steering ?? null;
@@ -1503,6 +1513,7 @@ function openPause() {
   bmwWindows.forEach((pane) => { pane.visible = true; });
   activeHunter?.rider.setDriverView(false);
   syncPauseUI();
+  rearMirror?.update(false);
   frameGarageCamera(0);
   pipeline.render();
   state.audioCtx?.suspend();
@@ -1990,6 +2001,15 @@ function chooseViewDistance(name) {
   camera.updateProjectionMatrix();
 }
 chooseViewDistance(view.choice);
+const mirrorBtns = Array.from(pauseMenu.querySelectorAll('[data-mirror]'));
+function chooseMirror(choice) {
+  mirrorWanted = choice === 'on';
+  localStorage.setItem(MIRROR_KEY, choice);
+  mirrorBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.mirror === choice)));
+}
+document.getElementById('mirror-setting').hidden = !rearMirror;
+chooseMirror(mirrorWanted ? 'on' : 'off');
+mirrorBtns.forEach((button) => button.addEventListener('click', () => chooseMirror(button.dataset.mirror)));
 viewDistanceBtns.forEach((button) => button.addEventListener('click', () => chooseViewDistance(button.dataset.viewDistance)));
 pauseSoundBtn.addEventListener('click', () => {
   toggleSound();
@@ -2527,7 +2547,7 @@ function stepTraffic(dt) {
   }
   const playerAlong = cachedPlayerAlong;
 
-  const cullBehind = !state.mapView && !glide;
+  const cullBehind = !state.mapView && !glide && !view.behind;
   let camFx = 0;
   let camFz = 0;
   const camX = camera.position.x;
@@ -2772,6 +2792,7 @@ function noticeMissingScenery(dt) {
 const landmarkLight = { night: 0, sunElevation: 0, monsoon: 0, lampGlow: 0, signGlow: 0 };
 
 function presentWorld(dt, t) {
+  view.behind = Boolean(rearMirror) && mirrorWanted && state.driverView && !state.mapView && !ridingBike;
   const arrivalReady = !loading.isActive() && stream.isReady(ARRIVAL_RANGE);
   if (arrivalReady && !nightPrepared) prepareNight();
   if (!musicWorldReady && arrivalReady) {
@@ -2837,7 +2858,7 @@ function presentWorld(dt, t) {
   if (!state.mapView) {
     camera.getWorldDirection(tmpAhead);
     const hLen = Math.hypot(tmpAhead.x, tmpAhead.z);
-    if (hLen > 1e-4) culler.update(state.x, state.z, false, tmpAhead.x / hLen, tmpAhead.z / hLen);
+    if (hLen > 1e-4 && !view.behind) culler.update(state.x, state.z, false, tmpAhead.x / hLen, tmpAhead.z / hLen);
     else culler.update(state.x, state.z, false);
   } else {
     culler.update(state.x, state.z, false);
@@ -2908,7 +2929,10 @@ function presentWorld(dt, t) {
 
   if (state.mapView) {
     fullMap.draw(state.mapPanX, state.mapPanZ, mapMetresPerPixel());
-  } else pipeline.render();
+  } else {
+    rearMirror?.update(view.behind);
+    pipeline.render();
+  }
 }
 
 const CAR_POSE_KEY = 'kerala3d_car_pose_true_scale';
