@@ -8,6 +8,7 @@ import { SPECIES, TILE, tileKey } from '../world/tiles.js';
 import { createTexture, normalMapFromCanvas } from './materials.js';
 import { lanesInTile, roadClearance } from './roads.js';
 import { nodes } from '../render/nodes.js';
+import { drawAsLeaves } from '../render/leaves.js';
 import { canopyGeometry, fruit, paintVertices, taperedLimb } from './trees/geometry.js';
 import { shadeTree } from './trees/shade-tree.js';
 import { jackfruitTree } from './trees/jackfruit.js';
@@ -311,8 +312,7 @@ export const foliageWind = { value: 1 };
 
 const HIDE_EDGE_ON_CARDS = `
   vec3 cardFacing = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-  diffuseColor.a *= smoothstep(0.12, 0.42, abs(dot(cardFacing, normalize(vViewPosition))));
-  #include <alphatest_fragment>`;
+  diffuseColor.a *= smoothstep(0.12, 0.42, abs(dot(cardFacing, normalize(vViewPosition))));`;
 const MATTE_LEAVES = 'reflectedLight.directSpecular = reflectedLight.indirectSpecular = vec3(0.0);';
 
 function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], sss = 0.34 } = {}) {
@@ -323,12 +323,7 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
     ? `length(position.xz - vec2(${px.toFixed(2)}, ${pz.toFixed(2)}))`
     : `clamp(position.y - ${py.toFixed(2)}, 0.0, 12.0)`;
   const phaseY = mode === 'radial' ? `length(position.xz - vec2(${px.toFixed(2)}, ${pz.toFixed(2)})) * 0.65` : 'position.y * 0.38';
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uTime;
-    shader.uniforms.uWind = foliageWind;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nvarying float vLeafExposure;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  const sway = `
         float swayDist = ${weightExpr};
         #ifdef USE_INSTANCING
           vec4 root = instanceMatrix[3];
@@ -342,7 +337,14 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
         transformed.x += amp;
         transformed.z += amp * 0.45;
         transformed.y += sin(uTime * 1.9 + phase + position.x * 0.8) * ${(amount * 0.28).toFixed(4)} * swayDist * uWind;
-        vLeafExposure = clamp(swayDist * 0.28, 0.25, 1.0);`);
+        vLeafExposure = clamp(swayDist * 0.28, 0.25, 1.0);`;
+  material.userData.sway = { sway, fade: isCards ? HIDE_EDGE_ON_CARDS : '', uTime, uWind: foliageWind };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.uniforms.uWind = foliageWind;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWind;\nvarying float vLeafExposure;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${sway}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vLeafExposure;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
@@ -353,7 +355,7 @@ function swaying(material, amount, uTime, { mode = 'height', pivot = [0, 0, 0], 
           reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * (vec3(1.1, 1.12, 0.4) * backLit * vLeafExposure * ${sss.toFixed(2)} + vec3(0.95, 1.08, 0.62) * underside);
         #endif
         ${isCards ? MATTE_LEAVES : ''}`);
-    if (isCards) shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', HIDE_EDGE_ON_CARDS);
+    if (isCards) shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', `${HIDE_EDGE_ON_CARDS}\n  #include <alphatest_fragment>`);
   };
   material.customProgramCacheKey = () => `sway:${mode}:${amount}:${py}:${sss}`;
   return material;
@@ -464,6 +466,7 @@ function buildChunk(scene, culler, species, chunk, level) {
     mesh.receiveShadow = !isFar && !tinted;
     mesh.computeBoundingSphere();
     if (isFar) mesh.userData.all = mesh.count;
+    drawAsLeaves(mesh);
     scene.add(mesh);
     culler.add(mesh, chunk.x, chunk.z, isFar ? NEAR : 0, isFar ? FAR : NEAR);
   });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { heightAt } from './mapData.js';
 import { closestOnSegment, insidePolygon } from '../geometry/polyline.js';
 import { nodes } from '../render/nodes.js';
+import { drawAsLeaves } from '../render/leaves.js';
 
 const FLOOR = 3.2;
 const WINDOW_BOTTOM = 1.1;
@@ -330,7 +331,7 @@ export function createKeralaTrees(scene, species, uTime) {
       mesh.count = 0;
       mesh.userData.tints = tinted ? species[kind].tints : null;
       scene.add(mesh);
-      return mesh;
+      return drawAsLeaves(mesh);
     }),
   }));
   let hasLast = false;

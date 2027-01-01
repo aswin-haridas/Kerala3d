@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from '../world/mapData.js';
+import { drawAsLeaves } from '../render/leaves.js';
 import { localFrame } from '../render/batch.js';
 import { createBatch } from '../world/onGround.js';
 import { addMerged, hash } from '../geometry/shapes.js';
@@ -387,7 +388,7 @@ function buildSacredBanyan(scene, culler, put, cx, base, cz, yaw, across, along,
       m.setMatrixAt(0, treeGroup.matrix.identity());
       m.castShadow = true;
       m.receiveShadow = true;
-      treeGroup.add(m);
+      treeGroup.add(drawAsLeaves(m));
     });
     scene.add(treeGroup);
     culler.add(treeGroup, bx, bz, 0, 900);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawAsLeaves } from '../render/leaves.js';
 import { localFrame } from '../render/batch.js';
 import { geo, heightAt, HOME, HOME_ROAD } from '../world/mapData.js';
 import { closestOnLine, frames, insidePolygon, resample } from '../geometry/polyline.js';
@@ -315,7 +316,7 @@ function buildGreenery(scene, { culler, species }) {
     mesh.setColorAt(i, new THREE.Color().setHSL(0.24 + random() * 0.05, 0.42, 0.36 + random() * 0.12));
   });
   mesh.castShadow = true;
-  scene.add(mesh);
+  scene.add(drawAsLeaves(mesh));
   culler.add(mesh, oldWall[0][0], oldWall[0][1], 0, 300);
 
   const makeFoliageMaterial = (roughness, key) => {

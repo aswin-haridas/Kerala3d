@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createColliders } from '../geometry/grid.js';
 import { hash } from '../geometry/shapes.js';
+import { drawAsLeaves } from '../render/leaves.js';
 import { view } from '../render/viewDistance.js';
 import { boulderMaterial } from '../zones/wildGround.js';
 import { landHeight, noise, sample } from './mountains.js';
@@ -81,7 +82,7 @@ export function createMountainPlants(group, species, { isReady, isBlocked }) {
       mesh.receiveShadow = !tinted;
       mesh.computeBoundingSphere();
       group.add(mesh);
-      return mesh;
+      return drawAsLeaves(mesh);
     });
   }
 
