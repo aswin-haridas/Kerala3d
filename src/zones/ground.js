@@ -2,6 +2,7 @@ import * as airport from '../airport/layout.js';
 import * as fortKochi from '../fortkochi/layout.js';
 import * as stadium from '../stadium/layout.js';
 import * as THREE from 'three';
+import { handlingFor } from '../drive/car.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { UNREFLECTED_LAYER } from '../render/batch.js';
@@ -15,12 +16,12 @@ import { CAMP, onHills } from '../offroad/region.js';
 import { createSatelliteMap } from '../world/satellite.js';
 import { createWaterMaterial } from './water.js';
 import { WILD_COVER } from './wildGround.js';
+import { AGES, createField, createTracks, farTuft, FOLD, GRASS_TILE, NEAR, NEAR_BLEND } from './grass.js';
 import { nodes } from '../render/nodes.js';
 import { GROUND_RELIEF, LAND_LOOKUP, LAND_MAP, LAND_UNIFORMS, photoBumps, photoDepth, shadeByWorld, SOIL } from './materials.js';
 import { roadSegmentsNear } from './roads.js';
 
-const GRASS_TILE = 72;
-const GRASS_COUNT = 15000;
+const GRASS_COUNT = nodes ? 15000 : 18000;
 const FLOWER_COUNT = 1800;
 const ROAD_MASK_SIZE = 256;
 const ROAD_MASK_SPAN = 128;
@@ -581,7 +582,8 @@ const WIND_BREEZE = `
 `;
 
 const GRASS_PLACEMENT = `
-  vec4 root = instanceMatrix[3];
+  vec3 root = vec3(spot.x, 0.0, spot.y);
+  vec3 turned = vec3(cos(spot.z) * position.x + sin(spot.z) * position.z, position.y, cos(spot.z) * position.z - sin(spot.z) * position.x);
   vec2 fromCentre = mod(root.xz - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
   vec2 wrapped = fromCentre + uCentre;
   vec3 cover = coverHere(wrapped);
@@ -605,30 +607,54 @@ const GRASS_PLACEMENT = `
   float tallBoost = 1.0 + wetEdge * 0.52 + vergeEdge * 0.24 + clump * 0.34;
   float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.36).toFixed(1)}, ${(GRASS_TILE * 0.49).toFixed(1)}, length(fromCentre));
   size = green * (1.0 - smoothstep(0.06, 0.40, paved)) * fade * mix(0.46, 0.90, lush) * (0.62 + 0.72 * hSeedA);
-  size *= smoothstep(1.2, 2.4, distance(wrapped, uCar)); // pressed flat under the car
+  float young = float(spot.w < 0.5);
+  float old = float(spot.w > 1.5);
+  bool isNear = length(fromCentre) < ${NEAR.toFixed(1)} + hSeedB * ${NEAR_BLEND.toFixed(1)};
+  #ifdef FAR_GRASS
+    if (isNear) size = 0.0;
+    size *= 1.0 - young * 0.3;
+  #else
+    if (!isNear) size = 0.0;
+  #endif
   if (size > 0.001) {
+    float blade = min(tip, 1.0);
+    float seeds = tip - blade;
     float widthScale = (1.0 + lush * 0.8 + clump * 0.22);
-    transformed = mat3(instanceMatrix) * position * vec3(widthScale, tallBoost, widthScale) * size;
+    vec3 stretch = vec3(widthScale, tallBoost, widthScale) * size;
+    vec2 standing = vec2(cos(spot.z) * foot.x + sin(spot.z) * foot.y, cos(spot.z) * foot.y - sin(spot.z) * foot.x) * stretch.xz + wrapped;
+    transformed = turned * stretch;
+    vec4 fold = foldHere(standing);
+    float walkedOn = vergeEdge * step(0.72, fract(hSeedA * 7.0)) * 0.6; // people flatten the edge of the road
+    if (walkedOn > fold.z) fold.xyz = vec3(cos(spot.z * 3.0), sin(spot.z * 3.0), walkedOn);
+    transformed.xz += fold.xy * transformed.y * fold.z;
+    transformed.y *= 1.0 - fold.z * 0.82;
+    transformed *= 1.0 - smoothstep(0.3, 0.8, fold.w); // none under the body, or it would poke through the floor
+    transformed.y *= 1.0 - smoothstep(0.3, 0.8, underBody(wrapped + transformed.xz)); // and blades beside it do not lean in
     ${WIND_BREEZE}
-    float sway = bend * (tip * tip) * tallBoost * size;
+    float sway = bend * (blade * blade) * tallBoost * size * (1.0 - fold.z);
     transformed.y += landHere(wrapped) - 0.02;
     transformed.xz += fromCentre + vec2(sway * 0.88, sway * 0.52);
-    float tipT = pow(max(tip, 1e-4), 1.15);
+    float tipT = pow(max(blade, 1e-4), 1.15);
     vec3 rootAO = vec3(0.28, 0.34, 0.18);
     vec3 lushTip = mix(vec3(1.10, 1.24, 0.58), vec3(1.36, 1.24, 0.54), hSeedB);
+    lushTip = mix(lushTip, vec3(1.12, 1.42, 0.50), young * 0.7);
     vec3 dryTip = vec3(1.32, 1.16, 0.62);
     vec3 wetTip = vec3(0.88, 1.18, 0.54);
-    vec3 tipColor = mix(lushTip, dryTip, smoothstep(0.62, 0.92, patchA) * (1.0 - wetEdge) * 0.48);
+    float drought = smoothstep(0.62, 0.92, patchA) * (1.0 - wetEdge);
+    vec3 tipColor = mix(lushTip, dryTip, drought * 0.48);
     tipColor = mix(tipColor, wetTip, wetEdge * 0.55);
+    float straw = max(step(fract(hSeedB * 5.0), drought * 0.45), old * 0.35);
+    tipColor = mix(tipColor, vec3(1.55, 1.3, 0.72), max(straw * 0.7, seeds));
     vGrass = cover * mix(rootAO, tipColor, tipT); // satellite greens are bluish, so warm them
-    vGrass *= mix(vec3(1.0), vec3(1.35, 1.2, 0.62), uWild);
+    vGrass *= mix(vec3(1.0), vec3(1.35, 1.2, 0.62), uWild) * (1.0 - fold.z * 0.28);
   } else {
     vGrass = vec3(0.0);
   }
 `;
 
 const FLOWER_PLACEMENT = `
-  vec4 root = instanceMatrix[3];
+  vec3 root = vec3(spot.x, 0.0, spot.y);
+  vec3 turned = vec3(cos(spot.z) * position.x + sin(spot.z) * position.z, position.y, cos(spot.z) * position.z - sin(spot.z) * position.x);
   vec2 fromCentre = mod(root.xz - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
   vec2 wrapped = fromCentre + uCentre;
   vec3 cover = coverHere(wrapped);
@@ -646,9 +672,10 @@ const FLOWER_PLACEMENT = `
   float cluster = smoothstep(0.56, 0.84, driftA * 0.6 + driftB * 0.4 + mask.g * 0.22 + mask.b * 0.18);
   float fade = 1.0 - smoothstep(${(GRASS_TILE * 0.32).toFixed(1)}, ${(GRASS_TILE * 0.46).toFixed(1)}, length(fromCentre));
   size = green * (1.0 - smoothstep(0.05, 0.35, mask.r)) * cluster * fade * (0.72 + 0.58 * hSeed);
+  size *= 1.0 - underBody(wrapped);
   if (size > 0.001) {
     float tallBoost = 1.0 + mask.g * 0.35 + mask.b * 0.18;
-    transformed = mat3(instanceMatrix) * position * vec3(1.0, tallBoost, 1.0) * size;
+    transformed = turned * vec3(1.0, tallBoost, 1.0) * size;
     ${WIND_BREEZE}
     float sway = bend * 0.92 * tallBoost * size;
     transformed.y += landHere(wrapped);
@@ -849,7 +876,8 @@ const WILD_COVER_METRES = 1600;
 // Outside Kochi, grass takes its colour from the satellite picture and its height from the mountains.
 const WILD_LOOKUP = `
   uniform vec2 uCentreInTile;
-  uniform vec2 uCar;
+  attribute vec4 spot;
+  attribute vec2 foot;
   uniform float uWild;
   uniform float uHilly;
   uniform sampler2D uWildCover;
@@ -945,7 +973,7 @@ const inKochi = (x, z) => x > BOUNDS.x0 && x < BOUNDS.x1 && z > BOUNDS.z0 && z <
 
 // Blades beside, behind or too far from the camera skip the costly placement work.
 const BLADE_IN_VIEW = `
-  vec2 fromCamera = mod(instanceMatrix[3].xz - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
+  vec2 fromCamera = mod(spot.xy - uCentreInTile, ${GRASS_TILE.toFixed(1)}) - ${(GRASS_TILE / 2).toFixed(1)};
   bool inView = length(fromCamera) < ${(GRASS_TILE * 0.49).toFixed(1)};
   vec2 facing = -vec2(viewMatrix[0][2], viewMatrix[2][2]);
   if (length(facing) > 0.3) inView = inView && dot(fromCamera, normalize(facing)) > length(fromCamera) * 0.45 - 4.0;
@@ -955,16 +983,17 @@ const FIELD_SETTINGS = {
   tile: GRASS_TILE, maskSpan: ROAD_MASK_SPAN, camp: { x: CAMP.x, z: CAMP.z, radius: CAMP.radius }, wildSizes: { landSize: WILD_LAND, coverMetres: WILD_COVER_METRES },
 };
 
-function makeFieldMaterial(uniforms, placement, cacheKey) {
+function makeFieldMaterial(uniforms, placement, cacheKey, defines = {}) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
   if (nodes) {
     const kind = placement === GRASS_PLACEMENT ? 'grass' : 'flowers';
     return nodes.fieldMaterial(material, kind, { uniforms, land: LAND_MAP, cover: { map: uniforms.uCover.value, bounds: BOUNDS }, ...FIELD_SETTINGS });
   }
+  Object.assign(material.defines, defines);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}\n${WILD_LOOKUP}`)
+      .replace('#include <common>', `#include <common>\nattribute float tip;\nvarying vec3 vGrass;\nuniform float uTime;\nuniform vec2 uCentre;\nuniform sampler2D uRoadMask;\nuniform vec2 uMaskCentre;\n${COVER_LOOKUP}\n${LAND_LOOKUP}\n${WILD_LOOKUP}\n${FOLD}`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;\nfloat size = 0.0;\nvGrass = vec3(0.0);\n${BLADE_IN_VIEW}\nif (inView) {\n${placement}\n}`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = vec4(mat3(viewMatrix) * (transformed - vec3(cameraPosition.x - uCentre.x, cameraPosition.y, cameraPosition.z - uCentre.y)), 1.0);\ngl_Position = size > 0.001 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed + vec3(uCentre.x, 0.0, uCentre.y), 1.0);')
@@ -1001,9 +1030,13 @@ function buildGrass(scene, cover, animatables) {
   const roadMask = createRoadMask();
   const wildLand = createWildLand();
   const wildCover = createWildCover();
+  const tracks = createTracks();
+  const ahead = new THREE.Vector3();
   const uniforms = {
     uCentreInTile: { value: new THREE.Vector2() },
-    uCar: { value: new THREE.Vector2(Infinity, Infinity) },
+    uCar: { value: new THREE.Vector4(1e6, 1e6, 0, 1) },
+    uCarSize: { value: new THREE.Vector2() },
+    uTracks: { value: tracks.texture },
     uWild: { value: 0 },
     uHilly: { value: 0 },
     uWildCover: { value: wildCover.texture },
@@ -1016,10 +1049,20 @@ function buildGrass(scene, cover, animatables) {
     uMaskCentre: { value: roadMask.centre },
     ...LAND_UNIFORMS,
   };
-  const grass = scatterWrapped(lushGrassTuft(), makeFieldMaterial(uniforms, GRASS_PLACEMENT, 'kerala-lush-grass'), GRASS_COUNT, 4207);
-  const flowers = scatterWrapped(wildflowerTuft(), makeFieldMaterial(uniforms, FLOWER_PLACEMENT, 'kerala-wildflowers'), FLOWER_COUNT, 8821);
+  const grassMaterial = makeFieldMaterial(uniforms, GRASS_PLACEMENT, 'kerala-lush-grass');
+  const flowerMaterial = makeFieldMaterial(uniforms, FLOWER_PLACEMENT, 'kerala-wildflowers');
+  const fields = nodes ? [] : [
+    createField({
+      count: GRASS_COUNT, seed: 4207, ages: AGES, nearMaterial: grassMaterial, farShape: farTuft(),
+      farMaterial: makeFieldMaterial(uniforms, GRASS_PLACEMENT, 'kerala-far-grass', { FAR_GRASS: '' }),
+    }),
+    createField({ count: FLOWER_COUNT, seed: 8821, ages: [{ share: 1, shape: () => mergeVertices(wildflowerTuft()) }], nearMaterial: flowerMaterial }),
+  ];
+  const meshes = nodes
+    ? [scatterWrapped(lushGrassTuft(), grassMaterial, GRASS_COUNT, 4207), scatterWrapped(wildflowerTuft(), flowerMaterial, FLOWER_COUNT, 8821)]
+    : fields.flatMap((field) => field.meshes);
   const group = new THREE.Group();
-  group.add(grass, flowers);
+  group.add(...meshes);
   scene.add(group);
   animatables.grass = {
     mesh: group,
@@ -1028,8 +1071,16 @@ function buildGrass(scene, cover, animatables) {
       roadMask.setStreamedRoads(roads);
       wildLand.forget();
     },
-    update(x, z, car) {
-      uniforms.uCar.value.set(car.x, car.z);
+    update(camera, car) {
+      const { x, z } = camera.position;
+      const { halfWidth, halfLength, wheelbase } = handlingFor(car);
+      uniforms.uCar.value.set(car.x, car.z, Math.sin(car.heading), Math.cos(car.heading));
+      uniforms.uCarSize.value.set(halfWidth, halfLength);
+      const sides = halfWidth < 0.5 ? [0] : [-halfWidth * 0.86, halfWidth * 0.86];
+      tracks.roll(car, sides.flatMap((side) => [[side, wheelbase / 2], [side, -wheelbase / 2]]), uniforms.uTime.value);
+      camera.getWorldDirection(ahead);
+      const level = Math.hypot(ahead.x, ahead.z);
+      for (const field of fields) field.update(x, z, level > 0.3 ? { x: ahead.x / level, z: ahead.z / level } : null);
       uniforms.uCentre.value.set(x, z);
       uniforms.uCentreInTile.value.set(THREE.MathUtils.euclideanModulo(x, GRASS_TILE), THREE.MathUtils.euclideanModulo(z, GRASS_TILE));
       const wild = !inKochi(x, z);

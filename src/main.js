@@ -1439,6 +1439,7 @@ function frameGarageCamera(dt) {
     camera.quaternion.slerp(garageEntry.facing, 1 - share);
     if (share === 1) garageEntry = null;
   }
+  animatables.grass.update(camera, car);
 }
 
 function syncPauseUI() {
@@ -2850,7 +2851,7 @@ function presentWorld(dt, t) {
   stream.tickAirport?.(state.x, state.z, t, dt, landmarkLight);
   stream.tickStadium?.(state.x, state.z, t, dt, landmarkLight);
   stream.tickFortKochi?.(state.x, state.z, t, dt, landmarkLight);
-  grass.update(camera.position.x, camera.position.z, car);
+  grass.update(camera, car);
   if (loading.isActive()) {
     loadedShares.surroundings = stream.loadedShare(VISIBLE_RANGE);
     if (!loading.show(Object.values(loadedShares))) return;

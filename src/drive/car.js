@@ -6,7 +6,7 @@ const CAR_HANDLING = {
 };
 export const BIKE_HANDLING = { wheelbase: 1.37, halfWidth: 0.4, halfLength: 1.03 };
 
-const handlingFor = (car) => car.handling ?? CAR_HANDLING;
+export const handlingFor = (car) => car.handling ?? CAR_HANDLING;
 
 const TOP_SPEED = 120 / 3.6;
 const ENGINE_ACCEL = 9;
