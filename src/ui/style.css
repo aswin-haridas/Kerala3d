@@ -457,6 +457,58 @@ body {
   box-shadow: 0 0 0 1px #10202a;
 }
 
+#map-aim {
+  position: fixed;
+  z-index: 11;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+.using-pad:has(#btn-minimap[aria-pressed="true"]) #map-aim { display: block; }
+
+#map-aim::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(#fff 2px, transparent 3px);
+  box-shadow: 0 0 0 1px #10202a, inset 0 0 0 1px #10202a;
+  transform: translate(-50%, -50%);
+}
+
+#map-aim p {
+  position: absolute;
+  bottom: 96px;
+  left: 50%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: #0d2029eb;
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+#map-aim kbd {
+  margin: 0 5px 0 10px;
+  color: #91c6d5;
+  font: inherit;
+  font-weight: 700;
+}
+
+.using-pad kbd[data-pad] { font-size: 0; }
+
+.using-pad kbd[data-pad]::after {
+  content: attr(data-pad);
+  font-size: var(--pad-hint-size, 14px);
+}
+
 #navigation:not([hidden]) {
   position: fixed;
   z-index: 11;

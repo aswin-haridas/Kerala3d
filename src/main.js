@@ -8,7 +8,7 @@ import { starts, findRoad, inOriginal, locationLabel } from './world/kerala.js';
 import { AIRPORT_HEIGHT, onAirportClearance, onAirportPavement } from './airport/layout.js';
 import { STADIUM_HEIGHT, onStadiumClearance, onStadiumPavement } from './stadium/layout.js';
 import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, onFortKochiPavement } from './fortkochi/layout.js';
-import { createGamepad } from './drive/gamepad.js';
+import { createGamepad, createPadHints } from './drive/gamepad.js';
 import { savePhoto } from './ui/photo.js';
 import { createWaypoint } from './navigation/waypoint.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
@@ -1478,7 +1478,7 @@ function openStartMenu() {
   labelGarage('Kerala 3D', 'Start Drive');
   pauseMenu.addEventListener('close', () => {
     startIgnition();
-    showToast(`${welcome()} · press W to drive`);
+    showToast(`${welcome()} · ${padHints.isShown() ? 'hold the right trigger' : 'press W'} to drive`);
   }, { once: true });
 }
 
@@ -1563,7 +1563,9 @@ function hearCrash(dt) {
   crashQuietTime = Math.max(0, crashQuietTime - dt);
   if (car.impact < AUDIBLE_IMPACT || crashQuietTime > 0) return;
   crashQuietTime = CRASH_GAP_SECONDS;
-  if (!muted && !document.hidden) engineSound?.crash(Math.min(1, car.impact / LOUDEST_IMPACT));
+  const strength = Math.min(1, car.impact / LOUDEST_IMPACT);
+  if (padHints.isShown()) gamepad.rumble(strength);
+  if (!muted && !document.hidden) engineSound?.crash(strength);
 }
 
 function flipUpright() {
@@ -1866,17 +1868,24 @@ window.addEventListener('blur', () => {
 const mapMetresPerPixel = () => (2 * state.mapZoom * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / window.innerHeight;
 const fullMap = createFullMap(document.getElementById('full-map'));
 
+function zoomMap(factor) {
+  state.mapZoom = THREE.MathUtils.clamp(state.mapZoom * factor, MAP_ZOOM.min, MAP_ZOOM.max);
+}
+
+function panMap(dx, dy) {
+  const scale = mapMetresPerPixel();
+  [state.mapPanX, state.mapPanZ] = clampToKerala(state.mapPanX + dx * scale, state.mapPanZ + dy * scale);
+}
+
 window.addEventListener('wheel', (e) => {
   if (!state.mapView) return;
   e.preventDefault();
-  const factor = e.deltaY > 0 ? 1.12 : 0.89;
-  state.mapZoom = THREE.MathUtils.clamp(state.mapZoom * factor, MAP_ZOOM.min, MAP_ZOOM.max);
+  zoomMap(e.deltaY > 0 ? 1.12 : 0.89);
 }, { passive: false });
 
 window.addEventListener('pointermove', (e) => {
   if (!state.mapView || !dragging) return;
-  const scale = mapMetresPerPixel();
-  [state.mapPanX, state.mapPanZ] = clampToKerala(state.mapPanX - e.movementX * scale, state.mapPanZ - e.movementY * scale);
+  panMap(-e.movementX, -e.movementY);
 });
 
 let mapPress;
@@ -1902,7 +1911,10 @@ window.addEventListener('pointermove', (e) => {
   const dy = e.clientY - lastY;
   lastX = e.clientX;
   lastY = e.clientY;
+  lookAround(dx, dy);
+});
 
+function lookAround(dx, dy) {
   if (state.driverView) {
     state.chaseYawOffset = THREE.MathUtils.clamp(state.chaseYawOffset - dx * 0.0045, -2.2, 2.2);
     state.driverPitch = THREE.MathUtils.clamp(state.driverPitch - dy * 0.0038, -0.9, 1.3);
@@ -1910,7 +1922,7 @@ window.addEventListener('pointermove', (e) => {
     state.chaseYawOffset -= dx * 0.0055;
     state.chasePitch = THREE.MathUtils.clamp(state.chasePitch + dy * 0.004, HIGHEST_LOOK, 1.2);
   }
-});
+}
 
 function cancelDrag() {
   dragging = false;
@@ -2172,7 +2184,7 @@ const LOWEST_CHASE = 0.08; // the chase camera sinks no lower than this, and tur
 const HIGHEST_LOOK = -1.3;
 function placeCarCamera(dt) {
   camera.up.set(0, 1, 0);
-  if (!dragging && Math.abs(car.speed) > 1) {
+  if (!dragging && !stickLooking && Math.abs(car.speed) > 1) {
     const settle = Math.pow(0.18, dt);
     state.chaseYawOffset *= settle;
     if (state.chasePitch < LOWEST_CHASE) state.chasePitch = LOWEST_CHASE + (state.chasePitch - LOWEST_CHASE) * settle;
@@ -2462,7 +2474,7 @@ function visibleFogDensity() {
 }
 
 function renderGarage(time, dt) {
-  readGamepad();
+  gamepad.read();
   frameGarageCamera(dt);
   matchLookToTime();
   pipeline.look.uBalance.value.setScalar(1);
@@ -2668,13 +2680,36 @@ function stepTraffic(dt) {
   shadeUnderTraffic();
 }
 
-const readGamepad = createGamepad({
+const padHints = createPadHints(document.body, showToast);
+const pressIfShown = (id) => {
+  const button = document.getElementById(id);
+  if (!button.hidden) button.click();
+};
+const gamepad = createGamepad({
   pads: () => navigator.getGamepads?.() ?? [],
   press: (code) => window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true })),
   release: (code) => window.dispatchEvent(new KeyboardEvent('keyup', { code, cancelable: true })),
-  click: () => document.activeElement?.click(),
-  menuOpen: () => pauseMenu.open,
+  actions: {
+    choose: () => document.activeElement?.click(),
+    setWaypoint: () => waypoint.pick(window.innerWidth / 2, window.innerHeight / 2),
+    fastTravel: () => pressIfShown('fast-travel'),
+    clearWaypoint: () => pressIfShown('clear-waypoint'),
+  },
+  mode: () => (pauseMenu.open ? 'menu' : state.mapView ? 'map' : 'drive'),
+  onUse: padHints.use,
 });
+
+const STICK_LOOK = { across: 480, up: 340 }; // pixels of mouse drag each second at full tilt
+const STICK_PAN = 900;
+const TRIGGER_ZOOM = 1.8;
+let stickLooking = false;
+function followSticks({ moveX, moveY, lookX, lookY, throttle }, dt) {
+  stickLooking = !state.mapView && Boolean(lookX || lookY);
+  if (stickLooking) lookAround(lookX * STICK_LOOK.across * dt, lookY * STICK_LOOK.up * dt);
+  if (!state.mapView) return;
+  if (moveX || moveY) panMap(moveX * STICK_PAN * dt, moveY * STICK_PAN * dt);
+  if (throttle) zoomMap(Math.exp(-throttle * TRIGGER_ZOOM * dt));
+}
 
 async function takePhoto() {
   if (state.mapView || loading.isActive()) return;
@@ -2684,9 +2719,11 @@ async function takePhoto() {
 }
 
 function stepDrive(dt) {
-  const pad = readGamepad();
-  const throttle = ((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)) || pad.throttle;
-  if (pad.throttle) startIgnition();
+  const pad = gamepad.read();
+  followSticks(pad, dt);
+  const pedals = state.mapView ? 0 : pad.throttle;
+  const throttle = ((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)) || pedals;
+  if (pedals) startIgnition();
 
   if (!state.mapView) {
     carInput.throttle = throttle;
@@ -2709,7 +2746,7 @@ function stepDrive(dt) {
     }
     hearCrash(dt);
     if (!offroad) sinkInWater(dt);
-    if (wasRunning && !car.engineOn && !sinking) showToast('Engine stalled. Press E or W to restart');
+    if (wasRunning && !car.engineOn && !sinking) showToast(`Engine stalled. Press ${padHints.isShown() ? 'X' : 'E or W'} to restart`);
     state.x = car.x;
     state.z = car.z;
     haze = damp(haze, hazeAt(car.x, car.z), 0.4, dt);

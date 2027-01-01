@@ -2,7 +2,7 @@
 
 A 3D drive through Aluva, Periyar River, Companypadi, Pulinchodu, Ambattukavu, Muttom and Kalamassery in Kochi, Kerala, built with Three.js. Drive along NH 544 and Aluva town roads with live traffic, over the Marthanda Varma and Mangalapuzha twin bridges, and under the Kochi Metro line. Switch between Morning, Sunset, Evening and **Kerala Monsoon** rain, toggle **Maha Shivaratri festive lights** along Aluva Manappuram and the Mahadeva Temple ghats, or swap vehicles on the fly. Take Seaport Airport Road and Pipeline Road between Bharata Mata College and Kunnatheri. The map includes a 3 km radius around Ombrulla Building in Thrikkakara. Each 260 m square stores buildings and trees. The game builds road meshes for nearby squares from shared road centre lines, preloads up to six seconds ahead and unloads distant scenery. See the [web engine comparison](docs/web-engines.md).
 
-**[Play it in your browser](https://kerala3d.chipped-falcon-67f.workers.dev/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. It is a desktop game played with the keyboard.
+**[Play it in your browser](https://kerala3d.chipped-falcon-67f.workers.dev/)**. Turn your sound on: koels, crickets, horns and trains come from where they are in the scene. It is a desktop game played with the keyboard or a controller.
 
 ![The game's red car on a Kochi road beside the metro line](docs/screenshot.jpg)
 
@@ -35,7 +35,19 @@ On the dev server, press **Shift+O** or open `/?profiler` to show the in-game pr
 | Vehicle button | Switch between BMW E30, Suzuki Zen, Suzuki Eeco, Mahindra Thar, Hunter 350, Lancer Evo III, Mercedes 560 SEL, McLaren P1 GTR &amp; VW Kombi |
 | Esc, P | Menu screen (change vehicle, sound, camera, lighting) |
 
-A gamepad works too: the left stick steers, the triggers accelerate and brake, A is the handbrake, B the horn, Y the camera, LB flips the vehicle, RB takes a photo, View opens the map and Menu the garage.
+A controller works too, in any browser that reports it with the standard layout (most Xbox, PlayStation and Switch pads). Press any button to wake it up. The names below are for an Xbox pad.
+
+| Controller | Driving | Full map | Menu |
+|---|---|---|---|
+| Left stick | Steer | Move the map | Move |
+| Right stick | Look around | | |
+| RT / LT | Accelerate / brake and reverse | Zoom in / out | |
+| A | Handbrake | Set a waypoint at the centre | Choose |
+| B | Horn | Close | Back |
+| X | Start or stop the engine | Fast travel | |
+| Y | Chase or driver's view | Clear the waypoint | |
+| LB / RB | Set the vehicle upright / save a photo | | |
+| View / Menu | Full map / garage | Close / garage | Menu closes it |
 
 ## Traffic drivers
 

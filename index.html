@@ -32,6 +32,9 @@
     <canvas id="route-map" hidden></canvas>
     <canvas id="route-gpu" hidden></canvas>
     <div id="waypoint-pin" role="img" aria-label="Waypoint" hidden></div>
+    <div id="map-aim" aria-hidden="true">
+      <p><kbd>A</kbd>Set waypoint <kbd>X</kbd>Fast travel <kbd>Y</kbd>Clear <kbd>LT</kbd><kbd>RT</kbd>Zoom <kbd>B</kbd>Close</p>
+    </div>
     <div id="navigation" hidden>
       <select aria-label="Choose a destination"><option value="">Choose destination</option></select>
       <output></output>
@@ -44,7 +47,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <button type="button" id="btn-flip" class="flip-button" hidden>Flip upright <kbd>R</kbd></button>
+    <button type="button" id="btn-flip" class="flip-button" hidden>Flip upright <kbd data-pad="LB">R</kbd></button>
 
     <div class="hud-place">
       <p class="hud-place-name" id="next-target"></p>
@@ -52,14 +55,14 @@
     </div>
 
     <nav class="hud-actions" aria-label="Game">
-      <button id="hud-photo" type="button" class="hud-button"><kbd>F</kbd>Photo</button>
-      <button id="hud-garage" type="button" class="hud-button"><kbd>Esc</kbd>Garage</button>
+      <button id="hud-photo" type="button" class="hud-button"><kbd data-pad="RB">F</kbd>Photo</button>
+      <button id="hud-garage" type="button" class="hud-button"><kbd data-pad="☰">Esc</kbd>Garage</button>
       <button id="hud-map" type="button" class="hud-button">Map</button>
       <button id="hud-camera" type="button" class="hud-button">Camera</button>
     </nav>
 
     <section id="driving-hud" class="driving-hud" aria-label="Driving instruments">
-      <button id="hud-start" type="button" class="hud-button start-prompt"><kbd>E</kbd>Start engine</button>
+      <button id="hud-start" type="button" class="hud-button start-prompt"><kbd data-pad="X">E</kbd>Start engine</button>
       <div class="speedo" role="img" aria-label="0 kilometres per hour, gear N">
         <span class="speedo-speed">0</span>
         <span class="speedo-side"><span class="speedo-gear">N</span><span class="speedo-unit">km/h</span></span>
@@ -229,7 +232,15 @@
                 <div><dt><kbd>L</kbd></dt><dd>Cycle time and weather</dd></div>
                 <div><dt><kbd>N</kbd> / <kbd>H</kbd></dt><dd>Sound / Horn</dd></div>
                 <div><dt><kbd>Esc</kbd> / <kbd>P</kbd></dt><dd>Garage menu</dd></div>
-                <div><dt>Gamepad</dt><dd>Stick steers, triggers drive, A handbrake, B horn, Y camera, LB flip, RB photo</dd></div>
+                </dl>
+              <p class="nfs-sublabel">Controller</p>
+              <dl class="pause-keys nfs-keys">
+                <div><dt><kbd>LT</kbd><kbd>RT</kbd></dt><dd>Brake / Accelerate</dd></div>
+                <div><dt><kbd>L</kbd> / <kbd>R</kbd></dt><dd>Steer / Look around</dd></div>
+                <div><dt><kbd>A</kbd> / <kbd>B</kbd></dt><dd>Handbrake / Horn</dd></div>
+                <div><dt><kbd>X</kbd> / <kbd>Y</kbd></dt><dd>Engine / Camera view</dd></div>
+                <div><dt><kbd>LB</kbd> / <kbd>RB</kbd></dt><dd>Flip upright / Photo</dd></div>
+                <div><dt><kbd>View</kbd> / <kbd>Menu</kbd></dt><dd>Full map / Garage menu</dd></div>
               </dl>
             </section>
 
@@ -336,8 +347,8 @@
         </div>
 
         <footer class="nfs-bottombar">
-          <div class="nfs-hint"><kbd>Esc</kbd><span id="nfs-exit-hint">Exit Garage</span></div>
-          <div class="nfs-hint"><kbd>↑↓</kbd><span>Navigate</span><kbd>Enter</kbd><span>Select</span></div>
+          <div class="nfs-hint"><kbd data-pad="B">Esc</kbd><span id="nfs-exit-hint">Exit Garage</span></div>
+          <div class="nfs-hint"><kbd data-pad="L">↑↓</kbd><span>Navigate</span><kbd data-pad="A">Enter</kbd><span>Select</span></div>
         </footer>
       </div>
     </dialog>
