@@ -451,6 +451,10 @@ function buildChunk(scene, culler, species, chunk, level) {
     dummy.updateMatrix();
     return dummy.matrix.clone();
   });
+  const instanceScales = Float32Array.from(chunk.plants, (plant) => {
+    const [wide, tall] = isFar ? species[plant.species].farSpread : PLAIN;
+    return plant.scale * Math.max(wide, tall * (0.82 + hash(plant.z, plant.x) * 0.42));
+  });
   const color = new THREE.Color();
   const tintOf = (plant) => {
     const { tints, farTint } = species[plant.species];
@@ -458,6 +462,7 @@ function buildChunk(scene, culler, species, chunk, level) {
   };
   species[chunk.form][level].forEach(([geometry, material, tinted]) => {
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
+    mesh.userData.instanceScales = instanceScales;
     matrices.forEach((matrix, i) => {
       mesh.setMatrixAt(i, matrix);
       if (tinted) mesh.setColorAt(i, tintOf(chunk.plants[i]));

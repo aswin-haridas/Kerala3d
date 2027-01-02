@@ -14,6 +14,14 @@ export function holdStill(object) {
   object.updateMatrixWorld = () => {};
 }
 
+const refreshPlaces = THREE.Object3D.prototype.updateMatrixWorld;
+export function restWhileHidden(object) {
+  object.updateMatrixWorld = function updateMatrixWorld(force) {
+    if (this.visible) refreshPlaces.call(this, force);
+  };
+  return object;
+}
+
 const SMALL_REACH = 15;
 const SMALL_VISIBLE = 900;
 /** Freezes finished scenery and hides the small pieces nobody could make out from far away. */
@@ -120,8 +128,8 @@ export function createBatch(geometry, material, { castShadow = false, far = 1200
       this.place(x, heightAt(x, z) + aboveGround, z, ...rest);
     },
     place(x, y, z, w, h, d, yaw = 0, color = 0xffffff, tilt = 0) {
-      const cx = Math.floor(x / chunk);
-      const cz = Math.floor(z / chunk);
+      const cx = Number.isFinite(chunk) ? Math.floor(x / chunk) : 0;
+      const cz = Number.isFinite(chunk) ? Math.floor(z / chunk) : 0;
       const key = (cx + 32768) * 65536 + (cz + 32768);
       let bucket = chunks.get(key);
       if (!bucket) {
@@ -138,7 +146,8 @@ export function createBatch(geometry, material, { castShadow = false, far = 1200
       [...this.steps(scene, culler)];
     },
     * steps(scene, culler) {
-      for (const { x, z, items } of chunks.values()) {
+      for (const bucket of chunks.values()) {
+        const { items } = bucket;
         const mesh = new THREE.InstancedMesh(geometry, material, items.length);
         items.forEach(({ matrix, color }, i) => {
           mesh.setMatrixAt(i, matrix);
@@ -150,6 +159,7 @@ export function createBatch(geometry, material, { castShadow = false, far = 1200
         scene.add(mesh);
         mesh.computeBoundingSphere();
         holdStill(mesh);
+        const { x, z } = Number.isFinite(chunk) ? bucket : mesh.boundingSphere.center;
         culler.add(mesh, x, z, 0, far);
         yield;
       }

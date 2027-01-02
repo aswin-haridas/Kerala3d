@@ -124,26 +124,30 @@ unitBox.userData.shared = true;
 const unitCylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
 unitCylinder.userData.shared = true;
 
+const WHOLE_SQUARE = Object.freeze({ chunk: Infinity, far: 1200 });
+const WHOLE_SQUARE_NEARBY = Object.freeze({ chunk: Infinity, far: DETAIL_RANGE + 95 });
+
 function createKit(scene, { culler, materials }) {
+  const walls = createBatch(unitBox, materials.plaster, { castShadow: true, ...WHOLE_SQUARE });
   const batches = {
-    walls: createBatch(unitBox, materials.plaster, { castShadow: true }),
-    slabs: createBatch(unitBox, materials.plaster, { castShadow: true, far: 700 }),
-    trim: createBatch(unitBox, materials.paint, { castShadow: true, far: DETAIL_RANGE }),
+    walls,
+    slabs: walls,
+    trim: createBatch(unitBox, materials.paint, { castShadow: true, ...WHOLE_SQUARE_NEARBY }),
     details: createBatch(unitBox, materials.paint, { far: 170 }),
-    glass: createBatch(unitBox, materials.glass, { far: DETAIL_RANGE }),
-    steel: createBatch(unitBox, materials.metal, { castShadow: true, far: DETAIL_RANGE }),
-    tanks: createBatch(unitCylinder, materials.paint, { castShadow: true, far: 600 }),
-    columns: createBatch(unitCylinder, materials.plaster, { castShadow: true, far: DETAIL_RANGE }),
+    glass: createBatch(unitBox, materials.glass, WHOLE_SQUARE_NEARBY),
+    steel: createBatch(unitBox, materials.metal, { castShadow: true, ...WHOLE_SQUARE_NEARBY }),
+    tanks: createBatch(unitCylinder, materials.paint, { castShadow: true, ...WHOLE_SQUARE }),
+    columns: createBatch(unitCylinder, materials.plaster, { castShadow: true, ...WHOLE_SQUARE_NEARBY }),
     pipes: createBatch(unitCylinder, materials.paint, { castShadow: true, far: 200 }),
     grills: createBatch(unitBox, materials.metal, { far: 130 }),
     lamps: createBatch(unitBox, materials.lampGlow, { far: 185 }),
-    compound: createBatch(unitBox, materials.oldWall, { castShadow: true, far: 420 }),
+    compound: createBatch(unitBox, materials.oldWall, { castShadow: true, ...WHOLE_SQUARE }),
   };
   return {
     batches,
     roofs: { tile: [], sheet: [] },
     * build() {
-      for (const batch of Object.values(batches)) yield* batch.steps(scene, culler);
+      for (const batch of new Set(Object.values(batches))) yield* batch.steps(scene, culler);
       for (const kind of ['tile', 'sheet']) {
         addMerged(scene, this.roofs[kind], materials.roofs[kind], { castShadow: true })?.geometry.computeBoundingSphere();
         yield;

@@ -61,12 +61,14 @@ function capGeometry() {
   return new THREE.ExtrudeGeometry(outline, { depth: 2.2, bevelEnabled: false }).translate(0, 0, -1.1);
 }
 
+const PIER_CHUNK = 390;
+const PIERS_VISIBLE = 1400;
 function buildPiers(scene, { colliders, culler, materials }) {
   const round = new THREE.CylinderGeometry(1, 1, 1, 12);
-  const columns = createBatch(round, materials.concrete, { castShadow: true });
+  const columns = createBatch(round, materials.concrete, { castShadow: true, chunk: PIER_CHUNK, far: PIERS_VISIBLE });
   const plinths = createBatch(round, materials.oldWall, { far: 500 });
   const bands = createBatch(round, new THREE.MeshStandardMaterial({ map: pierBandTexture(), alphaTest: 0.5, roughness: 0.85 }), { far: 500 });
-  const caps = createBatch(capGeometry(), materials.concrete, { castShadow: true });
+  const caps = createBatch(capGeometry(), materials.concrete, { castShadow: true, chunk: PIER_CHUNK, far: PIERS_VISIBLE });
   frames(resample(METRO_LINE, PIER_SPACING)).forEach(({ x, z, y, yaw }) => {
     if (isMedianOpening(x, z, 1.2)) return;
     const inMedian = closestOnLine(x, z, HIGHWAY.centre).distance < 0.8;
@@ -774,14 +776,19 @@ function buildMetroYardRoadFrontage(scene, { culler, materials }) {
   scene.add(diamond);
 }
 
+const PARKED_VISIBLE = 1500;
 function parkTrains(scene, culler, tracks) {
+  const parked = new THREE.Group();
   tracks.filter((points) => points.length > 16 && hash(...points[0]) > 0.45).slice(0, 7).forEach((points) => {
     const curve = curveThrough(points.map(([x, z]) => [x, z, 0.2]));
     const train = createMetroTrain();
-    scene.add(train);
     placeTrain(train, curve, curve.getLength(), curve.getLength() * 0.6);
-    train.children.forEach((car) => culler.add(car, car.position.x, car.position.z, 0, 1500));
+    parked.add(...train.children.filter((car) => car.visible));
   });
+  const trains = flatten(parked);
+  const { center, radius } = new THREE.Box3().setFromObject(trains).getBoundingSphere(new THREE.Sphere());
+  scene.add(trains);
+  culler.add(trains, center.x, center.z, 0, PARKED_VISIBLE + radius, radius);
 }
 
 function addYardLights(scene, culler, materials) {

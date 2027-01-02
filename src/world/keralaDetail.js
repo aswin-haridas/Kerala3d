@@ -293,12 +293,14 @@ const kindOf = (x, z) => {
 function plant(mesh, trees, groundAt, originX, originZ, tints) {
   const pose = new THREE.Object3D();
   const colour = new THREE.Color();
+  const scales = mesh.userData.instanceScales ??= new Float32Array(mesh.instanceMatrix.count);
   trees.forEach(([x, z, scale], i) => {
     pose.position.set(x - originX, groundAt(x, z), z - originZ);
     pose.rotation.y = chance(x, z) * Math.PI * 2;
     pose.scale.setScalar(scale);
     pose.updateMatrix();
     mesh.setMatrixAt(i, pose.matrix);
+    scales[i] = scale;
     if (tints) mesh.setColorAt(i, colour.set(tints[Math.floor(chance(z, x + 7) * tints.length)]));
   });
 }

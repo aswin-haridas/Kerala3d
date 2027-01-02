@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { UNREFLECTED_LAYER } from '../render/batch.js';
+import { restWhileHidden, UNREFLECTED_LAYER } from '../render/batch.js';
 import { flatten, mergePaint } from '../geometry/shapes.js';
 import { moulded, splitFaces } from './bodywork.js';
 import { upgradeTraffic } from './trafficModels.js';
@@ -455,6 +455,15 @@ function lightsOf(kind) {
   return lightCache.get(kind);
 }
 
+export class VehicleBody extends THREE.LOD {
+  update(camera) {
+    const before = this.getCurrentLevel();
+    super.update(camera);
+    const now = this.getCurrentLevel();
+    if (now !== before) this.levels[now].object.updateMatrixWorld(true);
+  }
+}
+
 const SIMPLE_FROM = 60;
 const HIDDEN_FROM = 500;
 const SWITCH_SLACK = 0.08;
@@ -462,7 +471,7 @@ function fitBody(entry, body, simpleBody = null, lights = lightsOf(entry.kind)) 
   const vehicle = entry.mesh;
   vehicle.clear();
   vehicle.levels.length = 0;
-  const dressed = (shape) => new THREE.Group().add(shape, lights.clone());
+  const dressed = (shape) => restWhileHidden(new THREE.Group().add(shape, lights.clone()));
   vehicle.addLevel(dressed(body), 0);
   if (simpleBody) vehicle.addLevel(dressed(simpleBody), SIMPLE_FROM, SWITCH_SLACK);
   vehicle.addLevel(new THREE.Object3D(), HIDDEN_FROM, SWITCH_SLACK);
@@ -495,7 +504,7 @@ export function buildTraffic(scene, traffic, { highway, laneWidth, carriagewayOf
   const byKind = { auto: [], car: [], bus: [], truck: [], bike: [] };
   const add = (kind, paint, route) => {
     const { hw, hd } = VEHICLES[kind];
-    const mesh = new THREE.LOD();
+    const mesh = restWhileHidden(new VehicleBody());
     const entry = {
       mesh,
       kind,

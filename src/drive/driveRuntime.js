@@ -41,13 +41,22 @@ export function createDriveRuntime({ paused, drive, traffic, present, garage }) 
   return { frame, resetClock };
 }
 
-export function startDriveRuntime(systems, { frameLimiter, wrapFrame }) {
+export function startDriveRuntime(systems, { frameLimiter, wrapFrame, onFrameInterval }) {
   const runtime = createDriveRuntime(systems);
   const frame = wrapFrame?.(runtime.frame) ?? runtime.frame;
-  document.addEventListener('visibilitychange', runtime.resetClock);
+  let previousRaf;
+  document.addEventListener('visibilitychange', () => {
+    previousRaf = undefined;
+    runtime.resetClock();
+  });
   function tick(now) {
     requestAnimationFrame(tick);
-    if (document.hidden) return;
+    if (document.hidden) {
+      previousRaf = undefined;
+      return;
+    }
+    if (previousRaf !== undefined) onFrameInterval?.(now - previousRaf);
+    previousRaf = now;
     const time = frameLimiter.next(now);
     if (time !== null) frame(time);
   }

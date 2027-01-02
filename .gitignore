@@ -18,3 +18,4 @@ scripts/extract_from_satellite.py
 
 # Large snapshot with paths from the computer that made it
 docs/architecture/diagnosis.html
+.wrangler/

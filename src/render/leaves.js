@@ -1,5 +1,6 @@
 import { CullFaceNone, Frustum, LessEqualDepth, Matrix4 } from 'three';
 import { nodes } from './nodes.js';
+import { view as viewDistance } from './viewDistance.js';
 
 const VERTEX_FLOATS = { position: 3, normal: 3, uv: 2, color: 3 };
 const VERTEX_SIZE = 11;
@@ -12,6 +13,23 @@ const STRICTER = 0.01; // a leaf edge that leaves no depth is still shaded, but 
 export const drawsOwnLeaves = !nodes && new URLSearchParams(globalThis.location?.search).get('leaves') !== 'three';
 
 const meshes = new Set();
+
+function instanceScales(mesh) {
+  let scales = mesh.userData.instanceScales;
+  if (scales?.length >= mesh.count) return scales;
+  const matrices = mesh.instanceMatrix.array;
+  scales = new Float32Array(mesh.instanceMatrix.count);
+  for (let i = 0; i < mesh.count; i++) {
+    const m = i * 16;
+    scales[i] = Math.max(
+      Math.hypot(matrices[m], matrices[m + 1], matrices[m + 2]),
+      Math.hypot(matrices[m + 4], matrices[m + 5], matrices[m + 6]),
+      Math.hypot(matrices[m + 8], matrices[m + 9], matrices[m + 10]),
+    );
+  }
+  mesh.userData.instanceScales = scales;
+  return scales;
+}
 
 /** Hands the drawing of a leafy InstancedMesh to this file. Its shadow is still drawn by three.js. */
 export function drawAsLeaves(mesh) {
@@ -40,33 +58,43 @@ function painterFor(renderer) {
 }
 
 /** Copies the instances inside the view into `out`, nearest first, and returns how many there are. */
-export function packVisible(mesh, modelView, planes, out, offset) {
+export function packVisible(mesh, modelView, planes, out, offset, sortByDepth = true) {
   const matrices = mesh.instanceMatrix.array;
   const colors = mesh.instanceColor?.array;
   const { center, radius } = mesh.geometry.boundingSphere;
-  const view = modelView.elements;
-  const seen = [];
+  const scales = instanceScales(mesh);
+  const camera = modelView.elements;
+  const seen = sortByDepth ? [] : null;
+  const depths = sortByDepth ? new Float32Array(mesh.count) : null;
+  let count = 0;
+  let at = offset * INSTANCE_SIZE;
   for (let i = 0; i < mesh.count; i++) {
     const m = i * 16;
     const x = matrices[m] * center.x + matrices[m + 4] * center.y + matrices[m + 8] * center.z + matrices[m + 12];
     const y = matrices[m + 1] * center.x + matrices[m + 5] * center.y + matrices[m + 9] * center.z + matrices[m + 13];
     const z = matrices[m + 2] * center.x + matrices[m + 6] * center.y + matrices[m + 10] * center.z + matrices[m + 14];
-    const scale = Math.max(
-      Math.hypot(matrices[m], matrices[m + 1], matrices[m + 2]),
-      Math.hypot(matrices[m + 4], matrices[m + 5], matrices[m + 6]),
-      Math.hypot(matrices[m + 8], matrices[m + 9], matrices[m + 10]),
-    );
+    const scale = scales[i];
     const reach = -radius * scale * SWAY_ROOM;
     let inside = true;
     for (let p = 0; p < planes.length && inside; p++) {
       const { normal, constant } = planes[p];
       inside = normal.x * x + normal.y * y + normal.z * z + constant >= reach;
     }
-    if (inside) seen.push({ i, depth: -(view[2] * x + view[6] * y + view[10] * z + view[14]) });
+    if (inside) {
+      if (depths) {
+        seen.push(i);
+        depths[i] = -(camera[2] * x + camera[6] * y + camera[10] * z + camera[14]);
+      } else {
+        for (let k = 0; k < 16; k++) out[at++] = matrices[m + k];
+        for (let k = 0; k < 3; k++) out[at++] = colors ? colors[i * 3 + k] : 1;
+        count++;
+      }
+    }
   }
-  seen.sort((a, b) => a.depth - b.depth);
-  let at = offset * INSTANCE_SIZE;
-  for (const { i } of seen) {
+  if (!depths) return count;
+  seen.sort((a, b) => depths[a] - depths[b]);
+  at = offset * INSTANCE_SIZE;
+  for (const i of seen) {
     for (let k = 0; k < 16; k++) out[at++] = matrices[i * 16 + k];
     for (let k = 0; k < 3; k++) out[at++] = colors ? colors[i * 3 + k] : 1;
   }
@@ -240,7 +268,7 @@ function createPainter(renderer) {
       if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
       const modelView = new Matrix4().multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
       frustum.setFromProjectionMatrix(toClip.multiplyMatrices(camera.projectionMatrix, modelView));
-      const count = packVisible(mesh, modelView, frustum.planes, packed, total);
+      const count = packVisible(mesh, modelView, frustum.planes, packed, total, viewDistance.name !== 'low');
       if (count) visible.set(mesh, { first: total, count, modelView });
       total += count;
     }

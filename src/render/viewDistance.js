@@ -1,7 +1,8 @@
 const CHOICE_KEY = 'kerala3d_view_distance_choice';
 const OLD_KEY = 'kerala3d_view_distance';
-const WEAK_GPU = /swiftshader|llvmpipe|softpipe|software rasterizer|HD Graphics|Mali|Adreno|PowerVR|GeForce (MX|GT )/i;
 const STRONG_GPU = /\bRTX\b|\bRX [5-9]\d{3}|GTX 1(0[78]0|66)|Arc\(TM\) [AB]\d{3}|Apple M\d+ (Pro|Max|Ultra)/i;
+const INTEL_ARC = /Arc\(TM\) [AB]\d{3}/i;
+const WEAK_GPU = /swiftshader|llvmpipe|softpipe|software rasterizer|Intel.*(?:Iris|HD|UHD|Graphics)|Mali|Adreno|PowerVR|GeForce (?:MX|GT |GTX (?:[4-9]\d{2}|10[0-5]\d|16[0-5]\d))|Radeon(?:\(TM\))? Graphics|Radeon Vega/i;
 
 /** cells: 1,040 m map squares each way; reach: multiplies how far Kochi's scenery shows; haze: multiplies the fog. */
 export const VIEW_DISTANCES = {
@@ -11,7 +12,7 @@ export const VIEW_DISTANCES = {
 };
 
 export function viewDistanceFor({ gpu = '', cores = 4, memory = 8 }) {
-  if (WEAK_GPU.test(gpu) || cores <= 2 || memory <= 4) return 'low';
+  if ((WEAK_GPU.test(gpu) && !INTEL_ARC.test(gpu)) || cores <= 4 || memory <= 4) return 'low';
   return STRONG_GPU.test(gpu) && cores >= 6 ? 'high' : 'medium';
 }
 
@@ -25,6 +26,13 @@ function applyChoice() {
 
 export function matchViewDistance(device) {
   view.recommended = viewDistanceFor(device);
+  applyChoice();
+}
+
+/** Lower Auto's recommendation at runtime without changing a player's saved choice. */
+export function recommendViewDistance(choice) {
+  if (!Object.hasOwn(VIEW_DISTANCES, choice)) return;
+  view.recommended = choice;
   applyChoice();
 }
 

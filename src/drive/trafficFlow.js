@@ -20,7 +20,12 @@ export function safeSpeed(gap, leaderSpeed) {
 /** The speed after `dt` for a driver who sees `gap` metres to something moving at `leaderSpeed`. */
 export function followSpeed(speed, cruise, gap, leaderSpeed, dt, calm = 0.5, weights = trained) {
   if (gap < TOUCHING) return 0;
-  const wanted = speed + chooseAcceleration(weights, speed, cruise, gap, Math.max(0, leaderSpeed), calm) * dt;
+  return applyAcceleration(speed, cruise, gap, leaderSpeed, dt, chooseAcceleration(weights, speed, cruise, gap, Math.max(0, leaderSpeed), calm));
+}
+
+export function applyAcceleration(speed, cruise, gap, leaderSpeed, dt, acceleration) {
+  if (gap < TOUCHING) return 0;
+  const wanted = speed + acceleration * dt;
   const target = Math.min(wanted, Math.max(speed, cruise), safeSpeed(gap, leaderSpeed));
   return Math.max(0, target, speed - HARDEST_BRAKING * dt);
 }

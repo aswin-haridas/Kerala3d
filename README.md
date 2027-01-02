@@ -69,7 +69,7 @@ The basecamp stands on level ground beside the Kolukkumalai track, with tents, a
 
 **View distance** is in the pause menu under Environment. **Auto** picks Low, Medium or High from the computer's graphics chip, processor cores and memory. Choose Low if the game still runs slowly.
 
-**Frame rate limit**, in the same place, holds the game at 60 FPS. On a faster monitor this lowers graphics load, heat and fan noise.
+**Frame rate limit**, in the same place, starts at 60 FPS. On a faster monitor this lowers graphics load, heat and fan noise. The game also reduces its render resolution after repeated missed 60 Hz frames, down to 35%, then restores it gradually once performance stabilizes. Computers identified as low end start at a reduced resolution. If Auto still misses its frame budget at 35% render resolution, it lowers scenery distance, disables shadows and pauses the costly screen-space effects until a view distance is chosen again.
 
 In the driver's view every car has a working **rear-view mirror**. It draws the road behind a second time, so turn it off in the same menu if that slows the game down. The bike has none.
 
@@ -114,3 +114,13 @@ The code is under the [MIT licence](LICENSE). The map data, textures, sound and 
 - The Zen, Eeco, Thar, Evo III, Mercedes, McLaren and Kombi files are also compressed. Do the same to a new car with `pnpm dlx @gltf-transform/cli@4.5.1 meshopt in.glb out.glb --level medium --quantize-normal 12`.
 - Traffic and camp models: [TATA 2515](https://sketchfab.com/3d-models/be4e08a68a0441f8a41619c3abd73a3a) by danieljorge435, [Generic Town Bus](https://sketchfab.com/3d-models/14fe03d792914d51b6c6250b393c44fd) by own.guest, [Pulsar 135 Ls 2](https://sketchfab.com/3d-models/accbf2048c9344718791588b70d2ebf8) by e-restrepo1114, [Vespa SS180 v091](https://sketchfab.com/3d-models/eada9dfb586b4f638282935c0eacc963) by graphix, [Auto Rikshaw](https://sketchfab.com/3d-models/bb66fedb7b4a4abfa81033342febf6a8) by rgbguy, [Modern Camping Tent](https://sketchfab.com/3d-models/3f624d58d582430595179bdf9a156be3) by Guy in a Poncho. All licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), obtained through [Objaverse](https://huggingface.co/datasets/allenai/objaverse), then simplified, recoloured and packed. The Eeco, Zen and Thar in traffic are reduced copies of the models above and keep their licences, so the Thar is for non-commercial use only. This covers `public/models/traffic/` and `public/models/camp/`.
 - Traffic riders from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, [MIT licence](public/models/people/LICENSE.txt). They are simplified and their movement is baked. This covers `public/models/people/`.
+
+### Test Clef-2 autopilot
+
+Run `pnpm build`, then `pnpm dlx wrangler dev --var CLEF_TEST:1 --port 18937` with a Cloudflare login that can use Workers AI. If Wrangler lists multiple accounts, set `CLOUDFLARE_ACCOUNT_ID` to the value in `.github/workflows/site.yml`. Open http://localhost:18937/?autopilot=clef in the driving view. Remote inference uses Cloudflare quota. Keep CLEF_TEST off on public deployments as the test endpoint has no authentication.
+
+With `?autopilot=clef`, your car starts automatically. Press G or click the status button to toggle. Steering, pedals or the handbrake return control to you. Clef chooses acceleration, coasting or braking once per second. Local steering follows nearby mapped roads and local braking checks obstacles. The car coasts when decisions expire after 1.5 seconds. This test does not plan routes or navigate every junction.
+
+Use `?autopilot=traffic` instead to test one visible traffic vehicle while driving manually.
+
+In browser devtools, use `copy(JSON.stringify(window.clefPilot.samples))` to save the latest 1,000 observations and model answers before reloading. These are proposed actions before local limits, for later evaluation. No training runs automatically.

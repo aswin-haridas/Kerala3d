@@ -87,7 +87,7 @@ export function addMerged(scene, geometries, material, { castShadow = false, rec
   return mesh;
 }
 
-const SPREAD_CELL = 400;
+const SPREAD_CELL = 800;
 export function addSpread(scene, geometries, material, { heightAt, ...options }) {
   const cells = new Map();
   geometries.forEach((geometry) => {

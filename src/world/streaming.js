@@ -8,15 +8,23 @@ import { buildDistantTrees, buildNearPlants } from '../zones/plants.js';
 import { buildCulverts, buildPowerLines, buildTileRoads } from '../zones/roads.js';
 
 const DETAIL_RANGE = 400;
+const LOW_DETAIL_RANGE = 240;
 const EDGING_RANGE = 600;
 const REFLECT_RANGE = 700;
 const DROP_RANGE = 500;
+const LOW_DROP_RANGE = 320;
 const OUTLINE_RANGE = 1150;
 const OUTLINE_DROP_RANGE = 1350;
 const DOWNLOADS_AT_ONCE = 6;
 const PRELOAD_RANGE = 1400;
 const RETAIN_RANGE = 1750;
 const LOOKAHEAD_SECONDS = 6;
+const STANDARD_DETAIL_RANGES = Object.freeze({ enter: DETAIL_RANGE, leave: DROP_RANGE });
+const LOW_DETAIL_RANGES = Object.freeze({ enter: LOW_DETAIL_RANGE, leave: LOW_DROP_RANGE });
+
+export function detailRangesFor(name) {
+  return name === 'low' ? LOW_DETAIL_RANGES : STANDARD_DETAIL_RANGES;
+}
 const frustumMatrix = new THREE.Matrix4();
 const frustum = new THREE.Frustum();
 
@@ -50,7 +58,7 @@ export function createTileStream(scene, world, keys) {
     downloads++;
     tile.controller = new AbortController();
     try {
-      const response = await fetch(`tiles/${tile.key}.json`, { signal: tile.controller.signal, priority: tile.distance < DETAIL_RANGE ? 'high' : 'low' });
+      const response = await fetch(`tiles/${tile.key}.json`, { signal: tile.controller.signal, priority: tile.distance < detailRangesFor(view.name).enter ? 'high' : 'low' });
       if (!response.ok) throw new Error(`Map square ${tile.key}: ${response.status}`);
       tile.content = await response.json();
       tile.state = 'downloaded';
@@ -128,7 +136,7 @@ export function createTileStream(scene, world, keys) {
     let nearest = null;
     for (let i = 0; i < tiles.length; i++) {
       const tile = tiles[i];
-      if (tile.state !== 'downloaded' && !(tile.state === 'outlined' && tile.distance < DETAIL_RANGE)) continue;
+      if (tile.state !== 'downloaded' && !(tile.state === 'outlined' && tile.distance < detailRangesFor(view.name).enter)) continue;
       if (!nearest || tile.priority < nearest.priority) nearest = tile;
     }
     if (!nearest) return null;
@@ -165,8 +173,9 @@ export function createTileStream(scene, world, keys) {
       tile.visible = inView || tile.distance < TILE;
       const onMap = showAll && camera && inView;
       const mapDistance = onMap ? Math.hypot(tile.x - camera.position.x, tile.z - camera.position.z) : Infinity;
-      tile.priority = Math.min(tile.distance, ahead + 80, mapDistance + DETAIL_RANGE);
-      if (tile.state === 'detailed' && tile.distance > DROP_RANGE) dropDetail(tile);
+      const detailRanges = detailRangesFor(view.name);
+      tile.priority = Math.min(tile.distance, ahead + 80, mapDistance + detailRanges.enter);
+      if (tile.state === 'detailed' && tile.distance > detailRanges.leave) dropDetail(tile);
       if (Math.min(tile.distance, ahead) > RETAIN_RANGE * view.reach && !onMap) {
         unload(tile);
         continue;
@@ -187,8 +196,9 @@ export function createTileStream(scene, world, keys) {
       tile.roads.userData.edging.visible = tile.distance < EDGING_RANGE;
       if (!tile.forest) continue;
       tile.outline.visible = tile.visible && tile.state !== 'detailed';
-      tile.treeline.visible = tile.visible && tile.distance < DROP_RANGE;
-      tile.forest.visible = tile.visible && tile.distance >= DROP_RANGE;
+      const detailRanges = detailRangesFor(view.name);
+      tile.treeline.visible = tile.visible && tile.distance < detailRanges.leave;
+      tile.forest.visible = tile.visible && tile.distance >= detailRanges.leave;
       if (tile.group) tile.group.visible = tile.visible;
       if (!tile.visible) continue;
       tile.culler.update(x, z, showAll);
@@ -251,7 +261,7 @@ export function createTileStream(scene, world, keys) {
   };
   const isReady = (range) => tiles.every((tile) => tile.distance > range || tile.state === 'detailed' || tile.state === 'failed');
   const isMissing = (range) => tiles.some(({ distance, retryAt }) => distance < range && !!retryAt);
-  const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > DETAIL_RANGE);
+  const isLoaded = ({ state, distance }) => state === 'failed' || state === 'detailed' || (state === 'outlined' && distance > detailRangesFor(view.name).enter);
   const loadedShare = (range) => {
     const inRange = tiles.filter(({ distance }) => distance < range);
     return inRange.length === 0 ? 1 : inRange.filter(isLoaded).length / inRange.length;

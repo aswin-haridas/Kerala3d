@@ -1,6 +1,7 @@
 import { createContactShadows } from './render/contactShadows.js';
 import { startDriveRuntime } from './drive/driveRuntime.js';
 import { createFrameLimiter } from './drive/frameLimiter.js';
+import { createAdaptiveResolution } from './render/adaptiveResolution.js';
 import { createDrivingHud } from './ui/drivingHud.js';
 import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
@@ -12,6 +13,7 @@ import { FORTKOCHI_HEIGHT, inWater as inFortKochiWater, onFortKochiClearance, on
 import { createGamepad, createPadHints } from './drive/gamepad.js';
 import { savePhoto } from './ui/photo.js';
 import { createWaypoint } from './navigation/waypoint.js';
+import { loadRoadExploration } from './navigation/exploration.js';
 import { drawMapBase, keepInRing } from './navigation/minimap.js';
 import { DAM_STARTS } from './dams/dams.js';
 import { SIGHTS } from './sights/sights.js';
@@ -44,10 +46,12 @@ import { nodes } from './render/nodes.js';
 import { createPipeline } from './render/render.js';
 import { createAtmosphere, softenSkyGlare } from './zones/atmosphere.js';
 import { closestOnLine } from './geometry/polyline.js';
-import { groundHeight, LANES, roadClearance, surfaceHeight } from './zones/roads.js';
+import { groundHeight, LANES, roadClearance, roadSegmentsNear, surfaceHeight } from './zones/roads.js';
 import { createStreetTraffic, rollWheels, standOn } from './drive/streetTraffic.js';
 import { driveTrain } from './drive/trains.js';
 import { createAvoidance, playerObstacle, stepAvoidance } from './drive/avoidance.js';
+import { createClefPilot } from './drive/clefPilot.js';
+import { playerGuidance, playerPedal } from './drive/playerPilot.js';
 import { calmOf, createLanes, followSpeed, lookAhead, turnAtEnd } from './drive/trafficFlow.js';
 import { clearView } from './geometry/grid.js';
 import { createBackfire } from './drive/backfire.js';
@@ -57,13 +61,13 @@ import { dressTyres, letteredTyreMaterial } from './drive/tyres.js';
 import { createMountainDrive } from './offroad/drive.js';
 import * as mountains from './offroad/mountains.js';
 import { inMountains, MOUNTAIN_STARTS, onHills, onTracks } from './offroad/region.js';
-import { assembleBmw } from './models/bmwE30.js';
+import { assembleBmw, joinByMaterial } from './models/bmwE30.js';
 import { roadWetness, sharpenPhotos } from './zones/materials.js';
 import { blendOrbits, createBoom, easeInOut, orbitAround } from './render/cameraGlide.js';
 import { castOnlySeenShadows } from './render/shadowSight.js';
 import { createSurroundings } from './render/surroundings.js';
 import { createRearMirror } from './render/rearMirror.js';
-import { matchViewDistance, setViewDistance, view } from './render/viewDistance.js';
+import { matchViewDistance, recommendViewDistance, setViewDistance, view } from './render/viewDistance.js';
 import { createCarShadowTexture } from './render/textures.js';
 import { createGameProfiler } from './dev/gameProfiler.js';
 
@@ -74,6 +78,7 @@ const mmCtx = minimapCanvas.getContext('2d');
 
 const nextTargetEl = document.getElementById('next-target');
 const hudConditionsEl = document.getElementById('hud-conditions');
+const roadExplorationEl = document.getElementById('hud-exploration');
 const minimapNorthEl = document.getElementById('minimap-north');
 const toastEl = document.getElementById('toast');
 const jumpSelect = document.getElementById('btn-jump');
@@ -119,6 +124,11 @@ const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
 const deviceName = gl.getParameter(debugInfo?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
 const softwareRendering = /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(deviceName);
 matchViewDistance({ gpu: deviceName, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory });
+let autoVisualQuality = 1;
+let resolutionScale = view.name === 'low' ? 0.7 : 1;
+if (softwareRendering) resolutionScale = Math.min(resolutionScale, 0.55);
+renderer.setPixelRatio(lockedRatio() * resolutionScale);
+renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = !softwareRendering;
 renderer.shadowMap.type = nodes ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -162,7 +172,7 @@ scene.add(sunLight.target);
 castOnlySeenShadows(sunLight, camera);
 
 const pipeline = createPipeline(renderer, scene, camera);
-const profiler = import.meta.env.DEV ? createGameProfiler(renderer.info, pipeline, pauseMenu) : null;
+const profiler = import.meta.env.DEV ? createGameProfiler(renderer.info, pipeline, pauseMenu, () => resolutionScale) : null;
 
 const sky = new Sky();
 sky.scale.setScalar(3800);
@@ -170,6 +180,18 @@ sky.renderOrder = 1; // after everything solid, so only the part that shows is p
 softenSkyGlare(sky.material);
 scene.add(sky);
 const atmosphere = createAtmosphere(scene);
+atmosphere.setPixelRatio(lockedRatio() * resolutionScale);
+function applyResolutionScale() {
+  const ratio = lockedRatio() * resolutionScale;
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  atmosphere.setPixelRatio(ratio);
+  pipeline.resize();
+}
+const adaptiveResolution = createAdaptiveResolution(resolutionScale, (scale) => {
+  resolutionScale = scale;
+  applyResolutionScale();
+}, lowerAutomaticQuality);
 const surroundings = createSurroundings();
 const pmrem = softwareRendering ? null : new PMREMGenerator(renderer);
 let envRT = null;
@@ -474,7 +496,7 @@ function applyTime(refresh = false) {
   }
 
   roadWetness.value = weather.wetness;
-  pipeline.look.uWetness.value = roadWetness.value;
+  pipeline.look.uWetness.value = roadWetness.value * autoVisualQuality;
   groundMist = THREE.MathUtils.smoothstep(weather.mist, 0.6, 1);
 
   scene.fog ??= new THREE.FogExp2();
@@ -521,7 +543,7 @@ const wheelRig = new THREE.Group(); // stays on the road while the body leans an
 playerAuto.add(chassis, wheelRig);
 scene.add(playerAuto);
 
-const FRAME_LIMIT_KEY = 'kerala3d_frame_limit';
+const FRAME_LIMIT_KEY = 'kerala3d_frame_limit_v2';
 const MIRROR_KEY = 'kerala3d_mirror';
 let mirrorWanted = localStorage.getItem(MIRROR_KEY) !== 'off';
 const rearMirror = nodes ? null : createRearMirror({
@@ -853,8 +875,10 @@ gltfLoader.load(
       const yawDeg = bakedFrontYaw[`${corner}wheel`];
       if (yawDeg) wheel.geometry.rotateY(THREE.MathUtils.degToRad(yawDeg)).center();
       wrapTyreUvs(wheel.geometry, wheel.material.indexOf(mats.tire));
-      pivot.add(wheel);
-      pivot.userData.spinning = wheel;
+      const spinning = joinByMaterial([wheel]);
+      wheel.removeFromParent();
+      pivot.add(spinning);
+      pivot.userData.spinning = spinning;
       bmwWheels.push(pivot);
 
       if (brake) {
@@ -869,6 +893,9 @@ gltfLoader.load(
     });
 
     if (interior) mountSteeringWheel(interior);
+    const panels = obj.children.filter((child) => child.isMesh && child !== interior && !bmwWindows.includes(child));
+    obj.add(joinByMaterial(panels));
+    obj.remove(...panels);
 
     const box = new THREE.Box3().setFromObject(obj);
     const size = box.getSize(new THREE.Vector3());
@@ -1220,6 +1247,14 @@ const state = {
   won: false,
   audioCtx: null,
 };
+
+let roadExploration = null;
+let lastRoadExplorationTime = -1;
+let shownRoadExploration = '';
+loadRoadExploration().then((exploration) => {
+  roadExploration = exploration;
+  shownRoadExploration = '';
+}).catch((error) => console.error('Road exploration could not load', error));
 
 function getAudioCtx() {
   if (!state.audioCtx) {
@@ -1857,7 +1892,11 @@ window.addEventListener('keydown', (e) => {
     jumpTime((timeIdx + 1) % TIMES.length);
   }
   startEngineSound();
-  if (e.code === 'KeyE') toggleIgnition();
+  if (playerPilot && e.code === 'KeyG') setPilot(!automatic);
+  if (e.code === 'KeyE') {
+    if (automatic) setPilot(false);
+    toggleIgnition();
+  }
   if (PEDAL_KEYS.has(e.code)) startIgnition();
   if (e.code === 'KeyC') toggleDriverView();
   if (e.code === 'KeyR') flipUpright();
@@ -1932,7 +1971,7 @@ function lookAround(dx, dy) {
     state.driverPitch = THREE.MathUtils.clamp(state.driverPitch - dy * 0.0038, -0.9, 1.3);
   } else {
     state.chaseYawOffset -= dx * 0.0055;
-    state.chasePitch = THREE.MathUtils.clamp(state.chasePitch + dy * 0.004, HIGHEST_LOOK, 1.2);
+    state.chasePitch = THREE.MathUtils.clamp(state.chasePitch - dy * 0.004, HIGHEST_LOOK, 1.2);
   }
 }
 
@@ -1996,8 +2035,20 @@ const viewDistanceBtns = Array.from(pauseMenu.querySelectorAll('[data-view-dista
 const viewDistanceLevel = document.getElementById('view-distance-level');
 function chooseViewDistance(name) {
   setViewDistance(name);
+  autoVisualQuality = 1;
   viewDistanceLevel.textContent = view.name;
   viewDistanceBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.viewDistance === view.choice)));
+  renderer.shadowMap.enabled = !softwareRendering && view.name !== 'low';
+  camera.far = state.mapView ? MAP_FAR : view.far;
+  camera.updateProjectionMatrix();
+}
+function lowerAutomaticQuality() {
+  if (view.choice !== 'auto') return;
+  if (view.name !== 'low') recommendViewDistance('low');
+  viewDistanceLevel.textContent = view.name;
+  viewDistanceBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.viewDistance === view.choice)));
+  renderer.shadowMap.enabled = false;
+  autoVisualQuality = 0;
   camera.far = state.mapView ? MAP_FAR : view.far;
   camera.updateProjectionMatrix();
 }
@@ -2009,7 +2060,7 @@ function chooseFrameLimit(choice) {
   localStorage.setItem(FRAME_LIMIT_KEY, choice);
   frameLimitBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.frameLimit === choice)));
 }
-chooseFrameLimit(localStorage.getItem(FRAME_LIMIT_KEY) === '60' ? '60' : 'off');
+chooseFrameLimit(localStorage.getItem(FRAME_LIMIT_KEY) === 'off' ? 'off' : '60');
 frameLimitBtns.forEach((button) => button.addEventListener('click', () => chooseFrameLimit(button.dataset.frameLimit)));
 const mirrorBtns = Array.from(pauseMenu.querySelectorAll('[data-mirror]'));
 function chooseMirror(choice) {
@@ -2068,10 +2119,7 @@ document.getElementById('btn-freeroam').addEventListener('click', () => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(lockedRatio());
-  atmosphere.setPixelRatio(lockedRatio());
-  pipeline.resize();
+  applyResolutionScale();
   if (state.paused) pipeline.render();
 });
 
@@ -2468,6 +2516,39 @@ function sinkInWater(dt) {
   arriveAt({ ...back, label: 'the road' });
 }
 
+const pilotMode = new URLSearchParams(location.search).get('autopilot');
+const clefPilot = pilotMode === 'traffic' ? (window.clefPilot = createClefPilot()) : null;
+const playerPilot = pilotMode === 'clef' ? (window.clefPilot = createClefPilot()) : null;
+let automatic = Boolean(playerPilot);
+const egoPilot = { kind: 'car', rolling: 0 };
+const pilotButton = document.createElement('button');
+if (playerPilot) {
+  pilotButton.style.cssText = 'position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:50;background:#102128ed;color:#aaffda;border:1px solid #77dfb9;border-radius:20px;padding:9px 16px;cursor:pointer';
+  pilotButton.textContent = 'Clef-2 · Starting · G';
+  pilotButton.onclick = () => setPilot(!automatic);
+  document.body.append(pilotButton);
+}
+function setPilot(on) {
+  automatic = on;
+  playerPilot.reset();
+  pilotButton.textContent = on ? 'Clef-2 · Starting · G' : 'Manual · G to resume';
+}
+
+function driveAutomatic(dt, ready) {
+  if (!automatic) return;
+  if (carInput.throttle || carInput.steer || carInput.handbrake || ridingBike) return setPilot(false);
+  if (!ready || loading.isActive()) return;
+  startIgnition();
+  const guide = playerGuidance(car, roadSegmentsNear(car.x, car.z), combinedObstacles);
+  egoPilot.rolling = Math.max(0, car.speed);
+  const action = guide && playerPilot.action(egoPilot, guide.cruise, guide.gap, guide.leaderSpeed);
+  carInput.steer = guide?.steer ?? 0;
+  carInput.throttle = playerPedal(car.speed, guide, action);
+  const label = !guide ? 'Road ends' : carInput.throttle < 0 ? 'Braking' : action ?? 'Waiting';
+  const title = 'Clef-2 · ' + label + ' · G to disengage';
+  if (pilotButton.textContent !== title) pilotButton.textContent = title;
+}
+
 const carInput = { throttle: 0, steer: 0, handbrake: false, offRoad: false };
 let lastPlayerAlongX = Infinity;
 let lastPlayerAlongZ = Infinity;
@@ -2479,13 +2560,13 @@ function matchLookToTime() {
     pipeline.look.uMistFloor.value = car.ground;
   }
   if (scene.fog) scene.fog.density = state.mapView ? 0 : visibleFogDensity();
-  pipeline.bloom.strength = state.mapView ? 0 : curTime.bloom;
+  pipeline.bloom.strength = state.mapView ? 0 : curTime.bloom * autoVisualQuality;
   const { look } = pipeline;
   look.uSunColor.value.setHex(curTime.sunColor);
   look.uBalance.value.fromArray(curTime.balance);
   look.uHazeColor.value.setHex(curTime.fog);
-  look.uHazeStrength.value = state.mapView ? 0.0 : curTime.hazeStrength;
-  look.uContrast.value = state.mapView ? 1.0 : curTime.contrast;
+  look.uHazeStrength.value = state.mapView ? 0.0 : curTime.hazeStrength * autoVisualQuality;
+  look.uContrast.value = state.mapView ? 1.0 : THREE.MathUtils.lerp(1, curTime.contrast, autoVisualQuality);
   const sunWorld = tmpPt.copy(sunDirVec).multiplyScalar(500).add(camera.position).project(camera);
   if (Number.isFinite(sunWorld.x) && Number.isFinite(sunWorld.y)) {
     look.uSunScreen.value.set(
@@ -2494,9 +2575,9 @@ function matchLookToTime() {
     );
   }
   const facingSun = Math.max(0, camera.getWorldDirection(tmpAhead).dot(sunDirVec));
-  look.uSunStrength.value = curTime.halo * facingSun;
+  look.uSunStrength.value = curTime.halo * facingSun * autoVisualQuality;
   const volBase = curTime.shafts;
-  look.uVolumetric.value = state.mapView ? 0.0 : volBase * facingSun;
+  look.uVolumetric.value = state.mapView ? 0.0 : volBase * facingSun * autoVisualQuality;
 }
 
 function visibleFogDensity() {
@@ -2652,7 +2733,9 @@ function stepTraffic(dt) {
         const useAvoidGap = avoid.bypassing || avoid.yielding || avoid.gap <= v.gap;
         const effectiveGap = useAvoidGap ? avoid.gap : v.gap;
         const effectiveLeader = useAvoidGap ? avoid.leaderSpeed : v.leaderSpeed;
-        curSpeed = followSpeed(v.rolling, Math.min(cruise, avoid.maxSpeed), effectiveGap, effectiveLeader, dt, calmOf(v));
+        const limit = Math.min(cruise, avoid.maxSpeed);
+        curSpeed = (visible ? clefPilot?.step(v, limit, effectiveGap, effectiveLeader, dt) : undefined)
+          ?? followSpeed(v.rolling, limit, effectiveGap, effectiveLeader, dt, calmOf(v));
         v.rolling = curSpeed;
       }
     } else {
@@ -2769,6 +2852,7 @@ function stepDrive(dt) {
     if (!carInput.offRoad) lastOnRoad = { x: car.x, z: car.z, heading: car.heading };
     const splashed = carInput.offRoad && mountains.inDeepWater(car.x, car.z) && car.y < mountains.waterOver(car.x, car.z);
     const offroad = canDrive && !ridingBike && !splashed && inMountains(car.x, car.z, mountainDrive.isActive() ? LEAVING_MOUNTAINS : 0);
+    driveAutomatic(dt, canDrive && !offroad && !splashed);
     if (offroad) mountainDrive.step(car, carInput, combinedObstacles, dt);
     else {
       mountainDrive.leave();
@@ -2920,6 +3004,12 @@ function presentWorld(dt, t) {
     showNeighbourhood();
     lastMinimapTime = t;
   }
+  if (roadExploration && t - lastRoadExplorationTime >= 0.2) {
+    roadExploration.update(state.x, state.z);
+    const progress = `Roads explored · ${roadExploration.percent().toFixed(4)}%`;
+    if (progress !== shownRoadExploration) roadExplorationEl.textContent = shownRoadExploration = progress;
+    lastRoadExplorationTime = t;
+  }
   if (t - lastSaveTime >= 0.4) {
     saveCarPose();
     lastSaveTime = t;
@@ -2932,9 +3022,9 @@ function presentWorld(dt, t) {
   }
   matchLookToTime();
   const { look } = pipeline;
-  look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : 1.0, 8, dt);
+  look.uStrength.value = damp(look.uStrength.value, state.mapView ? 0.0 : autoVisualQuality, 8, dt);
   const speedBlur = THREE.MathUtils.clamp((Math.abs(car.speed) - 10) / 22, 0, 1) * (state.driverView ? 0.35 : 1);
-  look.uMotionBlur.value = (state.mapView || state.paused) ? 0.0 : damp(look.uMotionBlur.value, speedBlur, 6, dt);
+  look.uMotionBlur.value = (state.mapView || state.paused) ? 0.0 : damp(look.uMotionBlur.value, speedBlur * autoVisualQuality, 6, dt);
   look.uTime.value = t;
 
   if (state.mapView) {
@@ -3008,4 +3098,10 @@ startDriveRuntime({
   traffic: profiler?.wrapPhase('Traffic', stepTraffic) ?? stepTraffic,
   present: profiler?.wrapPhase('Scene / UI', presentWorld) ?? presentWorld,
   garage: profiler?.wrapPhase('Scene / UI', renderGarage) ?? renderGarage,
-}, { frameLimiter, wrapFrame: profiler?.wrapFrame });
+}, {
+  frameLimiter,
+  wrapFrame: profiler?.wrapFrame,
+  onFrameInterval: (interval) => {
+    if (!state.paused && !loading.isActive()) adaptiveResolution.sample(interval);
+  },
+});

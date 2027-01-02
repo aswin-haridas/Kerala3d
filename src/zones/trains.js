@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { flatten } from '../geometry/shapes.js';
+import { restWhileHidden } from '../render/batch.js';
 
 function buildMetroTrain() {
   const train = new THREE.Group();
@@ -173,13 +174,18 @@ function splitIntoCars(train, scale) {
 let metroTemplate = null;
 let railTemplate = null;
 
+const copyOf = (template) => {
+  const train = template.clone(true);
+  train.children.forEach(restWhileHidden);
+  return train;
+};
 export const createMetroTrain = () => {
   metroTemplate ??= splitIntoCars(buildMetroTrain(), new THREE.Vector3(1.05, 1.12, 2));
-  return metroTemplate.clone(true);
+  return copyOf(metroTemplate);
 };
 export const createRailTrain = () => {
   railTemplate ??= splitIntoCars(buildRailTrain(), new THREE.Vector3(1.08, 1.12, 1.6));
-  return railTemplate.clone(true);
+  return copyOf(railTemplate);
 };
 
 const position = new THREE.Vector3();

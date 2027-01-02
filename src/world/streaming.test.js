@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Scene, PerspectiveCamera } from 'three';
-import { createTileStream } from './streaming.js';
+import { createTileStream, detailRangesFor } from './streaming.js';
 import { setViewDistance } from '../render/viewDistance.js';
 
 setViewDistance('low');
+
+test('Low builds close detail in a smaller radius and keeps the detail exit hysteresis', () => {
+  assert.deepEqual(detailRangesFor('low'), { enter: 240, leave: 320 });
+  assert.deepEqual(detailRangesFor('medium'), { enter: 400, leave: 500 });
+  assert.deepEqual(detailRangesFor('high'), { enter: 400, leave: 500 });
+});
 
 test('preload follows driving direction, cancels distant downloads and follows the map camera', async (t) => {
   const requested = new Map();

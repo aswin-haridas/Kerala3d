@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { createBatch, createDistanceCuller, release } from './batch.js';
+import { createBatch, createDistanceCuller, release, restWhileHidden } from './batch.js';
 
 const signMaterial = (shared) => {
   const material = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
@@ -50,4 +50,30 @@ test('a reflection leaves out details and shows near trees in their simple shape
   assert.deepEqual(shown(), [false, true, true]);
   culler.endReflection();
   assert.deepEqual(shown(), [true, false, true]);
+});
+
+test('a hidden part keeps its old place until it is shown again', () => {
+  const part = restWhileHidden(new THREE.Group());
+  part.position.x = 3;
+  part.visible = false;
+  part.updateMatrixWorld(true);
+  assert.equal(part.matrixWorld.elements[12], 0);
+  part.visible = true;
+  part.updateMatrixWorld();
+  assert.equal(part.matrixWorld.elements[12], 3);
+});
+
+test('an undivided batch draws once, and is hidden by distance from its own middle', () => {
+  const scene = new THREE.Group();
+  const culler = createDistanceCuller();
+  const batch = createBatch(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), { chunk: Infinity, far: 400 });
+  [-900, -700].forEach((x) => batch.place(x, 0, 50, 1, 1, 1));
+  batch.build(scene, culler);
+  const [mesh] = scene.children;
+  assert.equal(scene.children.length, 1);
+  assert.equal(mesh.count, 2);
+  culler.update(-800, 50, false);
+  assert.equal(mesh.visible, true);
+  culler.update(0, 50, false);
+  assert.equal(mesh.visible, false);
 });

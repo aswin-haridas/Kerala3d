@@ -6,7 +6,7 @@ function newSample() {
   return { intervals: [], elapsed: 0, late: 0, cpu: 0, render: 0, renders: 0, calls: 0, triangles: 0 };
 }
 
-export function createGameProfiler(info, pipeline, pauseMenu) {
+export function createGameProfiler(info, pipeline, pauseMenu, getResolutionScale = () => 1) {
   const panel = document.createElement('pre');
   panel.id = 'game-profiler';
   panel.setAttribute('popover', 'manual');
@@ -69,6 +69,7 @@ export function createGameProfiler(info, pipeline, pauseMenu) {
       `${rate(frames)} ticks/s · ${rate(renders)} 3D renders/s`,
       `Frame interval p95 ${ms(p95)} · max ${ms(intervals.at(-1))}`,
       `60 Hz budget ${ms(FRAME_BUDGET_MS)} · ${late}/${frames} over`,
+      `Render scale ${Math.round(getResolutionScale() * 100)}%`,
       `CPU per tick ${ms(cpu / frames)}`,
       ...PHASES.map((phase) => `  ${phase.padEnd(10)} ${ms(phaseTime[phase] / frames)}`),
       renders ? `3D render CPU ${ms(render / renders)} / render` : 'No 3D renders in this sample',
