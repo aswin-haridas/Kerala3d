@@ -69,6 +69,8 @@ The basecamp stands on level ground beside the Kolukkumalai track, with tents, a
 
 **View distance** is in the pause menu under Environment. **Auto** picks Low, Medium or High from the computer's graphics chip, processor cores and memory. Choose Low if the game still runs slowly.
 
+**Frame rate limit**, in the same place, holds the game at 60 FPS. On a faster monitor this lowers graphics load, heat and fan noise.
+
 In the driver's view every car has a working **rear-view mirror**. It draws the road behind a second time, so turn it off in the same menu if that slows the game down. The bike has none.
 
 ## Not in this repository

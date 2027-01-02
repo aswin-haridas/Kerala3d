@@ -1,5 +1,6 @@
 import { createContactShadows } from './render/contactShadows.js';
 import { startDriveRuntime } from './drive/driveRuntime.js';
+import { createFrameLimiter } from './drive/frameLimiter.js';
 import { createDrivingHud } from './ui/drivingHud.js';
 import { createWeather } from './environment/weather.js';
 import { daylight, blendPresets } from './environment/daylight.js';
@@ -520,6 +521,7 @@ const wheelRig = new THREE.Group(); // stays on the road while the body leans an
 playerAuto.add(chassis, wheelRig);
 scene.add(playerAuto);
 
+const FRAME_LIMIT_KEY = 'kerala3d_frame_limit';
 const MIRROR_KEY = 'kerala3d_mirror';
 let mirrorWanted = localStorage.getItem(MIRROR_KEY) !== 'off';
 const rearMirror = nodes ? null : createRearMirror({
@@ -2000,6 +2002,15 @@ function chooseViewDistance(name) {
   camera.updateProjectionMatrix();
 }
 chooseViewDistance(view.choice);
+const frameLimiter = createFrameLimiter();
+const frameLimitBtns = Array.from(pauseMenu.querySelectorAll('[data-frame-limit]'));
+function chooseFrameLimit(choice) {
+  frameLimiter.setLimited(choice === '60');
+  localStorage.setItem(FRAME_LIMIT_KEY, choice);
+  frameLimitBtns.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.frameLimit === choice)));
+}
+chooseFrameLimit(localStorage.getItem(FRAME_LIMIT_KEY) === '60' ? '60' : 'off');
+frameLimitBtns.forEach((button) => button.addEventListener('click', () => chooseFrameLimit(button.dataset.frameLimit)));
 const mirrorBtns = Array.from(pauseMenu.querySelectorAll('[data-mirror]'));
 function chooseMirror(choice) {
   mirrorWanted = choice === 'on';
@@ -2997,4 +3008,4 @@ startDriveRuntime({
   traffic: profiler?.wrapPhase('Traffic', stepTraffic) ?? stepTraffic,
   present: profiler?.wrapPhase('Scene / UI', presentWorld) ?? presentWorld,
   garage: profiler?.wrapPhase('Scene / UI', renderGarage) ?? renderGarage,
-}, profiler?.wrapFrame);
+}, { frameLimiter, wrapFrame: profiler?.wrapFrame });

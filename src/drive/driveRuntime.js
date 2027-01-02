@@ -41,13 +41,15 @@ export function createDriveRuntime({ paused, drive, traffic, present, garage }) 
   return { frame, resetClock };
 }
 
-export function startDriveRuntime(systems, wrapFrame) {
+export function startDriveRuntime(systems, { frameLimiter, wrapFrame }) {
   const runtime = createDriveRuntime(systems);
   const frame = wrapFrame?.(runtime.frame) ?? runtime.frame;
   document.addEventListener('visibilitychange', runtime.resetClock);
   function tick(now) {
     requestAnimationFrame(tick);
-    if (!document.hidden) frame(now);
+    if (document.hidden) return;
+    const time = frameLimiter.next(now);
+    if (time !== null) frame(time);
   }
   requestAnimationFrame(tick);
 }
